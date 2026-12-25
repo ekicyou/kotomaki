@@ -55,3 +55,10 @@ CSS の範囲と継承は `doc/言巻_スタイル要件.md` で定めている�
 - 優先度の区分: A（開発者が要件文書で求めた）
 - 要件定義のモデル: Opus
 - クラウド: 可
+
+## 申し送り（`project-layout` より、2026-12-25）
+
+- CSS の継承の列は `Project::inheritance` の `css` で得る。根に近い順で、`--edition` で選んだ層が最後に来る。型は`.kiro/specs/completed/project-layout/design.md` の「ほかの spec に渡す契約」に書いた。
+- 同じファイルが、フォルダの継承と出力の設定の両方で列に入ることがある。`@layer` に入れるときは、同じパスが2回あることを前提にする。
+- スタイルの検査は `crates/kotomaki/src/check/mod.rs` の `CHECKS` に1つ足す。種別の区分は `css` とする。
+- `doc/プロジェクトの構成とCLI.md` と `README.md` は、組版の出力を「まだできない」と書いている。作ったら直す。
