@@ -43,7 +43,7 @@ brief で結論が出ていなかった項目は、2026-12-25 の要件ディス
   - 報告の型、位置と範囲の型、機械で読める形式（JSON）での出力、検査のコマンドは、`project-layout` が作る。この spec はそれらを使う
   - 技術文書の設定と小説の設定のどちらで読むかは、`project-layout` が `kotomaki.toml` から文書の全体で1つ読み、この spec に渡す。書いてなければ技術文書の設定になる。項目の名前と、値が誤っているときの報告も `project-layout` が受け持つ
   - 対象を絞った検査は、`project-layout` が文書の全体を読んだうえで報告を絞る。この spec は、いつも文書の全体を受け取る
-  - spec の間の分担は、crate ではなくサブフォルダで決める（名前は設計で決める）。この spec が受け持つのは、`crates/kotomaki-core/src/` の `model/`・`markdown/`・`lint/` と、`crates/kotomaki/src/` の本文の検査をつなぐ部分（`check/text`）。`project-layout` が受け持つ `report/`・`project/` は使うだけにし、変えるときは `project-layout` に頼む。`lib.rs`・`Cargo.toml`・検査の登録は、行を足すだけにする
+  - spec の間の分担は、crate ではなくサブフォルダで決める（名前は設計で決める）。この spec が受け持つのは、`crates/kotomaki-core/src/` の `model/`・`markdown/`・`lint/` と、`crates/kotomaki/src/` の本文の検査をつなぐ部分（`check/body`）。`project-layout` が受け持つ `report/`・`project/` は使うだけにし、変えるときは `project-layout` に頼む。`lib.rs`・`Cargo.toml`・検査の登録は、行を足すだけにする
   - この spec の実装は、`project-layout` が `main` に入った後に始める
   - 本文の属性の値が注釈の値とぶつかったときは、注釈を優先する。本文の中では、その箇所だけの属性を語の宣言より優先する。この規則を当てはめるのは `rule-matching` とし、この spec は当てはめるのに要る情報（属性の種類と位置）を返す
   - 本文の属性は、既定では印刷に出さない。出力での扱いは `html-output` が受け持つ
@@ -239,6 +239,7 @@ brief で結論が出ていなかった項目は、2026-12-25 の要件ディス
 15. The 本文のリンター shall 報告を、`project-layout` が作る報告の型で返す。
 16. If 定義のない参照リンクがあるとき, then the 本文のリンター shall 位置を、警告として報告する。
 17. The 本文のリンター shall 桁数のそろっていない番号の付いたファイルの名前を検査しない（`project-layout` が受け持つ）。
+18. If 本文の属性の書き方に誤りがあるとき（語の直後の記法として読めない指定、1つの指定の中の同じ名前の属性の重なり）, then the 本文のリンター shall 位置を、警告として報告する。
 
 重さは「エラー」と「警告」の2段とし、種類ごとの重さは上の基準のとおりとする。段の名前は、`project-layout` が決める報告の形式に合わせる。
 

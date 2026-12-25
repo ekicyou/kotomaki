@@ -6,7 +6,7 @@
 
 **Users**：共通モデルを読むほかの spec（`rule-language`、`rule-matching`、`html-output`、`incremental-engine`、`lsp-server`）の開発者が、`kotomaki-core` の公開の型を使う。原稿の書き手は、`kotomaki` の検査のコマンドで本文の問題を確かめる。
 
-**Impact**：`kotomaki-core` に、共通モデル（`model/`）・Markdown の読み込み（`markdown/`）・本文のリンター（`lint/`）を足す。`kotomaki`（CLI）には、本文のリンターを検査のコマンドにつなぐ処理（`check/text`）を足す。報告の型、位置の型、`kotomaki.toml` の読み込みは `project-layout` が作り、この spec は使うだけとする。要件文書と steering を、本文の属性の結論に合わせて直す。
+**Impact**：`kotomaki-core` に、共通モデル（`model/`）・Markdown の読み込み（`markdown/`）・本文のリンター（`lint/`）を足す。`kotomaki`（CLI）には、本文のリンターを検査のコマンドにつなぐ処理（`check/body`）を足す。報告の型、位置の型、`kotomaki.toml` の読み込みは `project-layout` が作り、この spec は使うだけとする。要件文書と steering を、本文の属性の結論に合わせて直す。
 
 ### Goals
 
@@ -36,7 +36,7 @@
 - `crates/kotomaki-core/src/model/`：共通モデルの型（ブロックの木、ブロックの種類、インライン要素、文書のメタデータ、本文の属性）、論理テキストと位置の対応の表、文書の組み立て（ファイルをまたぐ節と場面、固定ID の表、参照の解決、語の宣言の一覧）。
 - `crates/kotomaki-core/src/markdown/`：Markdown の読み込み（技術文書の設定と小説の設定）と、言巻の拡張の記法（アンカー、図の ID、図のキャプション、本文の属性）。
 - `crates/kotomaki-core/src/lint/`：本文のリンターと、その報告の種類の名前（`body/…`）・重さ・説明の文。
-- `crates/kotomaki/src/check/text/`：検査のコマンドから本文のリンターを呼ぶ処理。
+- `crates/kotomaki/src/check/body/`：検査のコマンドから本文のリンターを呼ぶ処理。
 - 読み方の設定を表す型（`BodyProfile`）。値を受け取る入口だけを持ち、`kotomaki.toml` の項目は持たない。
 - 本文の属性の結論に合わせた、要件文書と steering の修正。
 
@@ -53,7 +53,7 @@
 ### Allowed Dependencies
 
 - 外部の crate は、`pulldown-cmark`（既定の機能を切る）と `saphyr`（既定の機能を切る）の2つを足す。使うのは `markdown/` だけとし、公開の API にこれらの型を出さない。
-- `kotomaki-core` の中の依存の向きは、`report` → `model` → `markdown` → `lint` とする。前のモジュールは、後ろのモジュールを参照しない。`project` を参照するのは、`kotomaki` の `check/text` だけとする。
+- `kotomaki-core` の中の依存の向きは、`report` → `model` → `markdown` → `lint` とする。前のモジュールは、後ろのモジュールを参照しない。`project` を参照するのは、`kotomaki` の `check/body` だけとする。
 - `kotomaki` → `kotomaki-core` の向きだけを許す。
 - `kotomaki-core` はネットワークに接続しない。この spec がファイルシステムに触るのは、画像があるかどうかを確かめる `FsAssetLookup` だけとし、読むだけにする。
 - `lib.rs`、`Cargo.toml`、検査の登録は、行を足すだけにする。ほかの spec が書いた行を変えない。`Cargo.lock` は、後から `main` に入る側が作り直す。
@@ -68,7 +68,7 @@
 - 論理テキストの位置の単位（UTF-8 のバイト）を変えたとき。
 - `body/…` の名前と重さを変えたとき。
 - 拡張の記法を変えたとき。`aozora-import` が書き出す Markdown が変わる。
-- `project-layout` が `report/` の型の項目を変えたときは、この spec の `lint/` と `check/text` を確かめ直す。
+- `project-layout` が `report/` の型の項目を変えたときは、この spec の `lint/` と `check/body` を確かめ直す。
 
 ## Architecture
 
@@ -90,7 +90,7 @@ graph TB
         Lint[lint 本文のリンター]
     end
     subgraph Cli[kotomaki CLI]
-        CheckText[check text]
+        CheckText[check body]
         Check[検査のコマンドの土台]
     end
     Pulldown[pulldown-cmark]
@@ -107,7 +107,7 @@ graph TB
     Check --> CheckText
 ```
 
-`report`・`project`・検査のコマンドの土台は `project-layout` が受け持つ。`model`・`markdown`・`lint`・`check text` がこの spec の受け持ちである。
+`report`・`project`・検査のコマンドの土台は `project-layout` が受け持つ。`model`・`markdown`・`lint`・`check body` がこの spec の受け持ちである。
 
 **Architecture Integration**
 
@@ -183,19 +183,19 @@ crates/kotomaki-core/
         └── golden/               # 入力（*.md）と期待する結果（*.snap）
 
 crates/kotomaki/
-├── src/check/text/
+├── src/check/body/
 │   └── mod.rs                    # 文書を読み込み、本文のリンターの報告を返す
 └── tests/
-    └── check_text.rs             # 検査のコマンドを通した確認
+    └── check_body.rs             # 検査のコマンドを通した確認
 ```
 
-テストのファイルは、`project-layout` のテストと名前がぶつからないように、`body_`・`check_text` で始める。
+テストのファイルは、`project-layout` のテストと名前がぶつからないように、`body_`・`check_body` で始める。
 
 ### Modified Files
 
 - `crates/kotomaki-core/Cargo.toml` — `[dependencies]` に2行を足す。
 - `crates/kotomaki-core/src/lib.rs` — `pub mod model;`・`pub mod markdown;`・`pub mod lint;` の3行を足す。
-- `crates/kotomaki/src/`（検査を登録するファイル。名前は `project-layout` が決める）— `check::text` を登録する行を足す。
+- `crates/kotomaki/src/`（検査を登録するファイル。名前は `project-layout` が決める）— `check::body` を登録する行を足す。
 - `Cargo.lock` — 2つの crate を足した結果で作り直す。
 - `doc/言巻_要件定義.md`・`doc/言巻_本文要件.md`・`doc/言巻_注釈ルール要件.md` — 本文の属性の定めを足す。本文要件には、拡張の記法の書き方も足す（14.1、14.3）。
 - `.kiro/steering/product.md`・`structure.md` — 本文が属性を持てることを書く（14.2、14.3）。
@@ -210,7 +210,7 @@ crates/kotomaki/
 | 0. 前提の確認 | なし | `main` に入った `report/`・`project/`・検査のコマンドの土台を読み、「`project-layout` に求めること」の仮定を確かめる。外れたものは、この設計を直してから先に進む |
 | 1. 文書の修正 | `doc/`、`.kiro/steering/` | 段 0 の後。コードを待たない |
 | 2. エンジン | `kotomaki-core` の `model/`・`markdown/`・`lint/` | 段 0 の後。中は `model` → `markdown` → `lint` の順。`markdown` の `front_matter`・`extensions`・`figure`・`novel` は、`inlines` と `blocks` ができた後なら並行して作れる |
-| 3. CLI へのつなぎ込み | `kotomaki` の `check/text/` | 段 2 の `lint_document` ができた後 |
+| 3. CLI へのつなぎ込み | `kotomaki` の `check/body/` | 段 2 の `lint_document` ができた後 |
 
 ## System Flows
 
@@ -243,7 +243,7 @@ flowchart TB
 ```mermaid
 sequenceDiagram
     participant Cmd as 検査のコマンドの土台
-    participant CT as check text
+    participant CT as check body
     participant Core as kotomaki-core
     Cmd->>CT: プロジェクトの根と文書のすべての本文のファイルと読み方の設定
     loop ファイルごと
@@ -257,8 +257,8 @@ sequenceDiagram
     Cmd->>Cmd: 対象を絞っていれば報告を選び 出力し 終了コードを決める
 ```
 
-- 文書は、`kotomaki.toml` のあるフォルダの全体である。検査の対象を絞ったときも、`check text` は文書の全体を読み、すべての報告を返す。ID の重複と参照切れは、文書の全体を読まないと判定できないためである。
-- 読み方の設定は、`project-layout` が `kotomaki.toml` から読み、値を検査してから渡す。決まった値でないときは、土台がエラーを報告し、`check text` を呼ばない。
+- 文書は、`kotomaki.toml` のあるフォルダの全体である。検査の対象を絞ったときも、`check body` は文書の全体を読み、すべての報告を返す。ID の重複と参照切れは、文書の全体を読まないと判定できないためである。
+- 読み方の設定は、`project-layout` が `kotomaki.toml` から読み、値を検査してから渡す。決まった値でないときは、土台がエラーを報告し、`check body` を呼ばない。
 
 ## Requirements Traceability
 
@@ -308,7 +308,7 @@ sequenceDiagram
 | 11.3, 11.8 | 語の宣言の一覧と食い違い | model::attributes、lint::document_rules | `Document::word_declarations`、`body/attribute-conflict` | — |
 | 12.1, 12.2, 12.12, 12.13, 12.15 | 報告の列、項目、並び順、型 | lint、report（`project-layout`） | `lint_document` が `report` の報告の型を返す | 文書を検査する流れ |
 | 12.3, 12.4, 12.5, 12.6 | ID の重複と参照切れ | lint::document_rules、model::ids | `body/duplicate-id`、`body/unresolved-reference`、`suggest_unused_id` | — |
-| 12.7, 12.8, 12.9, 12.16 | 書式の指定、書き方の警告、指示の属性、定義のない参照リンク | lint::file_rules | `body/format-*`、`body/setext-heading` ほか | — |
+| 12.7, 12.8, 12.9, 12.16, 12.18 | 書式の指定、書き方の警告、指示の属性、定義のない参照リンク、書き損じた属性 | lint::file_rules | `body/format-*`、`body/setext-heading` ほか | — |
 | 12.10, 12.11 | 見つからない画像、脚注の対応 | lint::file_rules | `body/image-not-found`、`body/footnote-undefined`、`body/footnote-unused` | — |
 | 12.14 | 1つのファイルだけの検査 | lint | `lint_file` | — |
 | 12.17 | ファイルの名前を検査しない | lint | 該当する検査を持たない | — |
@@ -316,8 +316,8 @@ sequenceDiagram
 | 13.2, 13.3 | BOM、空のファイル | markdown::decode | `read_file` | — |
 | 13.4, 13.5 | 書き換えない、接続しない | すべて | 「Allowed Dependencies」 | — |
 | 14.1, 14.2, 14.3, 14.4 | 要件文書と steering の修正 | 文書の修正 | 「Modified Files」、「文書の修正」の節 | — |
-| 15.1, 15.2, 15.3 | 検査のコマンド | kotomaki::check::text | `check_text`。出力の形式と終了コードは土台が決める | 文書を検査する流れ |
-| 15.4 | 渡された読み方の設定で、すべてのファイルを読む | kotomaki::check::text、markdown | `ReadOptions::profile`。項目・既定の値・値の検査は `project-layout` | 文書を検査する流れ |
+| 15.1, 15.2, 15.3 | 検査のコマンド | kotomaki::check::body | `check_body`。出力の形式と終了コードは土台が決める | 文書を検査する流れ |
+| 15.4 | 渡された読み方の設定で、すべてのファイルを読む | kotomaki::check::body、markdown | `ReadOptions::profile`。項目・既定の値・値の検査は `project-layout` | 文書を検査する流れ |
 | 15.5 | front matter からは受け取らない | markdown | `ReadOptions` は呼ぶ側だけが渡す | — |
 
 ## Components and Interfaces
@@ -327,7 +327,7 @@ sequenceDiagram
 | model | 共通モデル | ブロックの木、論理テキストと位置の表、文書の組み立て | 1, 3, 7.5〜7.9, 10.4, 11.3 | report (P0) | Service、State |
 | markdown | 読み込み | Markdown から `ParsedFile` を作る | 2, 4, 5, 6, 7.1〜7.4, 8, 9.1〜9.6, 10, 11, 13, 15.4, 15.5 | pulldown-cmark (P0)、saphyr (P1)、model (P0) | Service |
 | lint | 検査 | 本文のリンター | 4.5, 9.7〜9.9, 11.8, 12 | model (P0)、report (P0) | Service |
-| kotomaki::check::text | CLI | 本文のリンターを検査のコマンドにつなぐ | 15.1〜15.4 | kotomaki-core (P0)、検査のコマンドの土台 (P0) | Service |
+| kotomaki::check::body | CLI | 本文のリンターを検査のコマンドにつなぐ | 15.1〜15.4 | kotomaki-core (P0)、検査のコマンドの土台 (P0) | Service |
 
 ### `project-layout` に求めること
 
@@ -340,9 +340,9 @@ sequenceDiagram
 | R3 | 位置の型（`SourcePos`：バイト位置・行・桁）と範囲の型（`SourceRange`：始めと終わり。終わりは含まない）があり、ソースの文字列とバイト位置から求める処理（`LineIndex`）がある。BOM と改行の数え方は `project-layout` の要件 9 のとおり | model::document、lint | なし（この spec は行と桁を自分で数えない） |
 | R4 | 報告に、機械で使う追加のデータを載せる場所がある（名前と値の組。この文書では `data`）。この spec は、代わりの ID の候補（`suggestion`）と、探した画像のパス（`searched-path`）を載せる | lint | 場所がなければ、説明の文にだけ書く |
 | R5 | UTF-8 として読めないファイルの報告は `range` を省く | lint | 「Error Handling」の節 |
-| R6 | 検査のコマンドの土台は、検査を登録する場所を1か所持ち、検査は報告の列を返す。出力・並べ替え・対象を絞ったときの選別・終了コードは土台が行う | check::text | 土台の作りに合わせて `check_text` の引数を直す |
-| R7 | 土台は、文書のすべての本文のファイル（根からの `/` 区切りの相対パスと、開けるパス）を並べた順で渡し、読み方の設定を検査済みの値で渡す | check::text | 渡し方に合わせて直す。`BodyProfile` への変換は `check::text` が行う |
-| R8 | 読み方の設定の値は2つ（技術文書と小説）で、`BodyProfile` と1対1に対応する | check::text | 値が増えたら `BodyProfile` に種類を足す |
+| R6 | 検査のコマンドの土台は、検査を登録する場所を1か所持ち、検査は報告の列を返す。出力・並べ替え・対象を絞ったときの選別・終了コードは土台が行う | check::body | 土台の作りに合わせて `check_body` の引数を直す |
+| R7 | 土台は、文書のすべての本文のファイル（根からの `/` 区切りの相対パスと、開けるパス）を並べた順で渡し、読み方の設定を検査済みの値で渡す | check::body | 渡し方に合わせて直す。`BodyProfile` への変換は `check::body` が行う |
+| R8 | 読み方の設定の値は2つ（技術文書と小説）で、`BodyProfile` と1対1に対応する | check::body | 値が増えたら `BodyProfile` に種類を足す |
 
 ### 共通モデル
 
@@ -489,6 +489,7 @@ pub enum SyntaxNoteKind {
     Emphasis, Strong, Strikethrough,
     ClassSpec,
     InstructionAttribute { name: String },
+    MalformedAttributes,
     SetextHeading, IndentedCode, TrailingSpaceBreak,
     UnknownAlert { name: String },
     UndefinedLinkReference { label: String },
@@ -517,6 +518,7 @@ pub enum SyntaxNoteKind {
 - 脚注の参照と、その箇所だけの属性は、どちらも「本文の1か所に、本文の外の情報を結びつけるもの」として同じ `Inline` の形（論理テキストの範囲、ソースの範囲、種類）で表す。利用する側は、ブロックの `inlines` を1回たどれば、その箇所に結びついたものをすべて読める。
 - 1つの型にはまとめない。脚注の中身はブロックの列で、論理テキストを持ち、照合の対象になり、印刷に出る。属性の中身は名前と値の文字列で、照合の対象にならず、既定では印刷に出ない。まとめると、利用する側が毎回どちらかを見分ける条件を書くことになる。
 - 違いは範囲に表れる。脚注の参照は幅のない位置に付き、属性は語の範囲に付く。
+- 属性の `説明` を脚注として印刷に出したいときは、注釈の指示で出す。指示を作るのは後の spec（`rule-language`、`html-output`）で、この spec は属性を載せるところまでとする。
 
 **Responsibilities & Constraints（論理テキストと位置の表）**
 
@@ -745,7 +747,8 @@ pub fn read_file(input: FileInput<'_>, options: &ReadOptions) -> ParsedFile;
   - 最上位で隣り合う2つのブロックが、図にする処理の後もどちらも段落（`Paragraph`）であり、パーサーが別々の段落として返したとき（あいだには必ず空行がある）、そのあいだに場面転換を1つ置く。図と段落のあいだ、見出しや front matter と段落のあいだには置かない。
   - 最上位の区切り線は場面転換にする。
   - 場面転換が続くときは、1つにまとめる。まとめた場面転換の範囲は、最初のものの範囲とする。
-- 区切り記号として読むのは、CommonMark の区切り線（`---`・`***`・`___` と、あいだに空白を入れたもの）とする。
+- 区切り記号として読むのは、CommonMark の区切り線（`---`・`***`・`___` と、あいだに空白を入れたもの）とする。`＊` や `◇` だけの行は段落として読む。場面転換として見せるかどうかは、注釈で決める。
+- front matter の規則は、技術文書の設定と同じである。ファイルが `---` の行で始まり、後ろにも `---` の行があると、あいだを front matter として読む。YAML として読めなければ `body/front-matter-invalid` で報告する。
 - 入れ子の中（引用、リスト項目、脚注）では、段落は行で分けるが、場面転換は置かない。入れ子の中の区切り線は、区切り（`ThematicBreak`）のままにする。
 - 小説の設定でも、画像だけの行の次の行はキャプションになる。挿絵の後ろに地の文を続けるときは、あいだに空行を入れる。この空行は場面転換にならない。
 
@@ -785,12 +788,13 @@ pub fn read_file(input: FileInput<'_>, options: &ReadOptions) -> ParsedFile;
 - 脚注の参照（`[^名前]`）の直後の波括弧は、`[語]` の直後として扱わない。
 - `[語]` の直後の波括弧は、すべての項目が上の4種類のどれかであるときだけ記法として読む。`[語]` は、同じブロックの中で対になる角括弧か、リンクとする。
 - `[語]` の直後でない波括弧は、すべての項目が `#id` か `.class` であるときだけ記法として読む。
-- 記法として読まない波括弧（`{name}`、`{a=b}` だけのものなど）は、書いたとおりの文字として論理テキストに入れる。報告しない。
+- 記法として読まない波括弧（`{name}`、`{a=b}` だけのものなど）は、書いたとおりの文字として論理テキストに入れる。
+- 書き損じは警告する。`[語]` の直後の波括弧が、`#`・`.`・`@` で始まるか `=` を含むのに記法として読めないときは、`MalformedAttributes` の所見を残す（文字は書いたとおりに論理テキストに入れる）。`[語]` の直後でない `{name}` のような波括弧は報告しない。
 - 波括弧を文字として書きたいときは `\{` と書く。
 - 記法として読んだ波括弧と、属性を付けた語を囲む角括弧は、論理テキストに入れない。語の文字は入れる。
 - `id` に使える文字は、空白・`{`・`}` を除くすべての文字とする。書いたとおりに比べる。相互参照のリンク先に書きやすいように、半角の英数字・`-`・`_`・`.` を勧める。
 - `名前` は、空白・`=`・`{`・`}`・`"` を含まず、`#`・`.`・`@` で始まらない文字列とする。`値` は、空白と `}` を含まない文字列か、`"` で囲んだ文字列（中の `"` は `\"`）とする。
-- 1つの波括弧に同じ名前の属性が2つあるときは、前のものだけを載せる。
+- 1つの波括弧に同じ名前の属性が2つあるときは、前のものだけを載せ、`MalformedAttributes` の所見を残す。
 - 項目ごとの結果は次のとおりである。
 
 | 項目 | 結果 |
@@ -802,7 +806,7 @@ pub fn read_file(input: FileInput<'_>, options: &ReadOptions) -> ParsedFile;
 | `名前=値`（名前が「指示」の名前） | 載せない。`InstructionAttribute` の所見を残す |
 | `名前=値`（そのほか） | 属性。先頭に `@` があれば語の宣言、なければその箇所だけの属性 |
 
-- 「指示」の名前は、`class`・`ruby`・`kenten`・`tcy`・`nobreak`・`index`・`abbr` とする。表は `extensions.rs` に1つ置く。
+- 「指示」の名前は、`class`・`ruby`・`kenten`・`tcy`・`nobreak`・`index`・`abbr` とする。表は `extensions.rs` に1つ置く。指示の名前を決めるのは `rule-language` なので、決まったらこの表を合わせる。ほかの名前は、すべて「情報」として載せる。
 
 **同じ読み取りで扱う、ほかの記法**
 
@@ -816,7 +820,7 @@ pub fn read_file(input: FileInput<'_>, options: &ReadOptions) -> ParsedFile;
 | Field | Detail |
 |-------|--------|
 | Intent | 共通モデルと所見から、本文の問題を報告の列にする |
-| Requirements | 4.5, 9.7, 9.8, 9.9, 11.8, 12.1〜12.17, 13.1 |
+| Requirements | 4.5, 9.7, 9.8, 9.9, 11.8, 12.1〜12.18, 13.1 |
 
 **Responsibilities & Constraints**
 
@@ -861,6 +865,7 @@ impl FsAssetLookup { pub fn new(root: impl Into<std::path::PathBuf>) -> Self; }
 | `body/format-class` | 警告 | ファイル | クラスの指定 | 12.7 |
 | `body/format-html` | 警告 | ファイル | HTML ブロックと HTML のタグ | 12.7 |
 | `body/format-instruction` | 警告 | ファイル | 本文の属性に書いた「指示」 | 11.7、12.9 |
+| `body/attribute-malformed` | 警告 | ファイル | 書き損じた本文の属性（`[語]` の直後の読めない波括弧、同じ名前の属性の重なり） | 12.18 |
 | `body/setext-heading` | 警告 | ファイル | Setext 形式の見出し | 12.8 |
 | `body/indented-code` | 警告 | ファイル | 字下げだけで書いたコードブロック | 12.8 |
 | `body/trailing-space-break` | 警告 | ファイル | 行末の空白2つで書いた改行 | 12.8 |
@@ -888,7 +893,7 @@ impl FsAssetLookup { pub fn new(root: impl Into<std::path::PathBuf>) -> Self; }
 
 ### CLI
 
-#### kotomaki::check::text
+#### kotomaki::check::body
 
 | Field | Detail |
 |-------|--------|
@@ -907,15 +912,15 @@ impl FsAssetLookup { pub fn new(root: impl Into<std::path::PathBuf>) -> Self; }
 
 ```rust
 /// 文書に本文のリンターをかけ、報告を返す。
-pub fn check_text(context: &CheckContext) -> Vec<Diagnostic>;
+pub fn check_body(context: &CheckContext) -> Vec<Diagnostic>;
 ```
 
 `CheckContext` は、土台が検査に渡すもの（R6、R7）を指す仮の名前である。
 
 **Implementation Notes**
 
-- Integration：土台に `check_text` を登録する行を1つ足す。
-- Validation：一時フォルダに原稿を置き、検査のコマンドを実行して、JSON の出力と終了コードを確かめる（`tests/check_text.rs`）。
+- Integration：土台に `check_body` を登録する行を1つ足す。
+- Validation：一時フォルダに原稿を置き、検査のコマンドを実行して、JSON の出力と終了コードを確かめる（`tests/check_body.rs`）。
 - Risks：R6〜R8 のどれかが外れると、このコンポーネントの引数が変わる。エンジンの作りは変わらない。
 
 ## Data Models
@@ -961,7 +966,7 @@ erDiagram
 | front matter を読めない | メタデータは空。本文は読む | `body/front-matter-invalid` |
 | Markdown の構文として閉じていない（閉じない囲み、対にならない括弧など） | パーサーが CommonMark の規則で読んだ結果 | なし |
 | 記法として読めない波括弧 | 文字として論理テキストに入れる | なし |
-| 読み方の設定の値が決まった値でない | `check_text` は呼ばれない | `project-layout` が報告する |
+| 読み方の設定の値が決まった値でない | `check_body` は呼ばれない | `project-layout` が報告する |
 | 画像のフォルダを読めない（権限など） | — | `AssetStatus::Missing` として扱い、`body/image-not-found` |
 
 **UTF-8 として読めないファイルの位置**：要件 13.1 は「読めなかった位置」の報告を求め、`project-layout` の要件 9 は、このファイルの報告から `range` を省く。行と桁は UTF-8 として読めた文字列から数えるので、読めないファイルでは求められない。そこで、`range` は付けず、読めなかったバイト位置を説明の文に書く（例：「先頭から 1234 バイト目から UTF-8 として読めません」）。`data` があれば `offset` としても入れる。型で読みたい利用する側は `ParsedFile::utf8_failure` を使う。
@@ -1034,21 +1039,23 @@ erDiagram
 
 ## 規模の見込み
 
-タスクは 25〜28 本を見込む。内訳は、前提の確認 1、文書の修正 2、共通モデルの型 1、論理テキストと位置の対応 3、Markdown の読み込み 10（UTF-8 と BOM 1、ブロック 2、インライン 2、拡張の記法 2、図 1、front matter 1、小説の設定 1）、文書の組み立て 3、リンター 4、テストの土台と性質のテスト 2、CLI へのつなぎ込み 2 である。brief の見込み（25〜30）に収まる。タスクを作る段で 30 を超えたら、要件ディスカッションの結論のとおり、本文のリンター（`lint/` と `check/text/`、要件 12 と 15）を別の spec に分ける。分けるときの境界は `SyntaxNote` と `Document` の2つの型で、エンジンの作りは変わらない。
+タスクは 25〜28 本を見込む。内訳は、前提の確認 1、文書の修正 2、共通モデルの型 1、論理テキストと位置の対応 3、Markdown の読み込み 10（UTF-8 と BOM 1、ブロック 2、インライン 2、拡張の記法 2、図 1、front matter 1、小説の設定 1）、文書の組み立て 3、リンター 4、テストの土台と性質のテスト 2、CLI へのつなぎ込み 2 である。brief の見込み（25〜30）に収まる。タスクを作る段で 30 を超えたら、要件ディスカッションの結論のとおり、本文のリンター（`lint/` と `check/body/`、要件 12 と 15）を別の spec に分ける。分けるときの境界は `SyntaxNote` と `Document` の2つの型で、エンジンの作りは変わらない。
 
-## Open Questions
+## 設計ディスカッションで決めたこと（2026-12-25）
 
-設計ディスカッションで開発者に確かめる項目である。どれも、かっこの中の仮定で設計を書いた。
+開発者が、次の結論をまとめて承認した。
 
-1. **拡張の記法**：アンカー `{#id}`、図の ID `![alt](path){#id}`、キャプション（画像の行の次の行から）、その箇所だけの属性 `[語]{名前=値}`、語の宣言 `[語]{@ 名前=値}` でよいか。（この記法で進める）
-2. **IME での打ちやすさ**：記号は半角だけを読み、全角の `｛＃｝` は読まない。日本語入力のまま打つと全角になるので、半角に切り替えて打つことになる。全角も読むようにするか。（半角だけを読む）
-3. **「指示」の名前の表**：本文に書くと警告する属性の名前を `class`・`ruby`・`kenten`・`tcy`・`nobreak`・`index`・`abbr` とした。指示の名前は `rule-language` が決めるので、決まったら合わせる。（この7つで進める）
-4. **脚注と属性のモデル**：どちらも `Inline` の形で表し、1つの型にはまとめない。開発者の補足の意図に足りるか。（足りるとして進める）
-5. **`project-layout` に求めること**：R1〜R8 は、`project-layout` の設計が書かれる前の仮定である。特に R2（種類の名前をこの spec が足せること）、R4（機械で使う追加のデータの場所）、R6・R7（検査の登録と、土台が渡すもの）を `project-layout` の設計に伝える。（仮定のとおりとして進め、段 0 で確かめる）
-6. **フォルダと名前**：`model/`・`markdown/`・`lint/`・`check/text/` と、報告の区分 `body` でよいか。文書の組み立て（`Document`）は `model/` に置いた。CLI のフォルダは `text`、報告の区分は `body` で、語がそろっていない。（この名前で進める）
-7. **UTF-8 として読めないファイルの報告**：`range` を付けず、読めなかったバイト位置を説明の文に書く。要件 13.1 の「読めなかった位置」をこれで満たすとしてよいか。（満たすとして進める）
-8. **小説の設定の区切り記号と場面転換の範囲**：区切り記号は CommonMark の区切り線だけとし、`＊` や `◇` だけの行は段落として読む。場面転換は、ファイルの最上位にだけ置く。（この範囲で進める）
-9. **場面の番号の数え方**：最上位の見出しごとに 0 に戻す。文書の通し番号が要るか。（見出しごとに数える）
-10. **要件が重さを定めていない報告**：`body/front-matter-invalid` と `body/attribute-conflict` をエラーにした。（エラーで進める）
-11. **裸の URL の範囲**：半角の文字が続くあいだだけを URL とし、全角の文字で終える。GFM の規則（空白まで）とは違う。（半角だけとする）
-12. **規模**：25〜28 タスクの見込み。タスクを作る段で 30 を超えたら、本文のリンターと CLI へのつなぎ込みを別の spec に分ける。（1つの spec のまま進める）
+| 項目 | 結論 |
+|---|---|
+| 拡張の記法 | 「拡張の記法」の節の書き方で進める。記号は半角だけを読み、全角の `｛＃｝` は文字として扱う。日本語入力のままでは `[` と `{` を打てないので、半角に切り替えて打つ（Markdown のリンクと同じ）。書き損じは `body/attribute-malformed` で警告する |
+| 脚注と属性の形 | どちらも `Inline` の形で表し、1つの型にはまとめない。`説明` を脚注として出すのは、注釈の指示で行う（後の spec） |
+| 小説の設定 | 区切り記号は CommonMark の区切り線だけ。`＊` や `◇` だけの行は段落。場面転換は最上位にだけ置く。`---` で始まるファイルの front matter の規則は、技術文書の設定と同じ |
+| 「指示」の名前 | `class`・`ruby`・`kenten`・`tcy`・`nobreak`・`index`・`abbr` の7つで始め、`rule-language` が決まったら合わせる |
+| フォルダと名前 | `model/`・`markdown/`・`lint/`・`check/body/`。CLI のフォルダは、報告の区分 `body` とそろえて `check/text` から変えた |
+| UTF-8 として読めないファイル | `range` を付けず、読めなかったバイト位置を説明の文に書く |
+| 場面の番号 | 最上位の見出しごとに 0 から数える |
+| 重さが未定だった報告 | `body/front-matter-invalid` と `body/attribute-conflict` はエラー |
+| 裸の URL の範囲 | 半角の文字が続くあいだだけ。全角の文字で終える |
+| 規模 | 25〜28 タスクの見込み。タスクを作る段で 30 を超えたら、本文のリンターと CLI へのつなぎ込みを別の spec に分ける |
+
+`project-layout` に求めること（R1〜R8）は仮定のままで、`project-layout` のセッションに伝えた。段 0 で確かめる。

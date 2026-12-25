@@ -454,3 +454,11 @@ requirements.md の未決 1〜15 に加えて、この調査で見つかった�
 - [pulldown-cmark 0.13.6](https://crates.io/crates/pulldown-cmark/0.13.6) — イベントと範囲、`reference_definitions()`、定義のないリンクのコールバック
 - [saphyr 0.4.1](https://crates.io/crates/saphyr/0.4.1) — front matter の読み込み
 - [Pandoc の bracketed_spans と header_attributes](https://pandoc.org/MANUAL.html) — `[語]{key=value}` と `{#id}` の先例
+
+## 設計ディスカッションの結論（2026-12-25）
+
+開発者が、設計の議案をまとめて承認した。結論は `design.md` の「設計ディスカッションで決めたこと」にある。要点は次のとおり。
+
+- 拡張の記法は Pandoc に近い波括弧の形（`{#id}`、`[語]{名前=値}`、`[語]{@ 名前=値}`）にした。全角の記号も読む案と、青空文庫に寄せた `｜語｛…｝` の案は選ばなかった。同じ意味の書き方が2つになると diff と取り込みの出力がぶれることと、見出しの `{#id}` とそろわないことが理由である。日本語入力のままでは打てない点は、開発者に伝えたうえで承認を受けた
+- 検証で見つかった3点（波括弧の中の読み方、小説の設定の場面転換の条件、位置の型）は、設計を直した。位置の型は `SourceSpan` と `TextSpan` に分けた
+- CLI のフォルダの名前は `check/body` にした。`roadmap.md` と `project-layout` の文書は `check/text`（仮の名前）と書いているので、両方のセッションに伝えた

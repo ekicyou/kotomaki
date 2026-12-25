@@ -68,7 +68,7 @@
 
 `project-layout` との分担を見直し、開発者が承認した。
 
-- 分担は crate ではなくサブフォルダで決める（名前は設計で決める）。この spec が受け持つのは、`crates/kotomaki-core/src/` の `model/`・`markdown/`・`lint/` と、`crates/kotomaki/src/` の本文の検査をつなぐ部分（`check/text`）
+- 分担は crate ではなくサブフォルダで決める（名前は設計で決める）。この spec が受け持つのは、`crates/kotomaki-core/src/` の `model/`・`markdown/`・`lint/` と、`crates/kotomaki/src/` の本文の検査をつなぐ部分（`check/body`）
 - 報告の型、位置と範囲の型、`kotomaki.toml` の読み込み（読み方の設定を含む）、検査のコマンドは `project-layout` が作る。この spec は使うだけにする
 - この spec の実装は、`project-layout` が `main` に入った後に始める。`Cargo.lock` は、後から `main` に入るこの spec が作り直す
 - 文書の範囲は、`kotomaki.toml` のあるフォルダの全体
