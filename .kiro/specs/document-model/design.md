@@ -29,7 +29,7 @@
 
 ## Boundary Commitments
 
-受け持ちは、crate ではなくフォルダで分ける。フォルダの名前は、`project-layout` の設計と合わせて確定する。
+受け持ちは、crate ではなくフォルダで分ける。
 
 ### This Spec Owns
 
@@ -74,9 +74,9 @@
 
 ### Existing Architecture Analysis
 
-- 4つの crate はどれも `//!` の見出しだけのひな形で、外部の crate への依存もテストもない。
-- `project-layout` が先に `main` に入り、`kotomaki-core` に `report/` と `project/` を、`kotomaki` に CLI の土台を作る。この spec は、その上に3つのフォルダを足す。
-- `project-layout` の設計はまだ書かれていない。`report/` と `project/` と CLI の土台に求めることは、「`project-layout` に求めること」の節に仮定として書く。
+- `project-layout` は `main` に入っている（60456a2）。`kotomaki-core` に `report/` と `project/` が、`kotomaki` に CLI の土台（`list` と `check`）がある。この spec は、`kotomaki-core` に3つのフォルダを、`kotomaki` に `check/body/` を足す。
+- `kotomaki-rules` と `kotomaki-lsp` は、`//!` の見出しだけのひな形である。
+- `report/`・`project/`・CLI の土台に求めることと、実際のコードの名前は、「`project-layout` に求めること」の節に書く。
 
 ### Architecture Pattern & Boundary Map
 
@@ -135,7 +135,7 @@ graph TB
 
 | Layer | Choice / Version | Role in Feature | Notes |
 |-------|------------------|-----------------|-------|
-| CLI | `kotomaki`（土台は `project-layout`） | 検査のコマンドから本文のリンターを呼ぶ | 土台の API は仮定（「`project-layout` に求めること」） |
+| CLI | `kotomaki`（土台は `project-layout`） | 検査のコマンドから本文のリンターを呼ぶ | 土台の API は「`project-layout` に求めること」の節 |
 | エンジン | `kotomaki-core`、Rust edition 2024 | 共通モデル、読み込み、位置の対応、リンター | この spec が足す外部への依存は下の2つ |
 | Markdown のパーサー | `pulldown-cmark` 0.13.6（`default-features = false`） | CommonMark と GFM の構文を読む | MIT。依存は `bitflags`・`memchr`・`unicase`。使うオプションは `ENABLE_TABLES`・`ENABLE_FOOTNOTES`・`ENABLE_STRIKETHROUGH`・`ENABLE_TASKLISTS`・`ENABLE_GFM` |
 | YAML | `saphyr` 0.4.1（`default-features = false`） | front matter を読む | MIT OR Apache-2.0。最低の Rust の版は 1.85。`encoding` の機能を切り、`encoding_rs` への依存を外す |
@@ -195,7 +195,7 @@ crates/kotomaki/
 
 - `crates/kotomaki-core/Cargo.toml` — `[dependencies]` に2行を足す。
 - `crates/kotomaki-core/src/lib.rs` — `pub mod model;`・`pub mod markdown;`・`pub mod lint;` の3行を足す。
-- `crates/kotomaki/src/`（検査を登録するファイル。名前は `project-layout` が決める）— `check::body` を登録する行を足す。
+- `crates/kotomaki/src/check/mod.rs` — `mod body;` と、`CHECKS` の `body::check` の2行を足す。
 - `Cargo.lock` — 2つの crate を足した結果で作り直す。
 - `doc/言巻_要件定義.md`・`doc/言巻_本文要件.md`・`doc/言巻_注釈ルール要件.md` — 本文の属性の定めを足す。本文要件には、拡張の記法の書き方も足す（14.1、14.3）。
 - `.kiro/steering/product.md`・`structure.md` — 本文が属性を持てることを書く（14.2、14.3）。
@@ -331,7 +331,7 @@ sequenceDiagram
 
 ### `project-layout` に求めること
 
-`project-layout` の設計はまだ書かれていない。この spec は、次の仮定で設計した。型と関数の名前は仮のもので、`project-layout` の設計が決める。段 0 で確かめる。
+この spec は、`project-layout` の設計が書かれる前に、次の仮定で設計した。R1〜R8 は、`main` の 76113fc のコードがどれも満たしている（2026-12-25 に段 0 で確かめた。コードの場所は `research.md` の「段 0 の確認」）。表の型と関数の名前は仮のもので、下の読み替え表のとおりに読み替える。
 
 | 番号 | 求めること | 使う場所 | 外れたときの対応 |
 |---|---|---|---|
@@ -344,19 +344,20 @@ sequenceDiagram
 | R7 | 土台は、文書のすべての本文のファイル（根からの `/` 区切りの相対パスと、開けるパス）を並べた順で渡し、読み方の設定を検査済みの値で渡す | check::body | 渡し方に合わせて直す。`BodyProfile` への変換は `check::body` が行う |
 | R8 | 読み方の設定の値は2つ（技術文書と小説）で、`BodyProfile` と1対1に対応する | check::body | 値が増えたら `BodyProfile` に種類を足す |
 
-**`project-layout` からの回答（2026-12-25）**
+**名前の読み替え表**
 
-`project-layout` のセッションから、設計が確定し、R1〜R8 をどれも満たすと連絡があった。全文は `project-layout` の `design.md` の「ほかの spec に渡す契約」にある（この時点で未 push のため、連絡の内容を写した）。段 0 で `main` のコードと照らす。この文書の仮の名前は、次のとおりに読み替える。
+契約の全文は、`.kiro/specs/completed/project-layout/design.md` の「ほかの spec に渡す契約」にある。この文書の仮の名前は、次のとおりに読み替える。
 
 | この文書の仮の名前 | `project-layout` の名前 | 使い方 |
 |---|---|---|
-| `Diagnostic` | `report::Report` | `Report::error(code, path, message)`・`Report::warning(…)` で作り、`.with_range`・`.with_related`・`.with_data("suggestion", 値)` を続ける |
+| `Diagnostic` | `report::Report` | `Report::error(code, path, message)`・`Report::warning(…)` で作り、`.with_range`・`.with_related`・`.with_data("suggestion", 値)` を続ける。値の型は `serde_json::Value` |
+| `related` の要素 | `report::Related` | `Related { path, message, range }` と書く。`range` は省略できる。`.with_related` は1件ずつ足す |
 | 種類の名前 | `report::Code` | `const` で `Code::new("body/duplicate-id")` と書く。一覧は閉じていない |
 | `SourcePos`、`SourceRange` | `report::Position`、`report::TextRange` | `TextRange` は行と桁つきのソースの範囲で、この spec の `TextSpan`（論理テキストの範囲）とは別のもの |
-| `LineIndex` | `report::LineIndex` | `new(text)` に BOM を含む `source_text` を渡し、`range(始め..終わり)` で求める |
-| 根からの相対パス | `report::ProjectPath` | 報告の `path` に使う |
-| `CheckContext` | `project::Project` | `root()`、`config()`、`text_files()`、`real_path()` を使う |
-| 読み方の設定 | `project::ReadingMode`（`Technical`・`Novel`） | `check/body` が `BodyProfile` に写す。`kotomaki.toml` では `[body]` の `reading` |
+| `LineIndex` | `report::LineIndex` | `new(text)` に BOM を含む `source_text` を渡し、`range(始め..終わり)` で求める。文字列を借りる型で、`new` はファイルの全体を1回たどる。`Document` には持たせず、`lint` は1つのファイルにつき1回だけ作り、そのファイルのすべての報告に使う |
+| 根からの相対パス | `report::ProjectPath` | 報告の `path` に使う。`ParsedFile::path` の文字列からは `ProjectPath::new` で作る |
+| `CheckContext` | `project::Project` | `root()`、`config()`、`text_files()`、`real_path()` を使う。本文のファイルの列は、開いたときのものを持ち続ける |
+| 読み方の設定 | `project::ReadingMode`（`Technical`・`Novel`） | `config().reading` で受け取り、`check/body` が `BodyProfile` に写す。`kotomaki.toml` では `[body]` の `reading` |
 | `check_body` | `check/body/mod.rs` の `pub(crate) fn check(project: &Project) -> Vec<Report>` | `check/mod.rs` に `mod body;` と `CHECKS` の `body::check` の2行を足す |
 
 - 報告の `message` には、OS や外部の crate のエラーの文を入れない。`FrontMatterInvalid` の `detail` も、`saphyr` の文を写さず、言巻の文で書く。
@@ -931,16 +932,16 @@ impl FsAssetLookup { pub fn new(root: impl Into<std::path::PathBuf>) -> Self; }
 
 ```rust
 /// 文書に本文のリンターをかけ、報告を返す。
-pub fn check_body(context: &CheckContext) -> Vec<Diagnostic>;
+pub(crate) fn check(project: &Project) -> Vec<Report>;
 ```
 
-`CheckContext` は、土台が検査に渡すもの（R6、R7）を指す仮の名前である。
+この文書のほかの箇所の `check_body` は、この関数を指す。型は `check/mod.rs` の `Check` に合わせる。
 
 **Implementation Notes**
 
 - Integration：土台に検査を登録する行を2つ足す。
 - Validation：一時フォルダに原稿を置き、検査のコマンドを実行して、JSON の出力と終了コードを確かめる（`tests/check_body.rs`）。
-- Risks：R6〜R8 のどれかが外れると、このコンポーネントの引数が変わる。エンジンの作りは変わらない。
+- Risks：`project-layout` が `Check` の型を変えると、このコンポーネントの引数が変わる。エンジンの作りは変わらない。
 
 ## Data Models
 
@@ -988,7 +989,7 @@ erDiagram
 | 読み方の設定の値が決まった値でない | `check_body` は呼ばれない | `project-layout` が報告する |
 | 画像のフォルダを読めない（権限など） | — | `AssetStatus::Missing` として扱い、`body/image-not-found` |
 
-**UTF-8 として読めないファイルの位置**：要件 13.1 は「読めなかった位置」の報告を求め、`project-layout` の要件 9 は、このファイルの報告から `range` を省く。行と桁は UTF-8 として読めた文字列から数えるので、読めないファイルでは求められない。そこで、`range` は付けず、読めなかったバイト位置を説明の文に書く（例：「先頭から 1234 バイト目から UTF-8 として読めません」）。`data` があれば `offset` としても入れる。型で読みたい利用する側は `ParsedFile::utf8_failure` を使う。
+**UTF-8 として読めないファイルの位置**：要件 13.1 は「読めなかった位置」の報告を求め、`project-layout` の要件 9 は、このファイルの報告から `range` を省く。行と桁は UTF-8 として読めた文字列から数えるので、読めないファイルでは求められない。そこで、`range` は付けず、読めなかったバイト位置を説明の文に書く（例：「先頭から 1234 バイト目から UTF-8 として読めません」）。`data` の `offset` にも入れる。型で読みたい利用する側は `ParsedFile::utf8_failure` を使う。
 
 ### Monitoring
 
@@ -1052,6 +1053,7 @@ erDiagram
 | `doc/言巻_要件定義.md` | 「中心となる考え方」と4層の表に、本文が「情報」の属性を持てることを足す |
 | `doc/言巻_本文要件.md` | 位置付けと要件 7 に、本文に書ける属性は「情報」だけであることを足す。「本文の要素」に、属性・語の宣言の行を足し、アンカー・図の ID・キャプションの書き方を書く。要件 6 を「脚注は本文に置く」に直す |
 | `doc/言巻_注釈ルール要件.md` | 入力に、本文の属性（語の宣言の一覧と、その箇所だけの属性）を足す。「ぶつかったとき」に、注釈を優先することと、本文の中ではその箇所だけの属性を優先することを足す。「情報」に、本文の属性も既定では印刷に出さないことを足す |
+| `doc/プロジェクトの構成とCLI.md` | 種別の一覧に `body/…` を足し、本文を読まないと書いた文と、読めない本文がエラーにならないと書いた文を直す。`check/body` をつなぐときに行う |
 | `.kiro/steering/product.md` | 「本文には見た目もクラスも書かない」を残し、語に結びつく「情報」は本文に書けることを足す |
 | `.kiro/steering/structure.md` | 4層の表の本文の行に「情報の属性」を足す |
 | `.kiro/steering/roadmap.md` | 「相談事項（未決）：本文の属性」を、結論（許す。書けるのは情報だけ）と決めた日（2026-12-25）を書いた節に直す |
@@ -1077,4 +1079,4 @@ erDiagram
 | 裸の URL の範囲 | 半角の文字が続くあいだだけ。全角の文字で終える |
 | 規模 | 25〜28 タスクの見込み。タスクを作る段で 30 を超えたら、本文のリンターと CLI へのつなぎ込みを別の spec に分ける |
 
-`project-layout` に求めること（R1〜R8）は、`project-layout` のセッションから、どれも満たすと回答があった。段 0 で `main` のコードと照らして確かめる。
+`project-layout` に求めること（R1〜R8）は、`main` のコードがどれも満たしている（段 0 で確かめた）。

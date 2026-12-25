@@ -462,3 +462,59 @@ requirements.md の未決 1〜15 に加えて、この調査で見つかった�
 - 拡張の記法は Pandoc に近い波括弧の形（`{#id}`、`[語]{名前=値}`、`[語]{@ 名前=値}`）にした。全角の記号も読む案と、青空文庫に寄せた `｜語｛…｝` の案は選ばなかった。同じ意味の書き方が2つになると diff と取り込みの出力がぶれることと、見出しの `{#id}` とそろわないことが理由である。日本語入力のままでは打てない点は、開発者に伝えたうえで承認を受けた
 - 検証で見つかった3点（波括弧の中の読み方、小説の設定の場面転換の条件、位置の型）は、設計を直した。位置の型は `SourceSpan` と `TextSpan` に分けた
 - CLI のフォルダの名前は `check/body` にした。`roadmap.md` と `project-layout` の文書は `check/text`（仮の名前）と書いているので、両方のセッションに伝えた
+
+## 段 0 の確認（2026-12-25）
+
+`project-layout` のコードが、設計の R1〜R8 と名前の読み替え表のとおりかを確かめた。
+
+- **確かめたコミット**：`main` の 76113fc（`project-layout` の 60456a2 を含む）。作業ブランチには a4ad644 で取り込んであり、`crates/` の中身は 76113fc と同じである。
+- **比べたもの**：`crates/kotomaki-core/src/report/`・`project/`、`crates/kotomaki/src/check/`・`target.rs`・`output.rs` と、`.kiro/specs/completed/project-layout/design.md` の「ほかの spec に渡す契約」。
+- **結論**：R1〜R8 はどれも満たされている。設計の作りを変える違いはない。
+
+### R1〜R8
+
+次の表のパスは、`core` が `crates/kotomaki-core/src/`、`cli` が `crates/kotomaki/src/` を指す。
+
+| 番号 | 結果 | コードの場所 | 確かめたこと |
+|---|---|---|---|
+| R1 | 満たす | `core/report/mod.rs` の `Report`・`Severity`・`Related` | `code`・`severity`・`message`・`path`・`range: Option<TextRange>`・`related: Vec<Related>` を持つ。`Report` は `#[non_exhaustive]` だが、`Report::error`・`Report::warning` と `with_*` が公開されていて、`kotomaki-core` と `kotomaki` のどちらからも作れる |
+| R2 | 満たす | `core/report/mod.rs` の `Code::new` | 形（`<区分>/<名前>`、半角の英小文字・数字・`-`）だけを確かめる `const fn` で、種別の一覧を持たない。`layout/…` の一覧は `core/project/codes.rs` にあり、`body/…` には関係しない |
+| R3 | 満たす | `core/report/position.rs` の `Position`・`TextRange`・`LineIndex` | `offset`・`line`・`column` を持ち、`end` の位置の文字は含まない。`offset` は BOM と改行コードを数え、列は先頭の BOM を数えない。LF・CRLF・単独の CR を1つの改行と数える |
+| R4 | 満たす | `core/report/mod.rs` の `Report::data`・`with_data` | キーと `serde_json::Value` の組を載せられる。JSON に出て、人が読む形式には出ない。キーの名前と意味は、種別を定めた spec が決める |
+| R5 | 満たす | `core/report/mod.rs` の `Report::range` | `None` なら JSON で省かれる。`core/project/config.rs` の `parse` も、UTF-8 でない `kotomaki.toml` の報告に範囲を付けない |
+| R6 | 満たす | `cli/check/mod.rs` の `Check`・`CHECKS`・`run_checks`、`cli/target.rs` の `scoped`、`cli/output.rs` の `Outcome` | 登録する場所は `CHECKS` の1か所で、検査は `fn(&Project) -> Vec<Report>` である。絞り込みと並べ替えは `scoped`、出力の形式は `run_checks`、終了コードは `Outcome` が受け持つ |
+| R7 | 満たす | `core/project/mod.rs` の `Project::text_files`・`real_path`・`config`・`root` | 引数で1つずつ渡さず、`Project` で渡す。`text_files` は根からの相対パスを文書の順に返し、開けるパスは `real_path` で得る。設定に誤りがあると `Project::open` が失敗し、検査は動かない（`cli/check/mod.rs` のテスト `checks_do_not_run_when_the_config_has_an_error`） |
+| R8 | 満たす | `core/project/config.rs` の `ReadingMode` | 値は `Technical`（既定）と `Novel` の2つで、`#[non_exhaustive]` は付いていない。`match` で `BodyProfile` に漏れなく写せる |
+
+### 読み替え表で直したこと
+
+名前の違いはなかった。使い方に、コードを読んで分かった次の点を足した。
+
+- `LineIndex` は文字列を借りる型なので、`Document` に持たせられない。`new` はファイルの全体をたどるので、報告1件ごとに `Document::source_range` で作り直すと、かかる時間が「報告の数 × ファイルの長さ」になる。`lint` は、1つのファイルにつき1回だけ作る。
+- `LineIndex::position` は、行の頭から文字を数える。1行がとても長いファイルで報告が多いときは、行の長さと報告の数の積に比例する時間がかかる。8.3 で時間を測るときに確かめる。
+- `related` の要素の型は `report::Related` である。
+- `text_files` の順は `ProjectPath` の順と同じで、`sort_reports` もその順で比べる。リンターの並び順（ファイルの順、位置の順、種類の名前の順）は、土台が並べ直しても変わらない。
+
+### プロジェクトは、読み込んだときのファイルの列を持ち続けるか
+
+持ち続ける。`Project::open` が1回だけ列挙し、結果を `listing` に持つ。`text_files` はそれを返すだけで、列挙し直さない（`core/project/mod.rs`）。`Project` の説明にも、開いた後の追加と削除は反映しないと書いてある。
+
+8.1 の開けないファイルのテストは、タスクに書いたとおり、`Project::open` の後にファイルを消してから `body::check` を呼ぶ形で書ける。ファイルを開く処理に、無いパスを直に渡す形は要らない。`check` は `pub(crate)` なので、このテストは `check/body` の中の単体テストにする。
+
+### brief の申し送りの確認
+
+| 申し送り | 設計にあるか | 場所 |
+|---|---|---|
+| 報告の形式は `kotomaki_core::report`。区分は `body` とし、`Code::new` で定数を作る | ある | 読み替え表、「報告の種類」の表 |
+| 検査は `check/body/` に作り、登録の2行を足す。`check/text` は使わない | ある | 「File Structure Plan」、読み替え表 |
+| 対象の指定を見ずに文書の全体を調べる。複数のファイルにまたがる問題は、ファイルごとに報告し、残りを `related` に入れる | ある | 「文書を検査する流れ」、`body/duplicate-id` と `body/attribute-conflict` の行。箇所ごとに1件なので、どのファイルを対象にしても報告が残る |
+| 開けないファイルと UTF-8 でないファイルの報告は、この spec が受け持つ | ある | `body/unreadable-file`、`body/invalid-utf8` |
+| 位置は、BOM と改行コードを含むバイト列で数える | ある | `ParsedFile::source_text` の説明、「1つのファイルを読む流れ」。`SourceSpan` が BOM を含めて数えるので、`LineIndex` に渡すときに 3 を足さない |
+| 読み方は `Project::config().reading` で受け取る | ある | 読み替え表 |
+| `doc/プロジェクトの構成とCLI.md` の種別の一覧に足すかを決める | なかったので足した | 設計の「文書の修正」に行を足し、タスク 8.1 で行う |
+
+種別の一覧のほかに、この spec を実装すると事実と合わなくなる文が、同じ文書に3つある。どれも 8.1 で直す。
+
+- 冒頭の「本文、注釈、CSS の中身も読まない」
+- 「終了コード」の節の「本文のファイルに読む権限がなくても、エラーにならない。本文の中身を読まないためである」（`check` では `body/unreadable-file` のエラーになる）
+- 「`reading` の値は、コマンドの出力を変えない。本文を読む機能がまだないためである」
