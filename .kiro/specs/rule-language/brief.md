@@ -55,3 +55,12 @@ GATE の JAPE、UIMA Ruta、spaCy、Semgrep、Vale、textlint と prh、Sudachi 
 - 優先度の区分: A（開発者が要件文書で求めた）
 - 要件定義のモデル: Fable。理由: 先例のない注釈ファイルの文法。後の全 spec と利用者のファイルが従う
 - クラウド: 可
+
+## 申し送り（`project-layout` より、2026-12-25）
+
+- 継承の列は `Project::inheritance` で得る。継承しない指定は、それが書かれた `_kotomaki.rules` のパスの集合（引数 `stops`）で渡す。型は`.kiro/specs/completed/project-layout/design.md` の「ほかの spec に渡す契約」に書いた。
+- `stops` は、フォルダの継承で加わった注釈の中だけで探す。出力の設定（`[[edition]]`）のファイルに継承しない指定があっても、列は切れない。それでよいかを、指定の文法を決めるときに確かめる。
+- 同じファイルが、フォルダの継承と出力の設定の両方で列に入ることがある。同じパスが2回あるときの、定義の重ね方を決める必要がある。
+- 今の `kotomaki list` は、空の `stops` を渡している。継承しない指定と、include で取り込んだファイルを一覧に反映する処理は、`crates/kotomaki/src/list.rs` に足す。
+- 注釈の検査は `check/mod.rs` の `CHECKS` に1つ足す。種別の区分は `rules` とする。
+- `doc/プロジェクトの構成とCLI.md` は、継承を打ち切る指定と取り込みを「まだ読み取らない」と書いている。作ったら直す。

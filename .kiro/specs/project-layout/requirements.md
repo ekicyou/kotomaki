@@ -94,7 +94,7 @@
 5. The kotomaki CLI shall `kotomaki.toml`、`_kotomaki.rules`、`_kotomaki.css` を、大文字と小文字まで一致する名前のときだけ認識する
 6. If `_kotomaki.rules` か `_kotomaki.css` と大文字と小文字だけが違う名前のファイルがある, then the kotomaki CLI shall そのファイルを継承の列に入れず、警告として報告する
 7. If Unicode の文字列として表せない名前がある, then the kotomaki CLI shall それを本文に含めず、それを含むフォルダのパスでエラーとして報告する
-8. If 列挙の途中でシンボリックリンク（Windows のジャンクションを含む）が見つかった, then the kotomaki CLI shall リンク先をたどらず、本文にも継承の列にも含めず、警告として報告する。名前が `_` か `.` で始まるリンクは、`_kotomaki.rules` と `_kotomaki.css` を除いて報告しない
+8. If 列挙の途中でシンボリックリンク（Windows のジャンクションを含む）が見つかった, then the kotomaki CLI shall リンク先をたどらず、本文にも継承の列にも含めず、警告として報告する。名前が `_` か `.` で始まるリンクは、`_kotomaki.rules` と `_kotomaki.css`（大文字と小文字だけが違う名前を含む）を除いて報告しない
 9. The kotomaki CLI shall 出力するパスを、根からの相対パスとし、区切りを `/` にそろえ、ディスク上の名前のとおりの文字で書く
 10. The GitHub Actions のワークフロー shall `cargo test` を Linux と Windows の両方で動かし、起動は手動と公開の前だけとする
 

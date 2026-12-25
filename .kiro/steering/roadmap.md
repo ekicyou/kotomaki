@@ -97,7 +97,7 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 
 | Wave | ユニット（並べた順） | 開始コマンド | 編成根拠 |
 |---|---|---|---|
-| **C1**（2 本並走・**Fable** 1・**Opus** 1） | ① `document-model`（v0.1.0） ② `project-layout`（v0.1.0） | `/kiro-start <名>` | ① `crates/kotomaki-core/src/` の `model/`・`markdown/`・`lint/`、`crates/kotomaki/src/` の `check/text`（本文の検査をつなぐ部分）、`doc/`。実装は ② が `main` に入ってから始める ② `crates/kotomaki-core/src/` の `report/`（報告の型、位置と範囲の型）と `project/`（ファイルの並べ方、フォルダの継承、`kotomaki.toml` の読み込み）、`crates/kotomaki/src/` の入口・出力・一覧・検査の土台。`doc/` は触らない。フォルダの名前は仮で、設計で決める |
+| **C1**（2 本並走・**Fable** 1・**Opus** 1） | ① `document-model`（v0.1.0） ② `project-layout`（v0.1.0） | `/kiro-start <名>` | ① `crates/kotomaki-core/src/` の `model/`・`markdown/`・`lint/`、`crates/kotomaki/src/` の `check/body`（本文の検査をつなぐ部分）、`doc/`。実装は ② が `main` に入ってから始める ② `crates/kotomaki-core/src/` の `report/`（報告の型、位置と範囲の型）と `project/`（ファイルの並べ方、フォルダの継承、`kotomaki.toml` の読み込み）、`crates/kotomaki/src/` の入口・出力・一覧・検査の土台。`doc/` は触らない。フォルダの名前は仮で、設計で決める |
 | **次のウェーブの候補** | `rule-language` | — | C1 の2本がどちらも `main` に入った後 |
 
 **C1 の開始コマンド**（`document-model` は Fable のセッションで開発者が始める）:
@@ -152,7 +152,7 @@ Opus
 
 - `crates/kotomaki-rules/`: `rule-language` → `rule-matching` → `rule-context` → `match-snapshot` → `incremental-engine`
 - `crates/kotomaki-core/`: `project-layout`（`report/`・`project/`） → `document-model`（`model/`・`markdown/`・`lint/`） → `incremental-engine`
-- `crates/kotomaki/`（CLI）: `project-layout` が土台を作る。その後の spec は、受け持つフォルダに検査やコマンドを足し、登録の行だけが重なる（`document-model` は `check/text`、`rule-language` は注釈の検査）。C3 と C4 では、後から実装する側が `main` を取り込んで登録を足す
+- `crates/kotomaki/`（CLI）: `project-layout` が土台を作る。その後の spec は、受け持つフォルダに検査やコマンドを足し、登録の行だけが重なる（`document-model` は `check/body`、`rule-language` は注釈の検査）。C3 と C4 では、後から実装する側が `main` を取り込んで登録を足す
 
 ## spec 台帳（brief を持つ 10 本）
 

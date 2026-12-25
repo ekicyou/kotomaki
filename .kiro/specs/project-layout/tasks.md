@@ -224,6 +224,12 @@
 - 5.3: `test-windows` の成功は未確認。`main` に入った後、`publish` をオフにした手動の起動で、公開せずに確かめられる。`/release` の前に1回動かすとよい。
 - 5.4: `kotomaki.toml` の誤りのうち、一覧と検査を止めるのは `layout/config-` で始まる種別だけ。`layout/edition-` の2つは、一覧を出したうえで報告する。
 - 全体テスト：/kiro-complete に任せる（full suite: left to /kiro-complete）。
-- 最終検証：GO。`/kiro-complete` の棚卸で扱うことは2つある。
-  - `.kiro/steering/roadmap.md` の2か所に、`document-model` のフォルダの古い名前 `check/text` が残っている。設計で決めた名前は `check/body` である。
-  - 要件 3.8 は、`_` で始まるリンクのうち報告するものを `_kotomaki.rules` と `_kotomaki.css` だけとしている。設計とコードは、大文字と小文字だけが違う名前のリンクも報告する。要件の文を設計に合わせる。
+- 最終検証：GO。
+- 完了時にその場で解決した6件：
+  - `roadmap.md` に残っていた `document-model` のフォルダの古い名前 `check/text` を `check/body` に直した。
+  - 要件 3.8 の文を、大文字と小文字だけが違う名前のリンクも報告する設計とコードに合わせた。
+  - `\\?\Volume{…}` で始まるパスから `\\?\` を除かないようにした（除くと開けないパスになる）。
+  - 本文に含めない理由の文を、`.md` という名前の特殊なファイルにも当てはまるように直した。
+  - ヘルプを書き出せないときも、OS の理由を示すようにした。
+  - `design.md` に、根を読めない報告を残す規則、`stops` を探す範囲、テストのファイル2つを足した。
+- 完了時の申し送り：`document-model`、`rule-language`、`html-output`、`lsp-server` の brief.md（4件）。起票：0件。
