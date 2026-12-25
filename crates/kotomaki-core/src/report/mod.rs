@@ -2,3 +2,5 @@
 
 mod path;
 mod position;
+
+pub use path::ProjectPath;
