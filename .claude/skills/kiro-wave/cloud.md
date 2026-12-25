@@ -42,7 +42,7 @@ After the **first** session, wait until its first turn has really begun and chec
 - `tags`: `["kiro-wave", "fable-seat"]`
 - `append_system_prompt`: the same background text, with its first line replaced by 「このセッションは /kiro-wave が用意した、spec `<name>`（<date> の棚卸のウェーブ <全部の spec 名> の 1 本）の席である。要件定義は Fable で行うので、開発者がモデルを Fable に切り替えて /kiro-start <name> を打つまで、仕様づくりを自分から始めない。」
 
-Do not wait for a seat's first turn; check with `get_session` only that it exists and has not failed. A spec whose model could not be confirmed gets a seat too.
+Do not wait for a seat's first turn; check with `get_session` only that it exists and has not failed. A spec whose model could not be confirmed gets a seat too. One seat per Fable spec, always (developer 2026-12-25: 「Fableが居る場合はFableの数だけダミーを立ち上げておいてください」): a wave of Fable specs only still gets its seats, and the report then says that no spec was started and which seats are waiting.
 
 **The session limit.** At the limit `create_session` still creates the session and returns an id, with a note that its start was refused. That session is not running, although its status reads `PENDING` / `WORKING`, and nothing starts it later by itself. On the first such note, create no more sessions and report three groups: running, created but not started, not created.
 
