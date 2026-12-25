@@ -3,7 +3,7 @@
 ## Project Description (Input)
 - **困っている人**：複数のファイルとフォルダに分けて原稿を書く人と、その原稿を読む機能（注釈の評価、HTML の出力、リンター、エディタ）を作る開発者。
 - **現状**：ファイルの並べ方、注釈とスタイルの継承の規則は要件文書にあるが、実装と CLI はない。どのファイルをどの順に読み、どの注釈とスタイルを効かせるかを1か所で決めないと、CLI・リンター・エディタで結果が食い違う。
-- **変えること**：フォルダを指定すると、本文のファイルの並びと、ファイルごとに効く `_kotomaki.rules`・`_kotomaki.css` の列が、どの環境でも同じ順で得られるようにする。その一覧を CLI で表示できるようにし、後の spec が使う CLI の土台と報告の形式を決める。
+- **変えること**：`kotomaki.toml` のあるフォルダから、本文のファイルの並びと、ファイルごとに効く `_kotomaki.rules`・`_kotomaki.css` の列が、どの環境でも同じ順で得られるようにする。その一覧を CLI で表示できるようにし、後の spec が使う CLI の土台と報告の形式を決める。
 
 詳細は [brief.md](./brief.md) にある。
 
@@ -20,6 +20,8 @@
 | 語 | 意味 |
 |---|---|
 | 根 | `kotomaki.toml` があるフォルダ |
+| 文書 | 根の下にあるすべての本文のファイルを、要件2の順に並べたもの。1つの根が1つの文書になる |
+| 対象 | コマンドに指定したファイルかフォルダ。表示と報告を絞るだけで、文書の範囲は変えない |
 | 本文のファイル | 要件2の規則で本文に含まれるファイル |
 | 継承の列 | 1つの本文のファイルに効く `_kotomaki.rules` または `_kotomaki.css` を、根に近い順に並べたもの。最後に出力の設定の層が加わることがある |
 | 出力の設定 | 判型などの出力の種類ごとに名前を付け、最後に重ねる注釈と CSS を決める設定 |
@@ -27,7 +29,7 @@
 
 ## Boundary Context
 - **In scope**：
-  - `kotomaki.toml` による根の判定と、出力の設定の読み込み
+  - `kotomaki.toml` による根の判定と、出力の設定・本文の読み方の設定の読み込み
   - 本文のファイルの列挙と順番
   - `_kotomaki.rules` と `_kotomaki.css` の継承の列と、出力の設定で選ぶ層
   - CLI の共通の動作、効くファイルの一覧を表示するコマンド、検査のコマンド
@@ -40,10 +42,14 @@
   - 本文のファイルを列挙する構成ファイル（要件文書が、書かないと定めている）
 - **Adjacent expectations**：
   - `rule-language`：上の階層から継承しない指定の文法を決め、注釈ファイルから読み取って渡す。この spec は、受け取った指定で継承の列を切る。include で取り込んだファイルを一覧に足す作業と、注釈の検査をコマンドにつなぐ作業も `rule-language` が受け持つ
-  - `document-model`：この spec が渡す本文のファイルを読む。報告の型を、要件9の表と同じ項目で `kotomaki-core` に作る。本文のリンターを、検査のコマンドにつなぐ作業も受け持つ
+  - `document-model`：この spec が渡す本文のファイルを読む。この spec が作る報告の型と本文の読み方の設定を使う。本文のリンターを、検査のコマンドにつなぐ作業も受け持つ
   - `html-output`：継承の列の順に CSS を `@layer` に入れる
   - `lsp-server`：要件9の位置を LSP の位置に変換する
-  - 報告の種別、設定の項目、サブコマンドは、それぞれの機能の spec が `crates/kotomaki/` に足す。技術文書と小説の読み方を切り替える項目は、`document-model` が `kotomaki.toml` に足す
+  - 報告の種別、設定の項目、サブコマンドは、それぞれの機能の spec が足す
+- **受け持つフォルダ**：spec の間の分担は、crate ではなくサブフォルダで決める。名前は設計で決める
+  - この spec：`crates/kotomaki-core/src/` の報告（`report/`）とプロジェクトの構成（`project/`）、`crates/kotomaki/src/` の入口・出力・一覧・検査の土台
+  - `document-model`：`crates/kotomaki-core/src/` の `model/`・`markdown/`・`lint/`、`crates/kotomaki/src/` の本文の検査をつなぐ部分（`check/text`）
+  - ほかの spec が受け持つフォルダは使うだけにし、変えるときは受け持つ spec に頼む。`lib.rs`、`Cargo.toml`、検査の登録は、どの spec も行を足すだけにする。`Cargo.lock` は、後から `main` に入る側が作り直す
 
 ## Requirements
 
@@ -57,13 +63,16 @@
 4. When 中身が空の `kotomaki.toml` が見つかったとき, the kotomaki CLI shall 出力の設定がないプロジェクトとして処理を続ける
 5. If `kotomaki.toml` が TOML として読めないか、項目の値の型が違う, then the kotomaki CLI shall その位置をエラーとして報告し、本文のファイルを列挙せずに終了コード 1 で終わる
 6. If `kotomaki.toml` に言巻が知らない項目がある, then the kotomaki CLI shall その項目を警告として報告し、処理を続ける
-7. If 対象のフォルダより下のサブフォルダに別の `kotomaki.toml` がある, then the kotomaki CLI shall そのサブフォルダを別のプロジェクトとみなして本文に含めず、警告として報告する
+7. If 根より下のサブフォルダに別の `kotomaki.toml` がある, then the kotomaki CLI shall そのサブフォルダを別のプロジェクトとみなして本文に含めず、警告として報告する
+8. The kotomaki CLI shall 本文を技術文書と小説のどちらの読み方で読むかを、`kotomaki.toml` から文書の全体で1つ読み込み、本文を読む機能に渡せるようにする
+9. When 本文の読み方が `kotomaki.toml` に書かれていないとき, the kotomaki CLI shall 技術文書の読み方とする
+10. If 本文の読み方に、決められた値のどれでもない値が書かれている, then the kotomaki CLI shall 要件1の5と同じく、その位置をエラーとして報告し、本文のファイルを列挙せずに終了コード 1 で終わる
 
 ### Requirement 2: 本文のファイルの並べ方
 **Objective:** As a 原稿の書き手, I want ファイルの名前だけで本文の順番が決まってほしい, so that 構成ファイルを書かずに章を並べ、差し込める
 
 #### Acceptance Criteria
-1. When 対象のフォルダが指定されたとき, the kotomaki CLI shall そのフォルダの下の本文のファイルを1つの文書として並べる
+1. The kotomaki CLI shall 根の下にあるすべての本文のファイルを、指定された対象によらず、1つの文書として並べる
 2. The kotomaki CLI shall 同じフォルダにあるファイルとサブフォルダを、拡張子を含む名前の Unicode のコードポイント順に並べる
 3. When 本文のフォルダの中にサブフォルダがあるとき, the kotomaki CLI shall サブフォルダの名前の位置に、その中身を同じ規則で展開する
 4. When 一方の名前がもう一方の名前の先頭と一致するとき, the kotomaki CLI shall 短い名前を先に並べる（例：フォルダ `010_序章` は、ファイル `010_序章.md` より先になる）
@@ -71,7 +80,7 @@
 6. The kotomaki CLI shall 名前が `_` で始まるファイルを本文に含めない
 7. The kotomaki CLI shall 名前が `_` で始まるサブフォルダを、中身ごと本文に含めない
 8. The kotomaki CLI shall 名前が `.` で始まるファイルとサブフォルダを本文に含めない
-9. When 対象のフォルダに本文のファイルが1つもないとき, the kotomaki CLI shall 空の並びを返し、エラーにしない
+9. When 根の下に本文のファイルが1つもないとき, the kotomaki CLI shall 空の並びを返し、エラーにしない
 10. If 列挙の途中で読めないフォルダがある, then the kotomaki CLI shall そのフォルダをエラーとして報告し、読めるフォルダの列挙を続ける
 
 ### Requirement 3: 環境によらない順番と名前
@@ -87,6 +96,7 @@
 7. If Unicode の文字列として表せない名前がある, then the kotomaki CLI shall それを本文に含めず、それを含むフォルダのパスでエラーとして報告する
 8. If 列挙の途中でシンボリックリンク（Windows のジャンクションを含む）が見つかった, then the kotomaki CLI shall リンク先をたどらず、本文にも継承の列にも含めず、警告として報告する
 9. The kotomaki CLI shall 出力するパスを、根からの相対パスとし、区切りを `/` にそろえ、ディスク上の名前のとおりの文字で書く
+10. The GitHub Actions のワークフロー shall `cargo test` を Linux と Windows の両方で動かし、起動は手動と公開の前だけとする
 
 ### Requirement 4: 番号の桁数の報告
 **Objective:** As a 原稿の書き手, I want 桁数のそろっていない番号に気づきたい, so that `10_` が `2_` より前に並ぶ誤りを直せる
@@ -140,13 +150,13 @@
 8. The kotomaki CLI shall 人が読む形式を既定とし、オプションで機械で読む形式を選べるようにする
 9. While 機械で読む形式が選ばれている間, when 処理を実行できたとき, the kotomaki CLI shall 標準出力に1つの JSON の値だけを UTF-8 で書く
 10. The kotomaki CLI shall この spec のコマンドで、プロジェクトのファイルを作成も変更もしない
-11. The kotomaki crate shall 本文のファイルの列挙、継承の列、出力の設定の読み込みを、コマンドを実行せずにほかのプログラム（LSP サーバー、エディタ）から呼べるようにする
+11. The kotomaki-core crate shall 本文のファイルの列挙、継承の列、設定の読み込み、報告の型を、コマンドを実行せずにほかのプログラム（LSP サーバー、エディタ）から呼べるようにする
 
 ### Requirement 8: 効くファイルの一覧の表示
 **Objective:** As a 原稿の書き手, I want 本文の並びと、効いている注釈とスタイルを一目で確かめたい, so that 意図しない順番や継承に、組む前に気づける
 
 #### Acceptance Criteria
-1. When 一覧のコマンドにフォルダが指定されたとき, the kotomaki CLI shall 本文のファイルを要件2の順に並べ、それぞれに効く注釈と CSS の継承の列を表示する
+1. When 一覧のコマンドにフォルダが指定されたとき, the kotomaki CLI shall そのフォルダの下にある本文のファイルを、文書の中の順に並べ、それぞれに効く注釈と CSS の継承の列を表示する
 2. When 一覧のコマンドに本文のファイルが1つ指定されたとき, the kotomaki CLI shall そのファイルに効く注釈と CSS の継承の列だけを表示する
 3. When 一覧のコマンドで出力の設定の名前が指定されたとき, the kotomaki CLI shall 要件6の層を加えた継承の列を表示する
 4. If 指定されたファイルかフォルダが、要件2と要件3の規則で本文に含まれない, then the kotomaki CLI shall 含まれない理由を示し、終了コード 2 で終わる
@@ -197,7 +207,7 @@
 3. When 1つのファイルかフォルダに問題が見つかったとき, the kotomaki CLI shall そこで止めず、残りの対象の検査を続ける
 4. Where 後の spec が検査の項目を加えた, the kotomaki CLI shall 同じコマンドの1回の実行で、加わった項目の報告も同じ並びに含める
 5. If 検査のコマンドに指定されたファイルかフォルダが、要件2と要件3の規則で本文に含まれない, then the kotomaki CLI shall 一覧のコマンドと同じく、含まれない理由を示し、終了コード 2 で終わる
-6. When 検査の対象が根より下のファイルかフォルダに絞られたとき, the kotomaki CLI shall 対象の中の問題と、根から対象までの各フォルダにある `kotomaki.toml`・`_kotomaki.rules`・`_kotomaki.css` についての問題だけを報告する
+6. When 検査の対象が根より下のファイルかフォルダに絞られたとき, the kotomaki CLI shall 文書の全体を読んだうえで、対象の中の問題と、根から対象までの各フォルダにある `kotomaki.toml`・`_kotomaki.rules`・`_kotomaki.css` についての問題だけを報告する
 7. When 検査のコマンドが実行されたとき, the kotomaki CLI shall 選ばれていない出力の設定についても、要件6のパスの問題を報告する
 
 ## 決定の記録
@@ -206,7 +216,7 @@
 | 項目 | 決定 | 選ばなかった案 |
 |---|---|---|
 | `kotomaki` の名前 | CLI のコマンド名と crate 名。エディタは製品名「言巻」で別の crate にする。`structure.md`・README・`lib.rs` の「メインアプリ」という説明は、この spec の実装で直す | `kotomaki` をエディタにする、`kotomaki` をライブラリにする |
-| 1つの文書の範囲 | 指定したフォルダの下のすべて | `kotomaki.toml` に巻のフォルダを書く |
+| 1つの文書の範囲 | `kotomaki.toml` のあるフォルダの全体。対象の指定は、表示と報告を絞るだけにする。1つの根に複数の巻を置くと、全巻で1つの文書になる。巻を分けるときは巻ごとに `kotomaki.toml` を置き、共通の注釈と CSS を取り込む | 指定したフォルダの下のすべて（同じ原稿でも、指定によって参照切れや ID の重複の結果が変わる）、`kotomaki.toml` に巻のフォルダを書く（必要になったら足す） |
 | 下にある別の `kotomaki.toml` | 別のプロジェクトとみなし、警告して除く | 無視して本文に含める、エラーにする |
 | 本文のファイル | `.md` だけ。`_` か `.` で始まるものは、フォルダも中身ごと除く | ほかの拡張子を見つけたら警告する |
 | 名前の比べ方 | ディスク上の名前のまま、拡張子も含めて比べる。`010_序章-2.md` は `010_序章.md` より前に並ぶ。NFC でない名前は警告する | NFC にそろえて比べる、拡張子を除いて比べる |
@@ -217,5 +227,7 @@
 | 終了コード | エラーなしは 0（警告だけでも 0）、エラーの報告ありは 1、実行できないときは 2 | 警告でも 1 にする |
 | 報告の形式 | 独自の JSON。重要度は2段階 | SARIF、1行に1件の JSON |
 | 検査のコマンド | この spec で作り、後の spec が検査を足す | 後の spec に任せる |
-| 技術文書と小説の読み方の設定 | `kotomaki.toml` に、文書の全体で1つ書く。書かなければ技術文書として読む。項目は `document-model` が足す（同じ日に `document-model` の要件ディスカッションで決定） | front matter に書く、フォルダごとに変える |
-| 報告の型の置き場所 | この spec は `kotomaki` に JSON の形式を作り、`document-model` が `kotomaki-core` に型を作る | 共有の crate を新しく作る |
+| 技術文書と小説の読み方の設定 | `kotomaki.toml` に、文書の全体で1つ書く。書かなければ技術文書として読む。この spec が読み込み、`document-model` に渡す | front matter に書く、フォルダごとに変える |
+| 報告の型と、列挙・継承・設定の置き場所 | この spec が `kotomaki-core` に作る。`kotomaki` は、引数・表示・終了コードだけを受け持つ | `kotomaki` に置く、`document-model` が後から型を作る、共有の crate を新しく作る |
+| spec の間の分担 | サブフォルダの単位で決める（「受け持つフォルダ」） | crate の単位で決める |
+| Windows での確認 | この spec の実装の最後に、GitHub Actions へ `windows-latest` で `cargo test` を動かす job を足す | 開発者の PC で確かめる、今回は足さない |

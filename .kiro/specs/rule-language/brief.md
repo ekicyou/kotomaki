@@ -49,7 +49,7 @@ GATE の JAPE、UIMA Ruta、spaCy、Semgrep、Vale、textlint と prh、Sudachi 
 
 ## 2026-12-25 棚卸1の再測定（main `c06c5d7`）
 
-- 触るファイル: `crates/kotomaki-rules/`、`crates/kotomaki/`（継承しない指定、include で取り込んだファイルの一覧、注釈の検査を CLI につなぐ。2026-12-25 `project-layout` の要件ディスカッションで決定）、`doc/` の仕様書（新規）、`Cargo.lock`
+- 触るファイル: `crates/kotomaki-rules/`、`crates/kotomaki/` の注釈の検査をつなぐフォルダ（分担はサブフォルダの単位で決める。継承しない指定、include で取り込んだファイルの一覧、注釈の検査を CLI につなぐ。2026-12-25 `project-layout` の要件ディスカッションで決定）、`doc/` の仕様書（新規）、`Cargo.lock`
 - 規模: L（24〜28）タスク（見込み）
 - 先に要るもの: `document-model`・`project-layout`
 - 優先度の区分: A（開発者が要件文書で求めた）
