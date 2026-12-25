@@ -147,7 +147,7 @@ fn exclusion_reason(given: &Path, exclusion: Exclusion) -> String {
             "名前が「_」で始まるファイルとフォルダは、中身ごと本文から除きます"
         }
         Exclusion::Dot => "名前が「.」で始まるファイルとフォルダは、中身ごと本文から除きます",
-        Exclusion::NotMarkdown => "本文に含めるファイルは、拡張子が .md のものだけです",
+        Exclusion::NotMarkdown => "本文に含めるのは、拡張子が .md のファイルだけです",
         Exclusion::Link => "リンクと、リンクの先は本文から除きます",
         Exclusion::OtherProject => {
             "中に別の kotomaki.toml があるフォルダは、別のプロジェクトとみなします"
@@ -388,7 +388,7 @@ mod tests {
             ),
             (
                 Exclusion::NotMarkdown,
-                "本文に含めるファイルは、拡張子が .md のものだけです",
+                "本文に含めるのは、拡張子が .md のファイルだけです",
             ),
             (Exclusion::Link, "リンクと、リンクの先は本文から除きます"),
             (

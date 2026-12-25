@@ -127,8 +127,8 @@ fn targets_that_cannot_be_opened_write_only_the_reason() {
         ("作品/_kotomaki.rules", "名前が「_」で始まる"),
         ("作品/.控え", "名前が「.」で始まる"),
         ("作品/.控え/010.md", "名前が「.」で始まる"),
-        ("作品/覚え書き.txt", "拡張子が .md のものだけです"),
-        ("作品/kotomaki.toml", "拡張子が .md のものだけです"),
+        ("作品/覚え書き.txt", "拡張子が .md のファイルだけです"),
+        ("作品/kotomaki.toml", "拡張子が .md のファイルだけです"),
     ] {
         assert_no_command_runs(temp.path(), &[target], reason);
     }
