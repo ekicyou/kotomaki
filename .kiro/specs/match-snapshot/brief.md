@@ -37,3 +37,12 @@
 ## Constraints
 - 出力は環境によらず同じになること
 - `rule-matching` と `rule-context` は、それぞれの spec の中で小さなゴールデンテストを持つ。この spec を待たない
+
+## 2026-12-25 棚卸1の再測定（main `c06c5d7`）
+
+- 触るファイル: `crates/kotomaki-rules/`、`crates/kotomaki/`、スナップショット（新規）
+- 規模: M（12〜16）タスク（見込み）
+- 先に要るもの: `rule-context`・`aozora-import`
+- 優先度の区分: A（開発者が要件文書で求めた）
+- 要件定義のモデル: Opus
+- クラウド: 可

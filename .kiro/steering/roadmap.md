@@ -1,3 +1,8 @@
+---
+inclusion: manual
+updated_at: 2026-12-25
+---
+
 # Roadmap
 
 ## Overview
@@ -43,7 +48,7 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
   - **本文の属性**：下の「相談事項（未決）」。`document-model`、`rule-language`、`rule-matching` にまたがる。
   - **領域の位置**：段落の頭からの相対位置で持つ案（設計メモ）を `rule-matching` の設計で確かめる。`incremental-engine` で作り直さないため。
   - **評価の結果の型**：`html-output`、`match-snapshot`、`lsp-server` が同じ型を読む。出どころ（フォルダ、ファイル、定義名）を最初から持たせる。
-  - **報告の形式**：各 spec のリンターの報告を、機械で読める1つの形式にそろえる。形式は `project-layout` が決める。
+  - **報告の形式**：各 spec のリンターの報告を、機械で読める1つの形式にそろえる。形式は `project-layout` が決める。`document-model` の実装は、この形式が `main` に入ってから始める。
   - **フォルダの継承**：`_kotomaki.rules` と `_kotomaki.css` は、`project-layout` が作る同じ一覧を使う。
 
 ## 相談事項（未決）：本文の属性
@@ -64,6 +69,120 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 | 書き方 | 設計で決める。見出しの `{#id}` とそろえることと、IME で変換せずに打てることを条件にする |
 
 属性を許すと決まったら、次の文書を直す：要件定義（中心となる考え方、4層の表）、本文要件（位置付け、要件7、本文の要素）、注釈ルール要件（入力、情報、重ね方）、steering の `product.md` と `structure.md`。直す作業は `document-model` に含める。ほかの brief で「本文の属性」に触れている項目も、許すと決まった場合だけ有効とする。
+
+## 版の段
+
+若い版から取る。公開済みの版の行は消す。
+
+| 版 | 目標 | spec（並びは依存の順） |
+|---|---|---|
+| **v0.1.0** | 本文＋注釈＋CSS から HTML を出力する CLI（要件定義の段階1の 1 と 2） | `project-layout`・`document-model` → `rule-language` → `rule-matching`・`aozora-import` → `rule-context`・`html-output` → `match-snapshot`＝**8 本** |
+| **v0.2.0** | VS Code で注釈を確かめながら書ける（エディタの段階0） | `incremental-engine` → `lsp-server`＝**2 本** |
+
+- **数**: 8＋2 ＝ **10**。
+
+## 完了サマリ
+
+| Wave | 完了日 | ユニット（PR） | 一行要約 |
+|---|---|---|---|
+
+## ウェーブ編成（着手順の基準・2026-12-25 棚卸1）
+
+- 1ウェーブは最大6本。同じソースのファイルを触る spec は、同じウェーブに入れない。
+- `Cargo.lock` を触れるのは、同時に1本だけとする。2本目は、1本目が `main` に入ってから実装を始める。要件・設計・タスクは待たずに進めてよい。
+
+| Wave | ユニット（並べた順） | 開始コマンド | 編成根拠 |
+|---|---|---|---|
+| **C1**（2 本並走・**Fable** 1・**Opus** 1） | ① `document-model`（v0.1.0） ② `project-layout`（v0.1.0） | `/kiro-start <名>` | ① `crates/kotomaki-core/` と `doc/`。`crates/kotomaki/` は触らない。実装は ② が `main` に入ってから始める ② `crates/kotomaki/` と `Cargo.lock`。`crates/kotomaki-core/` と `doc/` は触らない |
+| **次のウェーブの候補** | `rule-language` | — | C1 の2本がどちらも `main` に入った後 |
+
+**C1 の開始コマンド**（`document-model` は Fable のセッションで開発者が始める）:
+
+```
+Wave C1 2本（v0.1.0 2本＋割り込み 0本）
+【本来の次の版 v0.1.0】
+Fable
+/kiro-start document-model
+Opus
+/kiro-start project-layout
+```
+
+### その先のウェーブ（2026-12-25 の見込み）
+
+見込みなので、次の棚卸で確かめ直す。C4 の後は、`match-snapshot` のウェーブと v0.1.0 のリリースが残る。
+
+| ウェーブ | spec | 入る条件 | 要件定義 |
+|---|---|---|---|
+| C2 | `rule-language` | `document-model` と `project-layout` が `main` に入った後 | Fable |
+| C3 | `rule-matching`・`aozora-import` | `rule-language` が `main` に入った後 | Opus |
+| C4 | `rule-context`・`html-output` | `rule-matching` が `main` に入った後 | Opus |
+
+```
+Wave C2（見込み）1本（v0.1.0 1本）
+【本来の次の版 v0.1.0】
+Fable
+/kiro-start rule-language
+```
+
+```
+Wave C3（見込み）2本（v0.1.0 2本）
+【本来の次の版 v0.1.0】
+Opus
+/kiro-start rule-matching
+/kiro-start aozora-import
+```
+
+```
+Wave C4（見込み）2本（v0.1.0 2本）
+【本来の次の版 v0.1.0】
+Opus
+/kiro-start rule-context
+/kiro-start html-output
+```
+
+### クラウドでは進めない spec
+
+なし。10本とも、文書づくりも実装も Linux で進められる。
+
+### 直列の列
+
+- `crates/kotomaki-rules/`: `rule-language` → `rule-matching` → `rule-context` → `match-snapshot` → `incremental-engine`
+- `crates/kotomaki-core/`: `document-model` → `incremental-engine`
+- `crates/kotomaki/`（CLI）: `project-layout` の後は、コマンドの登録だけが重なる。C3 と C4 では、後から実装する側が `main` を取り込んで登録を足す
+
+## spec 台帳（brief を持つ 10 本）
+
+| spec | 段 | 何をするか | 規模 | 並び | 前提（先に着地） | Fable |
+|---|---|---|---|---|---|---|
+| `document-model` | 優先・区分 A | 本文を共通モデルと論理テキストにし、元の位置に戻せるようにする | L（25〜30） | 先頭（文書づくりは `project-layout` と並行、実装はその後） | なし | ○（本文の属性の結論と、全 crate が読む共通モデル） |
+| `project-layout` | 優先・区分 A | 原稿のファイルの並べ方とフォルダの継承を決め、CLI の土台を作る | M（10〜14） | 先頭（`document-model` より先に実装を終える） | なし | − |
+| `rule-language` | 優先・区分 A | 注釈ファイルの文法、定義し直し、重ね方、正規化した書き出しを決める | L（24〜28） | `document-model` と `project-layout` の後 | `document-model`・`project-layout` | ○（先例のない注釈ファイルの文法。後の全 spec と利用者のファイルが従う） |
+| `rule-matching` | 優先・区分 A | 段落の中で注釈ルールを照合し、情報と指示の付いた領域を作る | L（28〜34） | `rule-language` の後 | `rule-language` | − |
+| `aozora-import` | 優先・区分 A | 青空文庫形式を本文と注釈に分けて取り込み、検証用のコーパスを作る | M（15〜20） | `rule-language` の後（`rule-matching` と並行） | `rule-language` | − |
+| `rule-context` | 優先・区分 A | 何回目の出現か、会話文、文節の境界、個別の上書きを条件にする | M（20〜24） | `rule-matching` の後 | `rule-matching` | − |
+| `html-output` | 優先・区分 A | 本文と注釈と CSS から HTML を出力し、スタイルを検査する | L（22〜26） | `rule-matching` の後（`rule-context` と並行） | `rule-matching` | − |
+| `match-snapshot` | 優先・区分 A | 一致結果をスナップショットにし、変化を PR の diff で見せる | M（12〜16） | `rule-context` と `aozora-import` の後 | `rule-context`・`aozora-import` | − |
+| `incremental-engine` | 優先・区分 A | 編集した段落と、影響を受けた段落だけを評価し直す | M（18〜22） | `rule-context` の後 | `rule-context` | − |
+| `lsp-server` | 優先・区分 A | VS Code で、注釈の色分け・ルビの読み・警告を見られるようにする | M（18〜22） | `match-snapshot` と `incremental-engine` の後 | `match-snapshot`・`incremental-engine` | − |
+
+## テーマ別の決めごと
+
+### 段階1（2026-12-25 `/kiro-discovery` で起票）
+
+- **決めたこと**: 「Approach Decision」「Boundary Strategy」のとおり。本文の属性は未決で、「相談事項（未決）」に置く。
+
+## 覚え書き
+
+- `focus.md` と `roadmap-history.md` はまだない。棚卸で退避する記録が出たときに作る。
+- `.claude/skills/kiro-wave/cloud.md` は、タスク分解まで終わった spec の実装をクラウドで始めない決まり（areka の Windows のビルドが理由）を持つ。言巻のエンジンは Linux で実装できるので、該当する spec が出る前に見直す。
+
+## 棚卸1の裁定（2026-12-25・main `c06c5d7`）
+
+- 初回の棚卸。10本の brief は同じ日に、ソースのない同じ `main` をもとに書いたので、brief の中身と crate のひな形を見比べて、規模・触るファイル・モデルを見積もった。規模は、実績のない見込みである。
+- 分割・まとめ・新しい起票はなし。`rule-matching` は30タスクを超えるおそれがあるので、`rule-language` の後に測り直す。
+- `document-model` のリンターが `project-layout` の報告の形式を使うことが分かり、C1 に実装の順番の約束を置いた。
+- 版の区切りは、要件定義の段階1の 1 と 2 を v0.1.0、エディタの段階0を v0.2.0 とした。
+- v0.2.0 の2本は `rule-context` を待つので、C1 の空いた席には入れられない。
 
 ## Specs (dependency order)
 

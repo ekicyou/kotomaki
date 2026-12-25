@@ -43,3 +43,13 @@
 ## Constraints
 - Linux と Windows で同じ順番になること（パスの区切り文字、大文字と小文字、Unicode の正規化の違いに注意する）
 - 要件の参照元：上の3文書の該当する節
+
+## 2026-12-25 棚卸1の再測定（main `c06c5d7`）
+
+- 触るファイル: `crates/kotomaki/`（CLI の土台、`Cargo.toml`）、`Cargo.lock`。継承の処理を置く crate は設計で決める。`crates/kotomaki-core/` には置かない
+- 規模: M（10〜14）タスク（見込み）
+- 先に要るもの: なし
+- 優先度の区分: A（開発者が要件文書で求めた）
+- 要件定義のモデル: Opus
+- クラウド: 可
+- `document-model` の実装がこの spec の報告の形式を待つ。形式は要件と設計の早い段で決める
