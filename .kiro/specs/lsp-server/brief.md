@@ -1,0 +1,43 @@
+# Brief: lsp-server
+
+## Problem
+書き手は、原稿を編集しながら、どの語に注釈が付いたか、どこに誤りがあるかを確かめたい。CLI を実行し直すのでは手間がかかる。
+
+## Current State
+`kotomaki-lsp` は空のひな形。LSP との対応は `doc/言巻_要件定義.md`、エディタの段階0は `doc/言巻_エディタ要件.md` で定めている。
+
+## Desired Outcome
+VS Code で本文のソースを編集しながら、次のことができる。
+- 注釈のクラスの色分け、ルビの読み、注釈の情報、警告を見る。
+- カーソル位置に効いている注釈の定義と、その出どころを見る。
+- 選んだ語に、「この箇所だけ」か「この語すべて」かを選んで注釈を1行足す。
+
+## Approach
+LSP の標準の機能に対応づける。クラスはセマンティックトークン、生成する文字はインレイヒント、情報はホバー、リンターの結果は診断、注釈の追加はコードアクションとする。
+
+## Scope
+- **In**: LSP サーバー、上の5つの機能、注釈ファイルの変更の反映、VS Code の拡張機能（クライアント）
+- **Out**: 組んだ結果のプレビュー、スタイルを適用した画面での編集、LSP の独自の拡張、VS Code のマーケットプレイスへの公開
+
+## Boundary Candidates
+- LSP の通信と、文書の状態の管理
+- 評価の結果から LSP の型への変換
+- 注釈を足すコードアクション
+- VS Code の拡張機能
+
+## Out of Boundary
+- 評価と差分の計算は `incremental-engine`、注釈の行の書き出しは `rule-language` を使う
+
+## Upstream / Downstream
+- **Upstream**: `match-snapshot`、`incremental-engine`
+- **Downstream**: スタイルを適用した画面での編集
+
+## Existing Spec Touchpoints
+- **Extends**: なし
+- **Adjacent**: `html-output`（CSS 規則の出どころを表示するときに使う）
+
+## Constraints
+- LSP の位置は既定で UTF-16 で数えるので、元のソースの位置と正しく変換すること
+- Linux でサーバーのテストが動くこと
+- `tower-lsp` は 2023 年から更新がない。更新の続いている crate から選ぶ（`roadmap.md`）
+- 本文で宣言した語の属性も、注釈の情報と同じようにホバーに出すこと（本文の属性を許すと決まった場合）
