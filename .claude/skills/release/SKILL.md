@@ -1,47 +1,139 @@
 ---
 name: release
-description: 'Run one release of areka without stopping for approval: version bump (+0.0.1 or the given version) → highlights file → local checks → version-bump PR → squash merge → tag v{version} push → watch the release and crates.io runs → update PR to microsoft/winget-pkgs → final report with the full highlights text. The procedure lives in this skill (procedure.md). Stops only on a failed check, a red run, a state the procedure does not cover, or a refused command. Use when: /release, /release 0.0.3, リリースを打つ, 途中で止まったリリースを続ける, リリースの見どころの直し. DO NOT USE FOR: changing the release CI or the tools (a normal spec does that), writing only the highlights file (doc/release-notes/README.md), completing an ordinary spec (kiro-complete).'
+description: 'Run one release of kotomaki without stopping for approval: version bump (+0.0.1 or the given version) → local checks → version-bump PR → squash merge → tag v{version} push → watch the GitHub Actions run that publishes every crate to crates.io → confirm on crates.io → report. Resumes a release that stopped halfway. Stops only on a failed check, a red run, a state the procedure does not cover, or a refused command. Use when: /release, /release 0.1.0, リリースを打つ, crates.io に新しい版を公開する, 途中で止まったリリースを続ける. DO NOT USE FOR: changing the publish workflow, publishing the first version of a new crate (doc/crates-io-publish.md), completing an ordinary spec (kiro-complete).'
 disable-model-invocation: true
-argument-hint: '[X.Y.Z] (omit to add 1 to the third number of the current version)'
+argument-hint: '[X.Y.Z] (省略すると、今の版の3つ目の数字に1を足す)'
 ---
 
-# release — one release of areka
+# release — 言巻のリリース1回分
 
-<instructions>
+版を上げて main に入れ、`v{版}` のタグを push する。公開は GitHub Actions（`.github/workflows/crates-io.yml`）が行う。仕組みと crates.io 側の設定は `doc/crates-io-publish.md` にある。
 
-## Core Task
-Perform exactly one release by executing `procedure.md` (next to this file) from top to bottom in the main context. An argument such as `0.0.3` or `v0.0.3` is the developer's version instruction for the step that decides the next version.
+開発者が `/release` を打ったことを、版上げの PR のマージとタグの push の承認とみなす。順調に進む間は承認を求めない。
 
-`procedure.md` is the source of truth for every stage, command, judgment and table. This file holds only the promises and the outline. The former recurring spec `areka-P0-release-cycle` is a record under `.kiro/specs/completed/`; do not execute it.
+## 約束
 
-## Outline (details are in procedure.md)
+- 手元から `cargo publish` しない（予行の `--dry-run` は除く）。
+- 押したタグを消さない、動かさない。`--force`、`--tags`、`--follow-tags` を使わない。main に直接 push しない。
+- リリースの途中で、版以外のコード、ワークフロー、スクリプトを直さない。直す必要が見つかったら止まって報告する。
+- push、PR の作成、マージ、タグの push は、1回の呼び出しに1つのコマンドだけを書く。
+- 許可の判定にコマンドを断られたら、言い換えも迂回もせず、コマンドと理由を示して止まる。
+- 各段の「判定」に当たらなければ、そこで止まる。確かめていないことを成功と書かない。
 
-1. 前提を確かめる — GitHub permissions, work tree (checked with `git merge-tree` before anything changes), main, open PRs on the 3 root files, current and next version, tags, handover notes in the roadmap.
-2. 版を上げる — root `Cargo.toml` (3 lines), `Cargo.lock`, the date line of `dist/README.txt`, the highlights file `doc/release-notes/v{版}.md`, and the bundled ghosts (emo2.nar refreshed from the published copy; 窓際のぱすたさん is fetched at build time only when `BUNDLE_PASTA` in `tools/package.ps1` is `$true`).
-3. 手元で確かめる — full tests with `-License` (about 19 minutes), diff range table, startup check (opens a window), pre-publish check, highlights check.
-4. 版上げの PR — commit the 5 files (plus `vendors/sample_ghost/emo2.nar` and its README when 2.4 replaced it), open the PR, take in main if it moved, squash merge. No approval stop.
-5. タグ — put an annotated tag on the squash commit and push that one tag. No approval stop.
-6. 見守る — the release run and the crates.io run, each waited for in the background with `gh run watch`; on red, apply the table and let the developer decide. Then render the winget manifests from `dist/winget/` and open the update PR on `microsoft/winget-pkgs` (its review is not waited for).
-7. 報告する — one report in Japanese that includes the full text of the highlights. The developer reads the highlights here and may ask for a fix; then follow 「公開の後に見どころの直しを頼まれたら」.
+コマンドは REST（`gh api`）で書いてあり、クラウドでも PC でも同じものを使う。`{repo}` は `ekicyou/kotomaki`、`{枝}` は `git branch --show-current`、`{版}` は出す版に置き換える。シェルは Bash を使い、`.github/scripts/unpublished-crates.sh` のために `jq` が要る。無ければ、入れるよう頼んで止まる。
 
-## Steps
+## 段1：始める場所を決める
 
-1. Read `procedure.md` in full once. Do not load the `kiro-impl` skill, start no subagent, and write no progress file.
-2. If the developer's request is a fix of the highlights of an already published version, run no stage: do only 「公開の後に見どころの直しを頼まれたら」 and stop.
-3. Otherwise first follow 「再開のときの事実の読み方」: decide the starting stage from the real state (PR, tag, Release, runs, work tree), so that the merge and the tag push never happen twice. A finished release on this branch is never followed by a new version unless the argument names a newer version.
-4. Run the stages in order. Before each stage, re-read that stage in `procedure.md`; take commands from there with only the placeholders (`{版}`, `{旧版}`, `{remote}`, `{枝}`, `{sha}`, `{確かめた main}`, `{番号}`, `{id}`) replaced. Do not write commands from memory and do not add to them.
-5. Do not ask for approval on the normal path. Stop only where `procedure.md` says so (「止まり方の決まり」): a failed 「判定」, a red run, a state the procedure does not cover, a command refused by the permission check. A stop ends with the report form given there (`リリース未完了: v{版}…`).
-6. End with the stage 7 report.
+1. `{枝}` が `main` なら止まる。`git status --porcelain` が0行でなければ止まる。ただし、版上げの途中（`Cargo.toml` と `Cargo.lock` の版だけの変更）なら、段2の判定から続ける。
+2. `git fetch origin main` の後、`git merge --no-edit origin/main` で取り込む。衝突したら `git merge --abort` して止まる。
+3. この枝の開いている PR を読む。題が `chore(release): v{版}` なら、段3の検査からやり直して段4へ進む。別の PR なら止まる。
+   ```bash
+   gh api 'repos/{repo}/pulls?head=ekicyou:{枝}&state=open' --jq '.[] | [.number, .title, .head.sha] | @tsv'
+   ```
+4. `git diff --stat origin/main HEAD` が空でなければ、main に無い変更が枝にある。版上げのコミットだけなら段3から続け、ほかの変更があれば止まる。
+5. main の版が公開済みかを確かめる。
+   ```bash
+   .github/scripts/unpublished-crates.sh
+   ```
+   終了コードが0でなければ止まる。crates.io に無い crate があるときは、`doc/crates-io-publish.md` の「crate を増やすとき」を案内する。
+6. 出力とタグの有無（`git ls-remote --tags origin 'refs/tags/v{main の版}'`）から、始める段を決める。
 
-## Rules
+   | 未公開の crate | main の版のタグ | 始める段 |
+   |---|---|---|
+   | なし | どちらでも | 段2（新しいリリース）。引数が無く、main の版がこの会話で出した版なら、すでに終わっているので段6の報告だけを行う |
+   | あり | なし | main に `chore(release): v{main の版}` のコミットがあれば段5。無ければ止まる |
+   | あり | あり | 段6（公開の実行を見る） |
 
-- One command per tool call for anything that leaves the machine: `git push`, `gh pr create`, `gh pr merge`, `gh run rerun`, `gh release edit`, and the two `gh api` writes of 6.4. Do not join them with `&&` or `;`, do not prefix `cd`, do not append `echo`. A joined line no longer matches the developer's allow rules (`Bash(gh pr merge:*)` and the like) and the permission check refuses it.
-- If the permission check refuses a command, do not rephrase it and do not route around it. Stop, show the command and the reason, and let the developer decide (the allow rule to add is in 「開発者の設定（初めて打つ前に）」 of `procedure.md`).
-- Never use `/kiro-validate-impl` or `/kiro-complete` for a release, never open a record-only PR, never edit the roadmap while releasing (what `/kiro-discovery` writes when a red run is ticketed is its own output, not part of the release).
-- Never delete a pushed tag, and never move one except by 「タグの付け直し」 (nothing published anywhere, and the developer approved that one re-tag explicitly). Never publish the same version twice, never use `git push --tags`, `--follow-tags` or `--force`, never run `gh release create`, `gh release upload` or `cargo publish` by hand.
-- Do not edit `tools/`, `.github/workflows/` or any crate while releasing. A problem found on the way goes into the final report; an out-of-scope one is ticketed with `/kiro-discovery` after the developer decides.
-- A red run is the developer's call: show the facts and the table row, then wait. Do not re-run by yourself.
-- Run the stage 3 full tests (3.1, and its rerun in 4.2) and the startup check (3.3) holding the exclusive-test desk of `areka-impl-watch.exe`, as 「机の段」 of `procedure.md` says (never the merge desk). Waiting for the desk or for a resume is not a stop; when the desk cannot be used, skip it and keep going.
-- The local full tests and the startup check are heavy. Run each once per release unless `procedure.md` tells you to run it again.
+   `{main の版}` と違う版が引数で指定されていて、始める段が5か6になるときは、前のリリースが終わっていないことを示して止まる。
 
-</instructions>
+## 段2：版を上げる
+
+1. 版を決める。引数があればその版（頭の `v` は外す）、無ければ今の版の3つ目の数字に1を足す。数字3つを点でつないだ形で、今の版より大きいこと。`v{版}` のタグがすでにあれば止まる。
+2. ルートの `Cargo.toml` の `[workspace.package]` の `version` を直す。`[workspace.dependencies]` に言巻の crate の `version` があれば、それも同じ版に直す。
+3. `cargo update --workspace` で `Cargo.lock` をそろえる。
+
+判定：`git diff --name-only` が `Cargo.toml` と `Cargo.lock` だけで、差分が版の行だけ。`cargo metadata --no-deps --format-version 1 --locked` で読んだ、公開する全 crate の版が `{版}`。
+
+## 段3：手元で確かめる
+
+```bash
+cargo fmt --all -- --check
+```
+```bash
+cargo clippy --workspace --all-targets --locked -- -D warnings
+```
+```bash
+cargo test --workspace --locked
+```
+```bash
+cargo publish --workspace --dry-run --locked --allow-dirty
+```
+
+判定：すべて終了コード0。`.github/scripts/unpublished-crates.sh` が、公開する全 crate の名前を出す。
+
+## 段4：版上げの PR を main に入れる
+
+1. `Cargo.toml` と `Cargo.lock` を名前を挙げて `git add` し、題 `chore(release): v{版}` でコミットする。
+2. `git push -u origin {枝}` で push する。
+3. 本文をスクラッチのファイルに書き、PR を作る。本文には版、前の版からの変更の一覧（`git log --first-parent --format='- %s'` で、前の `chore(release)` のコミットか、無ければ前のタグの後から）、段3の結果を書く。
+   ```bash
+   gh api repos/{repo}/pulls -f title='chore(release): v{版}' -f head='{枝}' -f base=main -F body=@{本文のファイル} --jq .number
+   ```
+4. PR のファイルが `Cargo.toml` と `Cargo.lock` だけであることを確かめる。
+   ```bash
+   gh api 'repos/{repo}/pulls/{番号}/files?per_page=100' --jq '.[].filename'
+   ```
+5. `git fetch origin main` し、段1で取り込んだ後に main が進んでいたら、取り込んで段3をやり直し、push する。
+6. PR に付いた検査があれば、すべて成功するまで待つ。失敗したら止まる。
+7. squash マージする。題を固定するのは、段1がこの題のコミットを探すため。
+   ```bash
+   gh api -X PUT repos/{repo}/pulls/{番号}/merge -f merge_method=squash -f sha={HEAD の SHA} -f commit_title='chore(release): v{版} (#{番号})'
+   ```
+
+判定：`gh api repos/{repo}/pulls/{番号} --jq '[.merged, .merge_commit_sha] | @tsv'` が `true` で始まる。
+
+## 段5：タグを push する
+
+1. `git fetch origin main` の後、タグを付けるコミットを探す。1行だけ見つかること。その SHA を `{sha}` とする。
+   ```bash
+   git log origin/main --first-parent --format='%H %s' | grep -F 'chore(release): v{版} '
+   ```
+2. `git show {sha}:Cargo.toml` の版が `{版}` で、`git ls-remote --tags origin refs/tags/v{版}` が0行であること。
+3. 手元に `v{版}` のタグが無ければ作る。あれば `git rev-parse 'v{版}^{commit}'` が `{sha}` であること。違えば止まる。
+   ```bash
+   git tag -a v{版} -m 'Release v{版}' {sha}
+   ```
+4. push する。
+   ```bash
+   git push origin v{版}
+   ```
+
+判定：`git ls-remote --tags origin 'refs/tags/v{版}^{}'` が `{sha}` を返す。
+
+クラウドのセッションでタグの push が断られたら、`{sha}` と上の2つのコマンドを示して止まる。開発者が PC から push した後、`/release` で続ける。
+
+## 段6：公開を見届けて報告する
+
+1. タグの実行を探す。push から数分たっても見つからなければ止まる。
+   ```bash
+   gh api 'repos/{repo}/actions/workflows/crates-io.yml/runs?event=push&branch=v{版}&per_page=5' --jq '.workflow_runs[] | [.id, .status, .conclusion, .html_url] | @tsv'
+   ```
+2. 終わるまで、裏で待つ。
+   ```bash
+   until [ "$(gh api repos/{repo}/actions/runs/{id} --jq .status)" = completed ]; do sleep 20; done; gh api repos/{repo}/actions/runs/{id} --jq .conclusion
+   ```
+   `waiting` のまま進まないときは、Environment `crates-io` の承認待ちである。URL を示して、開発者に承認を頼む。
+3. 成功したら、main の版が `{版}` の作業木で `.github/scripts/unpublished-crates.sh` を実行する。判定：終了コード0で、出力が0行。
+4. 失敗したら、失敗した job と記録を読み、次の表に当てはめて止まる。再実行するかは開発者が決める。
+
+   | 失敗した所 | 公開の状態 | 次にすること |
+   |---|---|---|
+   | `verify` | 何も公開していない | 一時的な失敗なら再実行する。コードや設定の誤りなら、直して次の版を出す |
+   | `publish` の認証 | 何も公開していない | crates.io の Trusted Publishing の設定を `doc/crates-io-publish.md` の表と照らし、直してから再実行する |
+   | `publish` の公開の途中 | 一部だけ公開済みのことがある | 再実行する。公開済みの crate は飛ばされる |
+
+   ```bash
+   gh api -X POST repos/{repo}/actions/runs/{id}/rerun-failed-jobs
+   ```
+
+報告には、版、公開した crate と URL（`https://crates.io/crates/{crate}/{版}`）、PR、タグ、実行の URL、前の版からの変更の一覧を書く。途中で止まったときは、1行目を「リリース未完了: v{版}（止まった段と理由）」とし、公開済みの crate と残っている crate、次に誰が何をするかを書く。続きは同じ枝で `/release {版}` を打てば再開できる。

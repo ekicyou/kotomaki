@@ -47,7 +47,7 @@ Kiro-style Spec-Driven Development on an agentic SDLC
   - `--review off` skips task-local review; use it intentionally and keep `/kiro-validate-impl {feature}` as the final quality gate
   - `/kiro-validate-impl {feature}` (standalone re-validation; tests of the touched crates only — the full test runs once, in `/kiro-complete`)
 - Completion (explicit approval required): `/kiro-complete {feature}` — static DoD gate → archive to `completed/` → one full test run after the archive (docs updated in parallel while it runs) → final commit → **PR create + squash merge** (the only path into `main`). Use only when the developer explicitly approves.
-- Release (areka-only for now, see "Skills carried over from areka"): `/release [X.Y.Z]` — runs one release from the skill's own procedure without approval stops (version bump PR → squash merge → tag → watch → final report with the highlights). Not `/kiro-complete`.
+- Release: `/release [X.Y.Z]` — publishes one version of every crate to crates.io without approval stops (version bump PR → squash merge → tag `v{version}` → GitHub Actions publishes via Trusted Publishing → confirm → report). Setup and recovery: `doc/crates-io-publish.md`. Not `/kiro-complete`.
 - Roadmap inventory and next wave: `/kiro-next [extra instructions]` — after `main` advances, re-measures the current version's briefs (and the fillers a spare seat may take) against current `main` with the skill's scan scripts, rebuilds the dependency tree, and picks the next wave (up to 6 non-overlapping specs: current version first, one windows-reactor seat, then fillers from any later version, aiming at 6 per wave; a memory-leak investigation, if one exists, only in the last wave before `/release`) plus an outline of the next three waves (ending at `/release`); commits on the worktree branch, PR + squash merge only after the developer approves
 - Wave launch: `/kiro-wave [spec names]` — starts one separate session (own worktree, `/kiro-start <name>`; a spec whose tasks are already approved on `main` starts with `/kiro-validate-design <name>` and then waits for `/kiro-impl`) per Opus spec of the wave `/kiro-next` recommended; Fable specs are excluded with a warning and handed back as `/kiro-start` commands; first lands this worktree's own changes by PR → squash merge. In a cloud session it follows `cloud.md` (REST, cloud sessions, no detaching); specs of a documents-only wave stop after the tasks and merge documents only (`docs-only.md`)
 - Progress check: `/kiro-spec-status {feature}` (use anytime)
@@ -64,7 +64,7 @@ Skills are located in `.claude/skills/*/SKILL.md` (mostly `kiro-*`)
 - `kiro-review` — task-local adversarial review protocol used by reviewer subagents
 - `kiro-debug` — root-cause-first debug protocol used by debugger subagents
 - `kiro-verify-completion` — fresh-evidence gate before success or completion claims
-- `release` — one release (`/release [X.Y.Z]`); the procedure lives in the skill (`SKILL.md` + `procedure.md`) and runs in the main context without approval stops; it stops only on a failed check, a red run, a state the procedure does not cover, or a refused command
+- `release` — one release (`/release [X.Y.Z]`, only when the developer types it); the procedure lives in the skill's `SKILL.md` and runs in the main context without approval stops; it stops only on a failed check, a red run, a state the procedure does not cover, or a refused command
 - `update` — dependency update (`/update [--check]`, only when the developer types it): surveys the Rust dependencies, proposes compatible updates / raised minimums / major updates in one batch with recommendations, then commits the approved ones per category (majors per dependency), runs one full test on the exclusive-test desk and lands them by PR → squash merge; never during `/release`
 - `kiro-watch-clear` — clears every record of the impl-watch desks (`areka-impl-watch.exe clear`, then `status`); run only when the developer asks for a full clear (runbook: `doc/impl-watch.md` in the areka repository)
 - `kiro-next` — roadmap inventory ("棚卸") and next-wave planning (rewrites `roadmap.md` / `roadmap-history.md` / `focus.md` on the worktree branch; PR + squash merge only behind an explicit approval)
@@ -77,8 +77,8 @@ Skills are located in `.claude/skills/*/SKILL.md` (mostly `kiro-*`)
 - `japanese-writing` — rules for writing Japanese prose (manuals, `doc/`, spec documents, commit messages, PR bodies, chat answers); write with these rules first, then proofread with the yomiyasu plugin skill
 
 ### Skills carried over from areka
-The skills are unmodified copies from the areka repository. Where a skill names an areka path that does not exist here (`tools/`, `doc/`, `vendors/`, `areka-*` crates), follow the skill's own fallback; if it has none, stop and report instead of inventing the file.
-- Not usable here until adapted: `release` (areka's distribution, tags and winget procedure), `perf-loop-iteration` (needs `tools/perf/` and the `perf-*` agents), `update` (needs `tools/test-all.ps1`, `about.hbs` and `deny.toml`).
+The skills are unmodified copies from the areka repository, except `release`, which is rewritten for this repository. Where a skill names an areka path that does not exist here (`tools/`, `doc/`, `vendors/`, `areka-*` crates), follow the skill's own fallback; if it has none, stop and report instead of inventing the file.
+- Not usable here until adapted: `perf-loop-iteration` (needs `tools/perf/` and the `perf-*` agents), `update` (needs `tools/test-all.ps1`, `about.hbs` and `deny.toml`).
 
 ### Choosing skills
 - Use skills explicitly requested by the user and skills relevant to the task's domain, including design, accessibility, and UX.
