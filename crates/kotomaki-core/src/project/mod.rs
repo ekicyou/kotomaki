@@ -7,3 +7,5 @@ mod inherit;
 mod locate;
 mod names;
 mod scan;
+
+pub use config::{Config, EditionSetting, LayerSetting, ReadingMode};
