@@ -43,7 +43,7 @@
 ### Out of Boundary
 
 - `crates/kotomaki-core/src/report/`（報告の型、位置と範囲の型、バイト位置から行と桁を求める処理）と `crates/kotomaki-core/src/project/`（ファイルの列挙、継承の列、`kotomaki.toml` の読み込み）。`project-layout` が作り、この spec は使うだけで、中のファイルを変えない。
-- `crates/kotomaki/src/` の入口、出力、検査のコマンドの土台。この spec が触るのは、検査を登録する1行だけとする。
+- `crates/kotomaki/src/` の入口、出力、検査のコマンドの土台。この spec が触るのは、検査を登録する2行だけとする。
 - 読み方の設定を `kotomaki.toml` のどの項目に書くか、書いてないときの既定の値（技術文書の設定）、決まった値でないときのエラー。
 - 検査の対象を絞ったときに、表示する報告を選ぶ処理。
 - 本文の属性と注釈の値がぶつかったときの優先の規則を当てはめること。この spec は属性の種類と位置を返すところまでとする。
@@ -343,6 +343,24 @@ sequenceDiagram
 | R6 | 検査のコマンドの土台は、検査を登録する場所を1か所持ち、検査は報告の列を返す。出力・並べ替え・対象を絞ったときの選別・終了コードは土台が行う | check::body | 土台の作りに合わせて `check_body` の引数を直す |
 | R7 | 土台は、文書のすべての本文のファイル（根からの `/` 区切りの相対パスと、開けるパス）を並べた順で渡し、読み方の設定を検査済みの値で渡す | check::body | 渡し方に合わせて直す。`BodyProfile` への変換は `check::body` が行う |
 | R8 | 読み方の設定の値は2つ（技術文書と小説）で、`BodyProfile` と1対1に対応する | check::body | 値が増えたら `BodyProfile` に種類を足す |
+
+**`project-layout` からの回答（2026-12-25）**
+
+`project-layout` のセッションから、設計が確定し、R1〜R8 をどれも満たすと連絡があった。全文は `project-layout` の `design.md` の「ほかの spec に渡す契約」にある（この時点で未 push のため、連絡の内容を写した）。段 0 で `main` のコードと照らす。この文書の仮の名前は、次のとおりに読み替える。
+
+| この文書の仮の名前 | `project-layout` の名前 | 使い方 |
+|---|---|---|
+| `Diagnostic` | `report::Report` | `Report::error(code, path, message)`・`Report::warning(…)` で作り、`.with_range`・`.with_related`・`.with_data("suggestion", 値)` を続ける |
+| 種類の名前 | `report::Code` | `const` で `Code::new("body/duplicate-id")` と書く。一覧は閉じていない |
+| `SourcePos`、`SourceRange` | `report::Position`、`report::TextRange` | `TextRange` は行と桁つきのソースの範囲で、この spec の `TextSpan`（論理テキストの範囲）とは別のもの |
+| `LineIndex` | `report::LineIndex` | `new(text)` に BOM を含む `source_text` を渡し、`range(始め..終わり)` で求める |
+| 根からの相対パス | `report::ProjectPath` | 報告の `path` に使う |
+| `CheckContext` | `project::Project` | `root()`、`config()`、`text_files()`、`real_path()` を使う |
+| 読み方の設定 | `project::ReadingMode`（`Technical`・`Novel`） | `check/body` が `BodyProfile` に写す。`kotomaki.toml` では `[body]` の `reading` |
+| `check_body` | `check/body/mod.rs` の `pub(crate) fn check(project: &Project) -> Vec<Report>` | `check/mod.rs` に `mod body;` と `CHECKS` の `body::check` の2行を足す |
+
+- 報告の `message` には、OS や外部の crate のエラーの文を入れない。`FrontMatterInvalid` の `detail` も、`saphyr` の文を写さず、言巻の文で書く。
+- 本文のファイルを開けないときの報告は、この spec が `body/unreadable-file` で行う。
 
 ### 共通モデル
 
@@ -860,6 +878,7 @@ impl FsAssetLookup { pub fn new(root: impl Into<std::path::PathBuf>) -> Self; }
 | 種類の名前 | 重さ | 判定する範囲 | 内容 | 要件 |
 |---|---|---|---|---|
 | `body/invalid-utf8` | エラー | ファイル | UTF-8 として読めない。範囲は付けず、読めなかったバイト位置を説明の文に書く | 13.1 |
+| `body/unreadable-file` | エラー | ファイル | 本文のファイルを開けない。`check/body` が報告する | 15.1 |
 | `body/front-matter-invalid` | エラー | ファイル | front matter を YAML として読めない | 10.5 |
 | `body/format-emphasis` | 警告 | ファイル | 強調・太字・打ち消し線 | 12.7 |
 | `body/format-class` | 警告 | ファイル | クラスの指定 | 12.7 |
@@ -906,7 +925,7 @@ impl FsAssetLookup { pub fn new(root: impl Into<std::path::PathBuf>) -> Self; }
 - 読み方の設定は、土台が渡した値を `BodyProfile` に写して `read_file` に渡す（15.4）。`kotomaki.toml` を自分では読まない。書いてないときの既定の値と、決まった値でないときのエラーは `project-layout` が受け持ち、決まった値でないときは、このコンポーネントは呼ばれない。
 - 検査の対象を絞ったときも、文書の全体を読んで検査し、すべての報告を返す。報告を選ぶのは土台である。
 - 画像の確認には `FsAssetLookup` を使う。
-- ファイルを開けなかったとき（権限など）の報告は、土台の規則に従う。
+- ファイルを開けなかったとき（権限など）は、`body/unreadable-file` をエラーとして報告し、`range` は付けない。ほかのファイルの検査は続ける。この報告は、ファイルを開く `check/body` が作る。
 
 ##### Service Interface
 
@@ -919,7 +938,7 @@ pub fn check_body(context: &CheckContext) -> Vec<Diagnostic>;
 
 **Implementation Notes**
 
-- Integration：土台に `check_body` を登録する行を1つ足す。
+- Integration：土台に検査を登録する行を2つ足す。
 - Validation：一時フォルダに原稿を置き、検査のコマンドを実行して、JSON の出力と終了コードを確かめる（`tests/check_body.rs`）。
 - Risks：R6〜R8 のどれかが外れると、このコンポーネントの引数が変わる。エンジンの作りは変わらない。
 
@@ -1058,4 +1077,4 @@ erDiagram
 | 裸の URL の範囲 | 半角の文字が続くあいだだけ。全角の文字で終える |
 | 規模 | 25〜28 タスクの見込み。タスクを作る段で 30 を超えたら、本文のリンターと CLI へのつなぎ込みを別の spec に分ける |
 
-`project-layout` に求めること（R1〜R8）は仮定のままで、`project-layout` のセッションに伝えた。段 0 で確かめる。
+`project-layout` に求めること（R1〜R8）は、`project-layout` のセッションから、どれも満たすと回答があった。段 0 で `main` のコードと照らして確かめる。
