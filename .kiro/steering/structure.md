@@ -21,9 +21,16 @@
 ### crate
 **場所**：`crates/<crate 名>/`
 **内容**：cargo workspace のメンバー。`crates/*` が自動でメンバーになる。
-**規則**：版・edition・ライセンスなどは `[workspace.package]` から継承する。
+**規則**：版・edition・ライセンス・README などは `[workspace.package]` から継承する。`LICENSE` は各 crate にも置く（公開するパッケージに含めるため）。
 
-現在あるのは `kotomaki` のひな形だけで、crate の分け方は決まっていない。要件文書に名前が出ているのは、評価エンジンの `kotomaki-rules`、LSP サーバーの `kotomaki-lsp`、名前の例としての `kotomaki-core` である。分けるときは spec の設計で責務と依存の向きを決める。
+| crate | 役割 |
+|---|---|
+| `kotomaki` | メインアプリ |
+| `kotomaki-core` | 共通モデル、本文のパース、元のソースの位置への対応 |
+| `kotomaki-rules` | 注釈ルールの評価エンジン |
+| `kotomaki-lsp` | LSP サーバー |
+
+今はどれもひな形で、crates.io の名前を確保するために分けてある。責務の細かい境界と crate 間の依存は、spec の設計で決める。HTML の出力、リンター、青空文庫形式の変換などを別の crate にするかは決まっていない。
 
 ### 要件文書
 **場所**：`doc/言巻_*.md`

@@ -1,10 +1,13 @@
 [package]
 name = "kotomaki"
 workspace = "../.."
+description = "言巻：テキストに注釈とスタイルを合成して組む日本語組版システム（開発中）"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
 
 [dependencies]
