@@ -26,7 +26,7 @@ fn main() -> ExitCode {
         },
         Err(error) if is_display(&error) => match error.print() {
             Err(cause) if cause.kind() != ErrorKind::BrokenPipe => {
-                fail("結果を書き出せませんでした")
+                fail(&format!("結果を書き出せませんでした（{cause}）"))
             }
             _ if error.use_stderr() => ExitCode::from(2),
             _ => ExitCode::SUCCESS,

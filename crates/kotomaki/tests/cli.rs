@@ -214,7 +214,7 @@ fn failure_to_write_help_is_reported() {
         .unwrap();
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
-        "エラー: 結果を書き出せませんでした\n"
+        "エラー: 結果を書き出せませんでした（No space left on device (os error 28)）\n"
     );
     assert_eq!(output.status.code(), Some(2));
 }
