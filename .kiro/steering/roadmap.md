@@ -90,10 +90,14 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 
 - 1ウェーブは最大6本。同じソースのファイルを触る spec は、同じウェーブに入れない。
 - `Cargo.lock` を触れるのは、同時に1本だけとする。2本目は、1本目が `main` に入ってから実装を始める。要件・設計・タスクは待たずに進めてよい。
+- spec の間の分担は、crate ではなくサブフォルダの単位で決める（2026-12-25 開発者の承認。`project-layout` の要件ディスカッション）。
+  - ほかの spec が受け持つフォルダは使うだけにする。変えたいときは、受け持つ spec に頼む。
+  - `lib.rs`・`Cargo.toml`・検査の登録は、どの spec も行を足すだけにする。
+  - `Cargo.lock` は、後から `main` に入る側が作り直す。
 
 | Wave | ユニット（並べた順） | 開始コマンド | 編成根拠 |
 |---|---|---|---|
-| **C1**（2 本並走・**Fable** 1・**Opus** 1） | ① `document-model`（v0.1.0） ② `project-layout`（v0.1.0） | `/kiro-start <名>` | ① `crates/kotomaki-core/` と `doc/`。`crates/kotomaki/` は触らない。実装は ② が `main` に入ってから始める ② `crates/kotomaki/` と `Cargo.lock`。`crates/kotomaki-core/` と `doc/` は触らない |
+| **C1**（2 本並走・**Fable** 1・**Opus** 1） | ① `document-model`（v0.1.0） ② `project-layout`（v0.1.0） | `/kiro-start <名>` | ① `crates/kotomaki-core/src/` の `model/`・`markdown/`・`lint/`、`crates/kotomaki/src/` の `check/text`（本文の検査をつなぐ部分）、`doc/`。実装は ② が `main` に入ってから始める ② `crates/kotomaki-core/src/` の `report/`（報告の型、位置と範囲の型）と `project/`（ファイルの並べ方、フォルダの継承、`kotomaki.toml` の読み込み）、`crates/kotomaki/src/` の入口・出力・一覧・検査の土台。`doc/` は触らない。フォルダの名前は仮で、設計で決める |
 | **次のウェーブの候補** | `rule-language` | — | C1 の2本がどちらも `main` に入った後 |
 
 **C1 の開始コマンド**（`document-model` は Fable のセッションで開発者が始める）:
@@ -147,8 +151,8 @@ Opus
 ### 直列の列
 
 - `crates/kotomaki-rules/`: `rule-language` → `rule-matching` → `rule-context` → `match-snapshot` → `incremental-engine`
-- `crates/kotomaki-core/`: `document-model` → `incremental-engine`
-- `crates/kotomaki/`（CLI）: `project-layout` の後は、コマンドの登録だけが重なる。C3 と C4 では、後から実装する側が `main` を取り込んで登録を足す
+- `crates/kotomaki-core/`: `project-layout`（`report/`・`project/`） → `document-model`（`model/`・`markdown/`・`lint/`） → `incremental-engine`
+- `crates/kotomaki/`（CLI）: `project-layout` が土台を作る。その後の spec は、受け持つフォルダに検査やコマンドを足し、登録の行だけが重なる（`document-model` は `check/text`、`rule-language` は注釈の検査）。C3 と C4 では、後から実装する側が `main` を取り込んで登録を足す
 
 ## spec 台帳（brief を持つ 10 本）
 
@@ -180,6 +184,7 @@ Opus
 - 初回の棚卸。10本の brief は同じ日に、ソースのない同じ `main` をもとに書いたので、brief の中身と crate のひな形を見比べて、規模・触るファイル・モデルを見積もった。規模は、実績のない見込みである。
 - 分割・まとめ・新しい起票はなし。`rule-matching` は30タスクを超えるおそれがあるので、`rule-language` の後に測り直す。
 - `document-model` のリンターが `project-layout` の報告の形式を使うことが分かり、C1 に実装の順番の約束を置いた。
+- 棚卸の後、`project-layout` の要件ディスカッションで分担をサブフォルダの単位に変えた。C1 の「相手の crate は触らない」という約束は取り消し、上の表を直した。
 - 版の区切りは、要件定義の段階1の 1 と 2 を v0.1.0、エディタの段階0を v0.2.0 とした。
 - v0.2.0 の2本は `rule-context` を待つので、C1 の空いた席には入れられない。
 
