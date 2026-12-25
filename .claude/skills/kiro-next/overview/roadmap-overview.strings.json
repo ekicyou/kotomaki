@@ -18,14 +18,14 @@
     "ellipsis": "…"
   },
   "labels": {
-    "title": "areka ロードマップの俯瞰",
+    "title": "言巻 ロードマップの俯瞰",
     "sourceUpdated": "roadmap.md の更新日 {date}",
     "sourceBlob": "中身の印 {blob}",
     "sourceBlobUnknown": "中身の印は不明",
     "bandCount": "{count} 本",
     "bandCountMismatch": "書かれた数 {declared} 本・読んだ数 {read} 本",
     "warningCount": "警告 {count} 件（道具の端末の出力を見てください）",
-    "wave": "着手中",
+    "wave": "今のウェーブ",
     "done": "完了",
     "notInLedger": "台帳に無い",
     "notInBand": "帯に無い",

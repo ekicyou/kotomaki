@@ -52,6 +52,12 @@ def spec_states(ref, dirs):
     return {d: mod.spec_state(ref, d) for d in dirs}
 
 
+def completed():
+    """Folder names under completed/ (none before the first spec is finished)."""
+    path = f"{SPECS}/completed"
+    return os.listdir(path) if os.path.isdir(path) else []
+
+
 def key(name):
     return name[len(PREFIX):] if name.startswith(PREFIX) else name
 
@@ -266,7 +272,7 @@ def main():
     print(f"ledger: {len(rows)} rows / {len(unfinished)} folders"
           f"; rows without folder: {', '.join(sorted(set(rows) - unfinished)) or 'none'}"
           f"; folders without row: {', '.join(sorted(unfinished - set(rows))) or 'none'}")
-    print(f"counts: completed {len(os.listdir(SPECS + '/completed'))}, briefs {len(briefs)}, folders {len(unfinished)}")
+    print(f"counts: completed {len(completed())}, briefs {len(briefs)}, folders {len(unfinished)}")
     print("roadmap headings (line ranges):")
     for s, e, h in headings(lines):
         print(f"  L{s}-{e} {h[:80]}")

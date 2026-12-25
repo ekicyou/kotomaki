@@ -20,22 +20,22 @@ The container has only the branches it fetched, and `mcp__ccd_session_mgmt__list
 - `git ls-remote --heads origin | grep -F <short>` — a branch counts unless its PR is already merged. Compare the whole name part, not a substring (`tasktray-icon` is not `tasktray-icon-animation`).
 - `mcp__claude-code-remote__list_sessions` with `mine: true` — a non-archived session titled exactly `<short>`.
 
-**`ready` specs are not started in the cloud**, named or not: their implementation needs the Windows build, tests and measurements of the developer's PC. Skip them ("実装は Windows の PC で行う") and give `/kiro-validate-design <name>` in the report as a command to run on the PC.
+**`ready` specs are started in the cloud like the others**: this repository's engine, CLI and LSP server are built and tested on Linux. The exception is a spec listed in the roadmap's table `### クラウドでは進めない spec` (work that needs WinUI 3, WebView2 or the developer's PC): skip it ("実装は Windows の PC で行う") and give `/kiro-validate-design <name>` in the report as a command to run on the PC.
 
 Sessions on the developer's PC are not visible from here; the "in flight" specs in the roadmap's wave table are never started.
 
 ## Step 3 — replacements
 Load `mcp__claude-code-remote__create_session`, `get_session` and `list_events` with one `ToolSearch` call if they are deferred. Per Opus spec:
-- `prompt`: ``spec `<name>` の仕様づくりを始めてください。最初に Skill ツールで `kiro-start` を、引数 `<name>` だけを渡して実行し、その手順に従ってください。`` A prompt that opens with `/` is refused by `create_session`, so ask for the skill in words.
+- `prompt`: ``spec `<name>` の仕様づくりを始めてください。最初に Skill ツールで `kiro-start` を、引数 `<name>` だけを渡して実行し、その手順に従ってください。`` A prompt that opens with `/` is refused by `create_session`, so ask for the skill in words. For a `ready` spec: ``spec `<name>` の実装を始める準備をしてください。最初に `.claude/skills/kiro-wave/impl-ready.md` を読み、その手順に従ってください。設計の確認は、Skill ツールで `kiro-validate-design` を、引数 `<name>` だけを渡して実行します。``
 - `title`: `<short>`
 - `model`: `opus`. Always pass it: the default is this session's model, which may be Fable.
 - `source_url`: `https://github.com/<owner>/<repo>` (no credentials in it)
-- `outcome_branch`: `claude/kiro-start-<short>`
-- `append_system_prompt`: the background text of `SKILL.md` Step 3, with 「最初の 1 行の /kiro-start <name> をそのまま実行する。」 removed (the prompt has no such line here)
+- `outcome_branch`: `claude/kiro-start-<short>`, or `claude/kiro-impl-<short>` for a `ready` spec
+- `append_system_prompt`: the background text of `SKILL.md` Step 3, with 「最初の 1 行の /kiro-start <name> をそのまま実行する。」 removed (the prompt has no such line here). For a `ready` spec use its own background text, with 「最初の 1 行の」 removed
 - `tags`: `["kiro-wave"]`
 - leave out `environment_id` and `permission_mode` (inherited; never `plan`, it would wait for an approval nobody sees)
 
-After the **first** session, wait until its first turn has really begun and check with `get_session` and `list_events` (kinds `user`, `assistant`, `result`): `/kiro-start` was run as the skill, on a branch that is not the default branch. If it answered in some other way, stopped, or failed → STOP, report the cause, and give the remaining specs as commands. Then start the rest, at most 4 calls per message, and read every result before the next message.
+After the **first** session, wait until its first turn has really begun and check with `get_session` and `list_events` (kinds `user`, `assistant`, `result`): `/kiro-start` (for a `ready` spec, `/kiro-validate-design` after the steps of `impl-ready.md`) was run as the skill, on a branch that is not the default branch. If it answered in some other way, stopped, or failed → STOP, report the cause, and give the remaining specs as commands. Then start the rest, at most 4 calls per message, and read every result before the next message.
 
 **The session limit.** At the limit `create_session` still creates the session and returns an id, with a note that its start was refused. That session is not running, although its status reads `PENDING` / `WORKING`, and nothing starts it later by itself. On the first such note, create no more sessions and report three groups: running, created but not started, not created.
 

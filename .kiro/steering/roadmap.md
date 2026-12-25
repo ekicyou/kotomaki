@@ -174,7 +174,6 @@ Opus
 ## 覚え書き
 
 - `focus.md` と `roadmap-history.md` はまだない。棚卸で退避する記録が出たときに作る。
-- `.claude/skills/kiro-wave/cloud.md` は、タスク分解まで終わった spec の実装をクラウドで始めない決まり（areka の Windows のビルドが理由）を持つ。言巻のエンジンは Linux で実装できるので、該当する spec が出る前に見直す。
 
 ## 棚卸1の裁定（2026-12-25・main `c06c5d7`）
 
