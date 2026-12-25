@@ -58,6 +58,8 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo fmt --all -- --check
 ```
 
+crates.io への公開は、`v*` のタグの push を受けて GitHub Actions が Trusted Publishing で行う。手元からは公開しない。仕組みは [crates-io-publish.md](../../doc/crates-io-publish.md) にある。
+
 Linux の Chromium で明朝の表示を確かめるときは、CSS で `"Noto Serif CJK JP"` と指定する。`serif` だけでは日本語がゴシックで表示される。
 
 ---

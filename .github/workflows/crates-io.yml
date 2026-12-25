@@ -1,0 +1,79 @@
+name: crates.io
+
+# 手動実行は検査だけを行い、公開しない。
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crates-io
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: タグが main の履歴にあり、全 crate の版と一致することを確かめる
+        if: github.event_name == 'push'
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo "::error::タグ $GITHUB_REF_NAME が main の履歴に無い"
+            exit 1
+          }
+          cargo metadata --no-deps --format-version 1 --locked |
+            jq -r '.packages[] | select(.publish != []) | "\(.name) \(.version)"' |
+            while read -r name version; do
+              [ "v$version" = "$GITHUB_REF_NAME" ] || {
+                echo "::error::$name の版 $version がタグ $GITHUB_REF_NAME と一致しない"
+                exit 1
+              }
+            done
+      - name: 公開する crate を調べる
+        run: .github/scripts/unpublished-crates.sh
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo publish --workspace --dry-run --locked
+
+  publish:
+    needs: verify
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # 途中で失敗した後の再実行で、公開済みの crate を飛ばす。
+      - name: 公開する crate を調べる
+        id: plan
+        run: |
+          names=$(.github/scripts/unpublished-crates.sh)
+          echo "args=$(printf '%s' "$names" | sed 's/^/-p /' | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+      - uses: rust-lang/crates-io-auth-action@v1
+        if: steps.plan.outputs.args != ''
+        id: auth
+      # トークンを持つ job でビルドスクリプトを動かさないため --no-verify にする。検査は verify で済んでいる。
+      - name: 公開する
+        if: steps.plan.outputs.args != ''
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          ARGS: ${{ steps.plan.outputs.args }}
+        run: cargo publish $ARGS --locked --no-verify
