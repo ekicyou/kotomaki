@@ -9,3 +9,4 @@ mod names;
 mod scan;
 
 pub use config::{Config, EditionSetting, LayerSetting, ReadingMode};
+pub use locate::{LocateError, Location, locate};
