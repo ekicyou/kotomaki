@@ -292,6 +292,17 @@ requirements.md の未決 1〜15 に加えて、この調査で見つかった�
 | 本文にするファイル | 承認待ち | `.md` だけ。指定したフォルダの下すべてを1冊とする | 要件の「文書」と合う |
 | 技術文書の設定と小説の設定を書く場所 | 議案にない | `project-layout` の12件の議案に、この項目はない | この spec は「書く場所は `project-layout` に任せる」と決めたので、受け持つ spec がいない。`project-layout` に伝える必要がある |
 
+#### 追記：`project-layout` の議案の確定（2026-12-25）
+
+上の表の「承認待ち」は、Windows での確認の1件を除いて、開発者が推奨案で承認した（`project-layout` のセッションの記録で確かめた。内容は作業ブランチ `claude/kiro-start-project-layout` の `804d9a5`、未 push）。
+
+- **報告の型は、この spec が `kotomaki-core` に作る。** 項目は `project-layout` の要件 9 に合わせる。
+  - 報告：`code`（`<区分>/<名前>`。半角の英小文字・数字・`-`）、`severity`（`error` か `warning`）、`message`（日本語）、`path`（根からの `/` 区切りの相対パス。根は `.`、根の外は `../`）、`range`（省略できる。`start` と `end`。`end` は含まない）、`related`（省略できる。`path`・`message`・`range`）
+  - 位置：`offset`（UTF-8 のバイト。0 から。BOM と改行を含む）、`line`（1 から）、`column`（Unicode スカラー値。1 から。先頭の BOM は数えない）
+  - UTF-8 として読めないファイルの報告は `range` を省く。要件 13 の 1 の「読めなかった位置」と食い違うので、設計で合わせる
+- **JSON での出力と検査のコマンドは `project-layout` が `crates/kotomaki/` に作る。本文のリンターをそのコマンドにつなぐ作業は、この spec が受け持つ。** 触るファイルに `crates/kotomaki/` が加わる。実装は `project-layout` が `main` に入った後に始めるので、同じファイルを同時に触ることはない。この spec の要件と brief への反映は、開発者に確かめてから行う。
+- **技術文書の設定と小説の設定を書く場所**は、`project-layout` のセッションが「`document-model` が決める」と返した。これは開発者の承認を受けた議案ではない。開発者に確かめる。
+
 ## 8. 参照
 
 - `doc/言巻_本文要件.md`（共通モデル、本文の要件、本文の要素、検証）
