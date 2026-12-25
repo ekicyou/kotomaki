@@ -8,7 +8,7 @@ mod text;
 pub use block::{AlertKind, Block, BlockKind, FixedId, Image, ImagePath, ResolvedImagePath};
 pub use inline::{Attribute, AttributeScope, Inline, InlineKind};
 pub use meta::{MetaValue, Metadata};
-pub use text::{CODE_PLACEHOLDER, LogicalText, Segment, SegmentKind};
+pub use text::{CODE_PLACEHOLDER, LogicalText, Segment, SegmentKind, TextHit};
 
 /// ソースの範囲。ファイルの頭からのバイト位置で、end は含まない。
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -186,6 +186,7 @@ mod tests {
                 text: text.to_owned(),
                 segments: Vec::new(),
                 inlines: Vec::new(),
+                origin: source.0,
             }),
         }
     }
