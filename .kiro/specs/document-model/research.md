@@ -303,6 +303,18 @@ requirements.md の未決 1〜15 に加えて、この調査で見つかった�
 - **JSON での出力と検査のコマンドは `project-layout` が `crates/kotomaki/` に作る。本文のリンターをそのコマンドにつなぐ作業は、この spec が受け持つ。** 触るファイルに `crates/kotomaki/` が加わる。実装は `project-layout` が `main` に入った後に始めるので、同じファイルを同時に触ることはない。この spec の要件と brief への反映は、開発者に確かめてから行う。
 - **技術文書の設定と小説の設定を書く場所**は、`project-layout` のセッションが「`document-model` が決める」と返した。これは開発者の承認を受けた議案ではない。開発者に確かめる。
 
+#### 追記2：分担の見直し（2026-12-25。上の追記の一部を取り消す）
+
+開発者の求めで2つの spec を見直し、次のとおり決まった（`project-layout` のセッションで開発者が承認。記録で確かめた）。
+
+- 分担は crate ではなくサブフォルダで決める。この spec は `kotomaki-core/src/` の `model/`・`markdown/`・`lint/` と、`kotomaki/src/` の `check/text` を受け持つ（名前は設計で決める）
+- **報告の型は `project-layout` が作る**（上の追記の「この spec が作る」は取り消し）。位置と範囲の型、offset から行・列を求める処理も `project-layout` が `report/` に作る。この spec は使う
+- **読み方の設定は `project-layout` が `kotomaki.toml` から読んで渡す**（「この spec が項目を足す」は取り消し）
+- 列挙・継承の列・`kotomaki.toml` の読み込みは `kotomaki-core` の `project/` に置き、crate の `kotomaki` は薄い CLI にする
+- 文書の範囲は `kotomaki.toml` のあるフォルダの全体。対象の指定は報告を絞るだけ
+- 5.5（報告の型の置き場所）は、これで決まった。5.2（crate の分け方）は案 A（`kotomaki-core` に置き、モジュールで分ける）が前提になる
+- `project-layout` に伝えた申し送り：報告に、機械が使う付加の情報（代わりの ID の候補、探したパス）を置く場所が要る
+
 ## 8. 参照
 
 - `doc/言巻_本文要件.md`（共通モデル、本文の要件、本文の要素、検証）

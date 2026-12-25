@@ -66,6 +66,11 @@
 
 ## 2026-12-25 要件ディスカッションの後の変更
 
-- 触るファイルに `crates/kotomaki/` が加わった。本文のリンターを検査のコマンドにつなぐ作業と、`kotomaki.toml` に読み方の設定の項目を足す作業を、この spec が受け持つ（開発者が承認）。`roadmap.md` のウェーブ C1 の「`crates/kotomaki/` は触らない」は当てはまらなくなった。次の棚卸で直す
-- `crates/kotomaki/` を触る実装は、`project-layout` が `main` に入った後に始める。同じファイルを同時には触らない
+`project-layout` との分担を見直し、開発者が承認した。
+
+- 分担は crate ではなくサブフォルダで決める（名前は設計で決める）。この spec が受け持つのは、`crates/kotomaki-core/src/` の `model/`・`markdown/`・`lint/` と、`crates/kotomaki/src/` の本文の検査をつなぐ部分（`check/text`）
+- 報告の型、位置と範囲の型、`kotomaki.toml` の読み込み（読み方の設定を含む）、検査のコマンドは `project-layout` が作る。この spec は使うだけにする
+- この spec の実装は、`project-layout` が `main` に入った後に始める。`Cargo.lock` は、後から `main` に入るこの spec が作り直す
+- 文書の範囲は、`kotomaki.toml` のあるフォルダの全体
 - 本文の属性は許すと決まった。結論は `requirements.md` の末尾にある
+- `roadmap.md` のウェーブ C1 の「触らない」の書き方は、どちらのブランチでも直さず、次の棚卸で直す
