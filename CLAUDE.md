@@ -85,6 +85,14 @@ The skills are unmodified copies from the areka repository. Where a skill names 
 - Select skills from their descriptions or metadata first, then read only the selected skills and the references needed for the task.
 - Follow explicit host and project rules and retain required workflow checks. Do not skip relevant skills just because the task is small.
 
+## Cloud Sessions
+Most development runs in Claude Code cloud sessions (Linux). When `[ "$CLAUDE_CODE_REMOTE" = "true" ]`:
+- `gh pr` is refused there; only REST through `gh api` works. Wherever a skill calls `gh pr` (`kiro-complete`, `kiro-next`, `kiro-wave`), use the replacement table in `.claude/skills/kiro-wave/cloud.md` Step 0 instead, with the same approval rules.
+- Do not delete the remote branch after a merge; the proxy rejects it.
+- `areka-impl-watch.exe` exists only on the developer's PC, so skip the desk steps.
+- `pwsh` is not preinstalled. If a step needs it, say so in the report instead of skipping the step silently.
+- Windows-only work (WinUI 3, WebView2) is built and checked on the developer's PC. Never report it as verified from the cloud.
+
 ## Development Rules
 - 3-phase approval workflow: Requirements → Design → Tasks → Implementation
 - Human review required each phase; use `-y` only for intentional fast-track
