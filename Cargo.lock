@@ -4,16 +4,16 @@ version = 4
 
 [[package]]
 name = "kotomaki"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "kotomaki-core"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "kotomaki-lsp"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "kotomaki-rules"
-version = "0.0.1"
+version = "0.0.2"
