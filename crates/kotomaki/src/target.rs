@@ -5,7 +5,7 @@ use std::path::Path;
 use kotomaki_core::project::{
     Config, EditionSetting, Exclusion, LocateError, Location, OpenError, Project, locate,
 };
-use kotomaki_core::report::{ProjectPath, Report};
+use kotomaki_core::report::{ProjectPath, Report, sort_reports};
 
 const CONFIG_FILE: &str = "kotomaki.toml";
 const INHERITED_FILES: [&str; 2] = ["_kotomaki.rules", "_kotomaki.css"];
@@ -70,12 +70,19 @@ pub(crate) fn find_edition<'a>(
     )))
 }
 
+/// 対象で絞り、決めた順に並べた報告。
+pub(crate) fn scoped(mut reports: Vec<Report>, target: &ProjectPath) -> Vec<Report> {
+    reports.retain(|report| in_scope(report, target));
+    sort_reports(&mut reports);
+    reports
+}
+
 /// 対象を絞ったときに、報告を残すか。
 ///
 /// 根が対象なら、根の外のファイルの報告も含めてすべて残す。根より下が対象なら、対象の中の報告と、
 /// 根から対象までの各フォルダにある設定と継承のファイルの報告を残す。根を読めない報告は、本文を
 /// 1つも調べられなかったことを示すので、いつも残す。
-pub(crate) fn in_scope(report: &Report, target: &ProjectPath) -> bool {
+fn in_scope(report: &Report, target: &ProjectPath) -> bool {
     let root = ProjectPath::root();
     let path = &report.path;
     *target == root

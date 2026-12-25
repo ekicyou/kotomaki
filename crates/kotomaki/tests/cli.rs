@@ -167,6 +167,14 @@ fn missing_value_and_wrong_value_have_different_reasons() {
 }
 
 #[test]
+fn control_characters_in_a_value_are_escaped() {
+    assert_rejected(
+        ["list", "--format", "x\ny\u{1b}"],
+        r"--format の値「x\ny\u{1b}」は使えません。text か json を指定してください",
+    );
+}
+
+#[test]
 fn empty_target_is_rejected() {
     assert_rejected(["list", ""], "対象のパスが空です");
 }
@@ -213,10 +221,8 @@ fn failure_to_write_help_is_reported() {
 
 #[test]
 fn subcommands_do_not_pretend_to_work() {
-    for name in ["list", "check"] {
-        let outcome = kotomaki([name]);
-        assert_eq!(outcome.stderr, format!("エラー: {name} はまだ使えません\n"));
-        assert_eq!(outcome.stdout, "");
-        assert_eq!(outcome.code, Some(2));
-    }
+    let outcome = kotomaki(["check"]);
+    assert_eq!(outcome.stderr, "エラー: check はまだ使えません\n");
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(outcome.code, Some(2));
 }

@@ -6,6 +6,8 @@ use clap::builder::ArgAction;
 use clap::error::{ContextKind, ErrorKind};
 use clap::{Arg, Args, Parser, Subcommand, ValueEnum};
 
+use crate::output::escaped;
+
 const HELP_TEMPLATE: &str = "\
 {about-with-newline}
 使い方: {usage}
@@ -134,8 +136,14 @@ fn version_flag() -> Arg {
 
 /// 引数の誤りの理由と、使い方の見方を、日本語の文にする。
 pub(crate) fn describe_error(error: &clap::Error) -> String {
-    let reason = known_reason(error)
-        .unwrap_or_else(|| format!("引数が正しくありません\n{}", error.to_string().trim_end()));
+    let reason = match known_reason(error) {
+        Some(reason) => escaped(&reason),
+        None => {
+            let original = error.to_string();
+            let lines: Vec<String> = original.trim_end().lines().map(escaped).collect();
+            format!("引数が正しくありません\n{}", lines.join("\n"))
+        }
+    };
     format!("{reason}\n{HOW_TO_USE}")
 }
 
@@ -241,10 +249,10 @@ mod tests {
 
     #[test]
     fn error_without_its_own_sentence_keeps_the_original_text() {
-        let error = clap::Error::raw(ErrorKind::NoEquals, "original text");
+        let error = clap::Error::raw(ErrorKind::NoEquals, "original\n\n  text\u{1b}\n");
         let text = describe_error(&error);
         assert!(text.starts_with("引数が正しくありません\n"), "{text}");
-        assert!(text.contains("original text"), "{text}");
+        assert!(text.contains("original\n\n  text\\u{1b}\n"), "{text}");
         assert!(text.ends_with(HOW_TO_USE), "{text}");
     }
 }

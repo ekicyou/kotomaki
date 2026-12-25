@@ -15,11 +15,12 @@ use std::process::ExitCode;
 use clap::Parser;
 
 use cli::{Cli, Command};
+use output::{Outcome, escaped};
 
 fn main() -> ExitCode {
     match Cli::try_parse() {
         Ok(cli) => match cli.command {
-            Command::List(_) => fail("list はまだ使えません"),
+            Command::List(args) => finish(list::run(&args)),
             Command::Check(_) => fail("check はまだ使えません"),
         },
         Err(error) if is_display(&error) => match error.print() {
@@ -41,6 +42,15 @@ fn is_display(error: &clap::Error) -> bool {
         error.kind(),
         DisplayHelp | DisplayHelpOnMissingArgumentOrSubcommand | DisplayVersion
     )
+}
+
+/// 結果を書き出し、終了コードを決める。
+fn finish(result: Result<Outcome, String>) -> ExitCode {
+    let written = result.and_then(|outcome| outcome.write(&mut io::stdout(), &mut io::stderr()));
+    match written {
+        Ok(code) => ExitCode::from(code),
+        Err(reason) => fail(&escaped(&reason)),
+    }
 }
 
 /// 処理を実行できない理由を標準エラー出力に書き、そのときの終了コードを返す。

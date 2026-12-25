@@ -6,6 +6,40 @@ use kotomaki_core::project::{Layer, LayerOrigin};
 use kotomaki_core::report::{FORMAT_VERSION, ProjectPath, Report, Severity, TextRange};
 use serde::Serialize;
 
+/// コマンドの結果。書き出す文字列と、終了コード。
+pub(crate) struct Outcome {
+    stdout: String,
+    stderr: String,
+    code: u8,
+}
+
+impl Outcome {
+    /// 終了コードは、エラーの報告があれば 1、なければ 0 とする。
+    pub(crate) fn new(stdout: String, stderr: String, reports: &[Report]) -> Outcome {
+        let failed = reports
+            .iter()
+            .any(|report| report.severity == Severity::Error);
+        Outcome {
+            stdout,
+            stderr,
+            code: failed.into(),
+        }
+    }
+
+    /// 2つの出し先に書き、終了コードを返す。書けなければ、日本語の理由を返す。
+    ///
+    /// 標準出力に書けなければ、標準エラー出力には理由だけが出るように、何も書かない。
+    pub(crate) fn write(
+        &self,
+        stdout: &mut impl Write,
+        stderr: &mut impl Write,
+    ) -> Result<u8, String> {
+        write(stdout, &self.stdout)?;
+        write(stderr, &self.stderr)?;
+        Ok(self.code)
+    }
+}
+
 /// 一覧の1件。本文のファイルと、それに効く注釈と CSS。
 #[derive(Serialize)]
 pub(crate) struct FileEntry {
@@ -129,7 +163,7 @@ pub(crate) fn escaped(text: &str) -> String {
 }
 
 /// まとめた出力を書く。相手が先に閉じたときは成功とし、ほかの失敗は日本語の理由を返す。
-pub(crate) fn write(out: &mut impl Write, text: &str) -> Result<(), String> {
+fn write(out: &mut impl Write, text: &str) -> Result<(), String> {
     match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
         Err(cause) if cause.kind() != ErrorKind::BrokenPipe => {
             Err(format!("結果を書き出せませんでした（{cause}）"))
