@@ -1,7 +1,8 @@
 //! 本文のファイルの列挙とフォルダの読み取り。
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io;
+use std::path::Path;
+use std::{fs, io};
 
 use super::codes::{LINK, MISNAMED_FILE, NESTED_PROJECT, NOT_UNICODE, UNREADABLE_FOLDER};
 use super::config::CONFIG_FILE;
@@ -28,7 +29,7 @@ pub enum Exclusion {
 }
 
 /// フォルダの中の項目の種類。リンクは、リンク先によらず `Link` とする。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum EntryKind {
     File,
     Folder,
@@ -37,7 +38,7 @@ pub(crate) enum EntryKind {
 }
 
 /// フォルダの中の項目。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Entry {
     /// Unicode の文字列にできない名前は `None`。
     pub name: Option<String>,
@@ -145,6 +146,31 @@ impl Listing {
     }
 }
 
+/// 実際のフォルダの中の項目を読む。
+///
+/// 項目を1つでも読めなければ、本文が黙って欠けないように、フォルダの全体を読めないものとする。
+pub(crate) fn read_folder(folder: &Path) -> io::Result<Vec<Entry>> {
+    fs::read_dir(folder)?
+        .map(|entry| {
+            let entry = entry?;
+            let file_type = entry.file_type()?;
+            let kind = if file_type.is_symlink() {
+                EntryKind::Link
+            } else if file_type.is_dir() {
+                EntryKind::Folder
+            } else if file_type.is_file() {
+                EntryKind::File
+            } else {
+                EntryKind::Other
+            };
+            Ok(Entry {
+                name: entry.file_name().into_string().ok(),
+                kind,
+            })
+        })
+        .collect()
+}
+
 /// 根の下を列挙する。`read` は、フォルダの中の項目を返す。
 ///
 /// 結果は、`read` が項目を返す順によらない。
@@ -204,6 +230,7 @@ fn has_config(entries: &[Entry]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::codes::{CASE_CONFLICT, NOT_NFC, UNEVEN_DIGITS};
+    use super::super::real_path;
     use super::*;
     use crate::report::{Code, Severity};
 
@@ -560,5 +587,139 @@ mod tests {
             found(&listing),
             [(UNREADABLE_FOLDER, "2_読めない"), (LINK, "3_リンク.md")]
         );
+    }
+
+    fn write(path: &Path) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "").unwrap();
+    }
+
+    fn read_sorted(folder: &Path) -> Vec<Entry> {
+        let mut entries = read_folder(folder).unwrap();
+        entries.sort();
+        entries
+    }
+
+    fn entry(name: &str, kind: EntryKind) -> Entry {
+        Entry {
+            name: Some(name.to_owned()),
+            kind,
+        }
+    }
+
+    fn scan_folder(root: &Path) -> Listing {
+        scan(&mut |folder| read_folder(&real_path(root, folder)))
+    }
+
+    #[test]
+    fn reads_files_and_folders() {
+        let temp = tempfile::tempdir().unwrap();
+        write(&temp.path().join("010_序章.md"));
+        write(&temp.path().join("020_終章.md").join("a.md"));
+
+        assert_eq!(
+            read_sorted(temp.path()),
+            [
+                entry("010_序章.md", EntryKind::File),
+                entry("020_終章.md", EntryKind::Folder),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_path_that_is_not_a_folder_cannot_be_read() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("a.md");
+        write(&file);
+
+        assert!(read_folder(&file).is_err());
+        assert!(read_folder(&temp.path().join("ない")).is_err());
+    }
+
+    #[test]
+    fn scans_a_real_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        for path in [
+            "kotomaki.toml",
+            "020_終章.md",
+            "010_序章/010_出会い.md",
+            "010_序章/_kotomaki.rules",
+            "010_序章/図.png",
+            "_下書き/a.md",
+            "別巻/kotomaki.toml",
+        ] {
+            write(&real_path(root, &ProjectPath::new(path)));
+        }
+
+        let listing = scan_folder(root);
+        assert_eq!(texts(&listing), ["010_序章/010_出会い.md", "020_終章.md"]);
+        assert_eq!(inherited(&listing), ["010_序章/_kotomaki.rules"]);
+        assert_eq!(found(&listing), [(NESTED_PROJECT, "別巻")]);
+    }
+
+    #[cfg(unix)]
+    mod unix {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::symlink;
+        use std::os::unix::net::UnixListener;
+
+        use super::*;
+
+        #[test]
+        fn reads_links_without_following_them() {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path();
+            write(&root.join("本文").join("a.md"));
+            symlink("本文", root.join("フォルダへ")).unwrap();
+            symlink("本文/a.md", root.join("ファイルへ.md")).unwrap();
+            symlink("ない.md", root.join("切れた.md")).unwrap();
+            let _socket = UnixListener::bind(root.join("ソケット.md")).unwrap();
+
+            assert_eq!(
+                read_sorted(root),
+                [
+                    entry("ソケット.md", EntryKind::Other),
+                    entry("ファイルへ.md", EntryKind::Link),
+                    entry("フォルダへ", EntryKind::Link),
+                    entry("切れた.md", EntryKind::Link),
+                    entry("本文", EntryKind::Folder),
+                ]
+            );
+            let listing = scan_folder(root);
+            assert_eq!(texts(&listing), ["本文/a.md"]);
+            assert_eq!(
+                found(&listing),
+                [
+                    (LINK, "ファイルへ.md"),
+                    (LINK, "フォルダへ"),
+                    (LINK, "切れた.md"),
+                ]
+            );
+        }
+
+        #[test]
+        fn reads_a_name_that_is_not_unicode() {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path();
+            let folder = root.join("本文");
+            write(&folder.join(OsStr::from_bytes(b"\xff.md")));
+            write(&folder.join("a.md"));
+
+            assert_eq!(
+                read_sorted(&folder),
+                [
+                    Entry {
+                        name: None,
+                        kind: EntryKind::File,
+                    },
+                    entry("a.md", EntryKind::File),
+                ]
+            );
+            let listing = scan_folder(root);
+            assert_eq!(texts(&listing), ["本文/a.md"]);
+            assert_eq!(found(&listing), [(NOT_UNICODE, "本文")]);
+        }
     }
 }
