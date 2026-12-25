@@ -1,10 +1,13 @@
 //! 検査のコマンドの出力、出し先、終了コードのテスト。
 
-use std::fs;
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use tempfile::TempDir;
+
+use common::project;
 
 const CONFIG: &str = r#"title = "旅"
 
@@ -32,25 +35,6 @@ const UNEVEN_DIGITS: &str = "\
   020_第一章/010_出会い.md: 3桁の番号
 ";
 const NESTED: &str = "030_外伝: 警告: 中に kotomaki.toml があるので、別のプロジェクトとみなし、本文に含めません [layout/nested-project]\n";
-
-/// パスと中身の組から、一時フォルダの中の `作品` をプロジェクトの根として作る。
-fn project(files: &[(&str, &str)]) -> (TempDir, PathBuf) {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("作品");
-    for (path, content) in files {
-        let mut real = root.clone();
-        for name in path.split('/') {
-            if name == ".." {
-                real.pop();
-            } else {
-                real.push(name);
-            }
-        }
-        fs::create_dir_all(real.parent().unwrap()).unwrap();
-        fs::write(real, content).unwrap();
-    }
-    (temp, root)
-}
 
 fn novel(config: &str) -> (TempDir, PathBuf) {
     project(&[
