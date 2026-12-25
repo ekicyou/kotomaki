@@ -59,5 +59,5 @@
 開発者が承認した。上の再測定の節と食い違うところは、この節を優先する。
 
 - spec の間の分担は、crate ではなくサブフォルダの単位で決める。受け持つフォルダは `requirements.md` の「受け持つフォルダ」にある
-- 触るファイル: `crates/kotomaki-core/`（報告とプロジェクトの構成のフォルダ、`lib.rs` と `Cargo.toml` への追記）、`crates/kotomaki/`、ルートの `Cargo.toml`、`Cargo.lock`、`.github/workflows/`（Windows のテスト）、`structure.md` と `README.md`（crate の役割の説明）
-- `roadmap.md` のウェーブ C1 の「`crates/kotomaki-core/` は触らない」は当てはまらなくなった。次の棚卸で、フォルダの単位に直す
+- 触るファイル: `crates/kotomaki-core/`（報告とプロジェクトの構成のフォルダ、`lib.rs` と `Cargo.toml` への追記）、`crates/kotomaki/`、ルートの `Cargo.toml`、`Cargo.lock`、`.github/workflows/`（Windows のテスト）、`structure.md` と `README.md`（crate の役割の説明）、`doc/プロジェクトの構成とCLI.md`（新規）、`doc/crates-io-publish.md`、`.claude/skills/release/SKILL.md`
+- `roadmap.md` の分担は、PR #12 で直った

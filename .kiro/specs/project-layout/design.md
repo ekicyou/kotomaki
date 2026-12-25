@@ -24,7 +24,7 @@
 - `crates/kotomaki-core/src/report/`：根からの相対パス、位置と範囲、報告の型、報告の並べ方、形式の版
 - `crates/kotomaki-core/src/project/`：根の判定、`kotomaki.toml` の読み込み、本文のファイルの列挙、継承の列、出力の設定の層
 - `crates/kotomaki/src/`：引数、出力、終了コード、一覧、検査の土台（`check/body` を除く）
-- `kotomaki.toml` の `[text]` の `reading` と、`[[output]]`
+- `kotomaki.toml` の `[body]` の `reading` と、`[[edition]]`
 - 区分が `layout` の報告の種別
 - ルートの `Cargo.toml` の `[workspace.dependencies]` と、公開の前に動かす Windows のテスト
 
@@ -123,7 +123,7 @@ crates/kotomaki-core/src/
     ├── names.rs          # 名前だけで決まる規則（本文に含めるか、NFC、大文字と小文字、桁数）
     ├── scan.rs           # フォルダの読み取りと、列挙
     ├── inherit.rs        # 継承の列
-    └── output_layers.rs  # 出力の設定のパスの確認
+    └── edition_layers.rs  # 出力の設定のパスの確認
 crates/kotomaki-core/tests/
 └── project_fs.rs         # 実際のフォルダを使うテスト（リンク、Windows だけのテストを含む）
 
@@ -199,9 +199,9 @@ flowchart TD
 | 4.1, 4.2, 4.3, 4.4, 4.5, 4.6 | 桁数の報告 | Names | `layout/uneven-digits` |
 | 5.1, 5.2, 5.3, 5.4, 5.5, 5.9 | 継承の列 | Scan, Inherit | `Project::inheritance` |
 | 5.6, 5.7, 5.8 | 継承しない指定 | Inherit | 引数 `stops` |
-| 6.1, 6.2 | 出力の設定の読み込み | Config | `OutputSetting` |
-| 6.3, 6.4, 6.5 | 層を加える | Inherit | 引数 `output` |
-| 6.6, 6.8 | パスの解釈と確認 | OutputLayers | `Project::output_layers` |
+| 6.1, 6.2 | 出力の設定の読み込み | Config | `EditionSetting` |
+| 6.3, 6.4, 6.5 | 層を加える | Inherit | 引数 `edition` |
+| 6.6, 6.8 | パスの解釈と確認 | EditionLayers | `Project::edition_layers` |
 | 6.7 | 名前がない | Target, List | 終了コード 2 |
 | 7.1, 7.2, 7.3, 7.4 | サブコマンド、ヘルプ、版、既定の対象 | Cli | 「サブコマンド」の表 |
 | 7.5, 7.6, 7.7 | 終了コード | Main, Target | System Flows |
@@ -236,7 +236,7 @@ flowchart TD
 | Names | core `project/names.rs` | 名前の規則 | 2, 3, 4 | Report, unicode-normalization (P0) | − |
 | Scan | core `project/scan.rs` | 列挙 | 1〜5 | Names (P0) | − |
 | Inherit | core `project/inherit.rs` | 継承の列 | 1, 5, 6 | Scan (P0) | Service |
-| OutputLayers | core `project/output_layers.rs` | 出力の設定の層 | 6 | Config (P0) | Service |
+| EditionLayers | core `project/edition_layers.rs` | 出力の設定の層 | 6 | Config (P0) | Service |
 | Project | core `project/mod.rs` | 外から使う入口 | 7, 8 | 上のすべて (P0) | Service |
 | Cli・Main | `cli.rs`・`main.rs` | 引数と終了コード | 7 | clap (P0) | API |
 | Target | `target.rs` | プロジェクトを開き、報告を絞る | 1, 6, 7, 8, 10 | Project (P0) | − |
@@ -300,7 +300,7 @@ pub struct Related {
 pub fn sort_reports(reports: &mut [Report]);
 ```
 
-- `data` は、機械が使う付加の情報を入れる JSON のオブジェクトである。キーの名前と意味は、`code` を定めた spec が決めて文書に書く。人が読む形式には出さない。要件の表にない項目だが、9.11 の規則により、足しても `version` は変わらない。
+- `data` は、機械が使う付加の情報を入れる JSON のオブジェクトである。キーの名前と意味は、`code` を定めた spec が決めて文書に書く。人が読む形式には出さない。
 - `sort_reports` の比べ方は 9.8 のとおりとする。どの項目も同じ報告は、渡された順のままにする。
 
 #### パス（`kotomaki_core::report::ProjectPath`）
@@ -386,12 +386,12 @@ impl Project {
     /// 対象の中にある本文のファイル。対象が本文に含まれなければ、その理由。
     pub fn select(&self, target: &ProjectPath) -> Result<Vec<&ProjectPath>, Exclusion>;
     /// 出力の設定のパスを確かめる。見つからない層は `None` にし、報告に入れる。
-    pub fn output_layers(&self, setting: &OutputSetting) -> (OutputLayers, Vec<Report>);
+    pub fn edition_layers(&self, setting: &EditionSetting) -> (EditionLayers, Vec<Report>);
     /// 本文のファイル1つに効く注釈と CSS。
     pub fn inheritance(
         &self,
         file: &ProjectPath,
-        output: Option<&OutputLayers>,
+        edition: Option<&EditionLayers>,
         stops: &BTreeSet<ProjectPath>,
     ) -> Inheritance;
 }
@@ -407,27 +407,27 @@ pub enum OpenError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exclusion { Underscore, Dot, NotMarkdown, Link, OtherProject, UnreadableFolder, NotListed }
 
-pub struct Config { pub reading: ReadingMode, pub outputs: Vec<OutputSetting> }
+pub struct Config { pub reading: ReadingMode, pub editions: Vec<EditionSetting> }
 
 /// 本文の読み方。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ReadingMode { #[default] Technical, Novel }
 
-pub struct OutputSetting { pub name: String, pub rules: Option<LayerSetting>, pub css: Option<LayerSetting> }
+pub struct EditionSetting { pub name: String, pub rules: Option<LayerSetting>, pub css: Option<LayerSetting> }
 pub struct LayerSetting { pub path: String, pub range: TextRange }
 
 #[derive(Default)]
-pub struct OutputLayers { pub rules: Option<ProjectPath>, pub css: Option<ProjectPath> }
+pub struct EditionLayers { pub rules: Option<ProjectPath>, pub css: Option<ProjectPath> }
 
 pub struct Inheritance { pub rules: Vec<Layer>, pub css: Vec<Layer> }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Layer { pub path: ProjectPath, pub origin: LayerOrigin }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub enum LayerOrigin { Folder, Output }
+pub enum LayerOrigin { Folder, Edition }
 ```
 
-**継承しない指定の受け取り方**：`stops` は、継承しない指定が書かれた `_kotomaki.rules` のパスの集合とする。`inheritance` は、列の中で本文に最も近い `stops` の要素より前にある、`LayerOrigin::Folder` の要素を `rules` から除く。`css` と `LayerOrigin::Output` の要素は変えない。
+**継承しない指定の受け取り方**：`stops` は、継承しない指定が書かれた `_kotomaki.rules` のパスの集合とする。`inheritance` は、列の中で本文に最も近い `stops` の要素より前にある、`LayerOrigin::Folder` の要素を `rules` から除く。`css` と `LayerOrigin::Edition` の要素は変えない。
 
 `rule-language` は、空の集合で得た列から読むファイルを集め、指定を読み取ってから、もう一度 `inheritance` を呼ぶ。この spec の CLI は空の集合を渡す。
 
@@ -469,17 +469,17 @@ const CHECKS: &[Check] = &[layout::check];
 `kotomaki.toml` の項目は次のとおりとする。
 
 ```toml
-[text]
+[body]
 reading = "novel"            # "technical"（既定）か "novel"
 
-[[output]]
+[[edition]]
 name = "文庫"                # 必須。空にできない。ほかの出力の設定と同じ名前は使えない
 rules = "判型/文庫.rules"    # 省略できる
 css = "../共通/文庫.css"     # 省略できる
 ```
 
 - 項目の表を `config.rs` に1つ置き、読み込みと知らない項目の警告の両方に使う。後の spec は、この表と `Config` に行を足す。
-- 本文に関わる設定は `[text]` に置く。本文から除くファイルを書く設定を足すときは、`[text]` の項目と `Exclusion` の種類を足す。
+- 本文に関わる設定は `[body]` に置く。本文から除くファイルを書く設定を足すときは、`[body]` の項目と `Exclusion` の種類を足す。
 - TOML として読めないときは、最初の誤りだけを報告する。後の誤りは、最初の誤りから続けて起きることが多いためである。`toml` crate の英語の説明は `data.detail` に入れる。
 - 型と値の誤りは、見つかったすべてを報告する。
 
@@ -504,7 +504,7 @@ pub(crate) fn scan(
 |---|---|---|
 | 1 | 名前を Unicode の文字列にできない | 除く。フォルダごとに1件の `layout/not-unicode` |
 | 2 | 名前が `_kotomaki.rules` か `_kotomaki.css` と一致する（大文字と小文字の違いは無視する） | リンクなら `layout/link`。名前が完全に一致するファイルなら継承に使う。大文字と小文字が違うファイルなら `layout/misnamed-file`。フォルダなら除き、報告しない |
-| 3 | 名前が `_` か `.` で始まる | 除く。報告しない。リンクでも同じ |
+| 3 | 名前が `_` か `.` で始まる | 中身ごと除く。報告しない。リンクでも、中に別の `kotomaki.toml` があっても同じ |
 | 4 | リンク | 除く。`layout/link` |
 | 5 | フォルダで、中に `kotomaki.toml` という名前のファイルかリンクがある | 中身ごと除く。`layout/nested-project` |
 | 6 | フォルダ | その位置に中身を展開する。読めなければ `layout/unreadable-folder` |
@@ -512,13 +512,13 @@ pub(crate) fn scan(
 | 8 | それ以外 | 除く。報告しない |
 
 - リンクは `FileType::is_symlink` で見分ける。標準ライブラリのソースで、ジャンクションが含まれ、OneDrive の置き換え用のファイルが含まれないことを確かめた。
-- 名前についての3つの警告（NFC、大文字と小文字、桁数）は、6と7の項目だけを調べる。中に本文のファイルが1つもないフォルダも調べる。
+- 名前についての3つの警告（NFC、大文字と小文字、桁数）は、7の項目と、6の項目のうち中（下の階層を含む）に本文のファイルが1つ以上あるフォルダだけを調べる。画像だけのフォルダなどに警告を出さないためである。
 - 大文字と小文字だけの違いは、文字ごとに大文字にした結果で比べる。大文字にすると2文字以上になる文字は、そのままにする。Windows の変換表とは一部の文字で違うが、結果は警告だけに使う。
 
-#### Inherit と OutputLayers
+#### Inherit と EditionLayers
 
 - include で取り込んだファイルと継承しない指定を一覧に反映する処理は、`rule-language` が `list.rs` に足す。
-- 列は、根から本文のファイルのあるフォルダまでの順に、`Listing` の有無を見て作る。最後に `OutputLayers` の層を加える。
+- 列は、根から本文のファイルのあるフォルダまでの順に、`Listing` の有無を見て作る。最後に `EditionLayers` の層を加える。
 - 出力の設定のパスは、どの OS でも同じ規則で調べる。`/` か `\` で始まるか、英字1文字と `:` で始まるものを絶対パスとする。
 - 相対パスは `/` で分け、根から1つずつたどる。`..` は上のフォルダに移り、名前はフォルダの一覧と、大文字と小文字まで比べる。途中か最後がリンクのとき、最後がファイルでないときは、ファイルがないものとする。
 - `../` で根の外に出てから根の中に戻るパス（`../作品/判型/文庫.rules` など）は、根からのパス（`判型/文庫.rules`）に直す。1つのファイルを、いつも同じ `ProjectPath` で表すためである。
@@ -532,10 +532,10 @@ pub(crate) fn scan(
 | `layout/config-syntax` | error | `kotomaki.toml` | 誤りの位置。`data.detail` に英語の説明 | 1.5 |
 | `layout/config-not-utf8` | error | `kotomaki.toml` | なし | 1.5, 9.13 |
 | `layout/config-type` | error | `kotomaki.toml` | 値の範囲 | 1.5 |
-| `layout/config-value` | error | `kotomaki.toml` | 値の範囲。`reading` の知らない値、`name` がない（範囲は `[[output]]` の見出し）・空・重複（重複は、先に書かれた場所を `related` に入れる） | 1.10, 6.1 |
+| `layout/config-value` | error | `kotomaki.toml` | 値の範囲。`reading` の知らない値、`name` がない（範囲は `[[edition]]` の見出し）・空・重複（重複は、先に書かれた場所を `related` に入れる） | 1.10, 6.1 |
 | `layout/config-unknown-key` | warning | `kotomaki.toml` | キーの範囲 | 1.6 |
-| `layout/output-path-absolute` | error | `kotomaki.toml` | 値の範囲 | 6.8 |
-| `layout/output-file-missing` | error | `kotomaki.toml` | 値の範囲 | 6.8 |
+| `layout/edition-path-absolute` | error | `kotomaki.toml` | 値の範囲 | 6.8 |
+| `layout/edition-file-missing` | error | `kotomaki.toml` | 値の範囲 | 6.8 |
 | `layout/nested-project` | warning | そのサブフォルダ | なし | 1.7 |
 | `layout/unreadable-folder` | error | そのフォルダ | なし | 2.10 |
 | `layout/not-nfc` | warning | そのファイルかフォルダ | なし | 3.3 |
@@ -551,13 +551,13 @@ pub(crate) fn scan(
 
 | 書き方 | 内容 |
 |---|---|
-| `kotomaki list [対象] [--output <名前>] [--format <形式>]` | 本文の並びと、効く注釈と CSS を表示する |
+| `kotomaki list [対象] [--edition <名前>] [--format <形式>]` | 本文の並びと、効く注釈と CSS を表示する |
 | `kotomaki check [対象] [--format <形式>]` | 問題を報告する |
 | `kotomaki --help`、`kotomaki <サブコマンド> --help` | ヘルプを表示する |
 | `kotomaki --version` | 版を表示する |
 
 - `<形式>` は `text`（既定）か `json` とする。
-- ヘルプの見出しと説明は日本語で書く。引数の誤りは、`clap` の `ErrorKind` と文脈の値から日本語の文を作る。用意していない種類は「引数が正しくありません」とし、`clap` の文を続ける。`--output` に値がない場合と、`--format` の値が違う場合は、`clap` の種類が同じなので、オプションの名前と値で見分けて別の文にする。
+- ヘルプの見出しと説明は日本語で書く。引数の誤りは、`clap` の `ErrorKind` と文脈の値から日本語の文を作る。用意していない種類は「引数が正しくありません」とし、`clap` の文を続ける。`--edition` に値がない場合と、`--format` の値が違う場合は、`clap` の種類が同じなので、オプションの名前と値で見分けて別の文にする。
 - `clap` が英語で付ける `[default: …]` と `[possible values: …]` は出さず、同じ内容を日本語の説明に書く。`--help` と `--version` の説明も日本語に替える。
 - `kotomaki` だけを実行したときは、ヘルプを標準エラー出力に書き、終了コード 2 で終わる。
 - すべてのサブコマンドは、`target.rs` の同じ関数で対象とプロジェクトを読む。
@@ -586,7 +586,7 @@ pub(crate) fn scan(
       "path": "020_第一章/010_出会い.md",
       "rules": [
         { "path": "_kotomaki.rules", "origin": "folder" },
-        { "path": "判型/文庫.rules", "origin": "output" }
+        { "path": "判型/文庫.rules", "origin": "edition" }
       ],
       "css": [{ "path": "_kotomaki.css", "origin": "folder" }]
     }
@@ -607,7 +607,7 @@ pub(crate) fn scan(
   CSS   _kotomaki.css
 ```
 ```text
-kotomaki.toml:4:9: エラー: 注釈のファイル「判型/文庫.rules」がありません [layout/output-file-missing]
+kotomaki.toml:4:9: エラー: 注釈のファイル「判型/文庫.rules」がありません [layout/edition-file-missing]
 020_第一章: 警告: 番号の桁数がそろっていません（1桁: 2_再会.md、2桁: 10_別れ.md） [layout/uneven-digits]
   020_第一章/2_再会.md: 1桁の番号
   020_第一章/10_別れ.md: 2桁の番号
@@ -623,7 +623,7 @@ kotomaki.toml:4:9: エラー: 注釈のファイル「判型/文庫.rules」が�
 1. `path` が、対象そのものか、対象の下にある。
 2. `path` が、根から対象までのどれかのフォルダの直下にあり、名前が `kotomaki.toml` か、`_kotomaki.rules`・`_kotomaki.css` と大文字と小文字の違いを除いて一致する。
 
-`list` は、列挙と設定の報告に、`--output` で選んだ設定のパスの報告を加える。`check` は、すべての出力の設定のパスの報告と、`CHECKS` のほかの検査の報告を加える。
+`list` は、列挙と設定の報告に、`--edition` で選んだ設定のパスの報告を加える。`check` は、すべての出力の設定のパスの報告と、`CHECKS` のほかの検査の報告を加える。
 
 ### CI：ReleaseWorkflow
 
@@ -641,12 +641,12 @@ kotomaki.toml:4:9: エラー: 注釈のファイル「判型/文庫.rules」が�
 
 | 種類 | 例 | 扱い |
 |---|---|---|
-| 実行できない | 引数の誤り、対象か根がない、`kotomaki.toml` を読む権限がない、`--output` の名前がない、対象が本文に含まれない | 理由を標準エラー出力に書き、終了コード 2 |
+| 実行できない | 引数の誤り、対象か根がない、`kotomaki.toml` を読む権限がない、`--edition` の名前がない、対象が本文に含まれない | 理由を標準エラー出力に書き、終了コード 2 |
 | 設定の誤り | TOML として読めない、型か値が違う | 設定の報告だけを出力し、終了コード 1 |
 | 原稿の一部の問題 | 読めないフォルダ、ない層のファイル | 報告に加えて続ける。エラーがあれば終了コード 1 |
 | 書き出しの失敗 | ディスクの空きがない | 理由を標準エラー出力に書き、終了コード 2 |
 
-- `--output` の名前がないときは、使える名前を `kotomaki.toml` に書かれた順に示す。1つもなければ「出力の設定がありません」と書く。
+- `--edition` の名前がないときは、使える名前を `kotomaki.toml` に書かれた順に示す。1つもなければ「出力の設定がありません」と書く。
 - 標準エラー出力に絶対パスを書くときは、Windows の `\\?\` を除いて表示する。
 
 ## Testing Strategy
@@ -666,7 +666,7 @@ kotomaki.toml:4:9: エラー: 注釈のファイル「判型/文庫.rules」が�
 - Windows だけ：ジャンクション（`mklink /J` で作る。管理者の権限が要らない）、大文字と小文字を変えて指定した対象、対になっていないサロゲートを含む名前、`\\?\` のパスからの `real_path`（3.7, 3.8, 3.9, 6.6）。
 
 ### E2E Tests（`kotomaki` の実行ファイル）
-- `list`：フォルダ、ファイル1つ、`--output` を付けた場合の2つの形式の出力を、決めた文字列と比べる（8.1〜8.7）。
+- `list`：フォルダ、ファイル1つ、`--edition` を付けた場合の2つの形式の出力を、決めた文字列と比べる（8.1〜8.7）。
 - `check`：問題がない原稿、エラーと警告が混ざる原稿、対象を絞った場合、選ばれていない出力の設定の誤り（10.1〜10.3, 10.6, 10.7）。`CHECKS` に加えた検査の報告が同じ並びに入ることは、`check/mod.rs` のテストで、検査の配列を引数に渡して確かめる（10.4）。`../` のファイルのエラーを返す検査を渡し、対象が根のときに終了コード 1 になることも確かめる（7.6, 10.6）。
 - 終了コード 0・1・2 の各場合と、2 のときに標準出力が空であること（7.5〜7.7, 6.7, 8.4, 10.5）。
 - 実行の前後で、原稿のフォルダの一覧と中身が変わらない（7.10）。
@@ -686,4 +686,4 @@ kotomaki.toml:4:9: エラー: 注釈のファイル「判型/文庫.rules」が�
 ネットワークのフォルダ、OneDrive のフォルダ、権限のないフォルダは、この job でも確かめない。
 
 ## Open Questions
-設計で仮に決め、設計ディスカッションで確かめる項目は `research.md` の「11.6 設計ディスカッションで確かめること」にある。
+なし。設計ディスカッションの結果は `research.md` の11.6にある。

@@ -46,7 +46,7 @@
   - `html-output`：継承の列の順に CSS を `@layer` に入れる
   - `lsp-server`：要件9の位置を LSP の位置に変換する
   - 報告の種別、設定の項目、サブコマンドは、それぞれの機能の spec が足す
-- **受け持つフォルダ**：spec の間の分担は、crate ではなくサブフォルダで決める。名前は設計で決める
+- **受け持つフォルダ**：spec の間の分担は、crate ではなくサブフォルダで決める
   - この spec：`crates/kotomaki-core/src/` の報告（`report/`）とプロジェクトの構成（`project/`）、`crates/kotomaki/src/` の入口・出力・一覧・検査の土台
   - `document-model`：`crates/kotomaki-core/src/` の `model/`・`markdown/`・`lint/`、`crates/kotomaki/src/` の本文の検査をつなぐ部分（`check/body`）
   - ほかの spec が受け持つフォルダは使うだけにし、変えるときは受け持つ spec に頼む。`lib.rs`、`Cargo.toml`、検査の登録は、どの spec も行を足すだけにする。`Cargo.lock` は、後から `main` に入る側が作り直す
@@ -63,7 +63,7 @@
 4. When 中身が空の `kotomaki.toml` が見つかったとき, the kotomaki CLI shall 出力の設定がないプロジェクトとして処理を続ける
 5. If `kotomaki.toml` が TOML として読めないか、項目の値の型が違う, then the kotomaki CLI shall その位置をエラーとして報告し、本文のファイルを列挙せずに終了コード 1 で終わる
 6. If `kotomaki.toml` に言巻が知らない項目がある, then the kotomaki CLI shall その項目を警告として報告し、処理を続ける
-7. If 根より下のサブフォルダに別の `kotomaki.toml` がある, then the kotomaki CLI shall そのサブフォルダを別のプロジェクトとみなして本文に含めず、警告として報告する
+7. If 根より下のサブフォルダに別の `kotomaki.toml` がある, then the kotomaki CLI shall そのサブフォルダを別のプロジェクトとみなして本文に含めず、警告として報告する。名前が `_` か `.` で始まるサブフォルダの中にあるときは、報告しない
 8. The kotomaki CLI shall 本文を技術文書と小説のどちらの読み方で読むかを、`kotomaki.toml` から文書の全体で1つ読み込み、本文を読む機能に渡せるようにする
 9. When 本文の読み方が `kotomaki.toml` に書かれていないとき, the kotomaki CLI shall 技術文書の読み方とする
 10. If 本文の読み方に、決められた値のどれでもない値が書かれている, then the kotomaki CLI shall 要件1の5と同じく、その位置をエラーとして報告し、本文のファイルを列挙せずに終了コード 1 で終わる
@@ -89,12 +89,12 @@
 #### Acceptance Criteria
 1. The kotomaki CLI shall 同じ名前と中身のファイルの集まりに対して、OS、言語の設定、ファイルシステムが返す順によらず、同じ並びと同じ継承の列を返す
 2. The kotomaki CLI shall 名前を、Unicode の正規化でそろえずに、ディスク上の名前のまま比べる
-3. If 本文のファイルかサブフォルダの名前が Unicode 正規化形式 C（NFC）になっていない, then the kotomaki CLI shall その名前を警告として報告し、本文には含める
-4. If 同じフォルダに、大文字と小文字だけが違う本文のファイルかサブフォルダの名前がある, then the kotomaki CLI shall Windows で共存できない名前として警告する
+3. If 本文のファイルか、中に本文のファイルがあるサブフォルダの名前が Unicode 正規化形式 C（NFC）になっていない, then the kotomaki CLI shall その名前を警告として報告し、本文には含める
+4. If 同じフォルダに、本文のファイルか、中に本文のファイルがあるサブフォルダで、大文字と小文字だけが違う名前がある, then the kotomaki CLI shall Windows で共存できない名前として警告する
 5. The kotomaki CLI shall `kotomaki.toml`、`_kotomaki.rules`、`_kotomaki.css` を、大文字と小文字まで一致する名前のときだけ認識する
 6. If `_kotomaki.rules` か `_kotomaki.css` と大文字と小文字だけが違う名前のファイルがある, then the kotomaki CLI shall そのファイルを継承の列に入れず、警告として報告する
 7. If Unicode の文字列として表せない名前がある, then the kotomaki CLI shall それを本文に含めず、それを含むフォルダのパスでエラーとして報告する
-8. If 列挙の途中でシンボリックリンク（Windows のジャンクションを含む）が見つかった, then the kotomaki CLI shall リンク先をたどらず、本文にも継承の列にも含めず、警告として報告する
+8. If 列挙の途中でシンボリックリンク（Windows のジャンクションを含む）が見つかった, then the kotomaki CLI shall リンク先をたどらず、本文にも継承の列にも含めず、警告として報告する。名前が `_` か `.` で始まるリンクは、`_kotomaki.rules` と `_kotomaki.css` を除いて報告しない
 9. The kotomaki CLI shall 出力するパスを、根からの相対パスとし、区切りを `/` にそろえ、ディスク上の名前のとおりの文字で書く
 10. The GitHub Actions のワークフロー shall `cargo test` を Linux と Windows の両方で動かし、起動は手動と公開の前だけとする
 
@@ -102,7 +102,7 @@
 **Objective:** As a 原稿の書き手, I want 桁数のそろっていない番号に気づきたい, so that `10_` が `2_` より前に並ぶ誤りを直せる
 
 #### Acceptance Criteria
-1. If 同じフォルダにある本文のファイルとサブフォルダのうち、名前の頭に番号の付いたものの桁数がそろっていない, then the kotomaki CLI shall フォルダごとに1件の警告として報告する
+1. If 同じフォルダにある本文のファイルと、中に本文のファイルがあるサブフォルダのうち、名前の頭に番号の付いたものの桁数がそろっていない, then the kotomaki CLI shall フォルダごとに1件の警告として報告する
 2. The kotomaki CLI shall 名前の頭から続く半角数字（`0`〜`9`）を番号とみなし、その文字数を桁数とする
 3. The kotomaki CLI shall この警告に、桁数ごとの名前の例を少なくとも1つずつ含める
 4. The kotomaki CLI shall 本文に含めないファイルとサブフォルダ、および番号で始まらない名前を、桁数の比較に入れない
@@ -178,6 +178,7 @@
 | 報告 | `message` | ○ | 人が読む日本語の説明 |
 | 報告 | `path` | ○ | 問題のあるファイルかフォルダ。根からの `/` 区切りの相対パス。根そのものは `.`、根の外のファイルは `../` で始める |
 | 報告 | `range` | − | ファイルの中の範囲。`start` と `end` を持ち、`end` の位置の文字は範囲に含まない。ファイルやフォルダの全体についての報告では省く |
+| 報告 | `data` | − | 道具が使う付加の情報を入れるオブジェクト。項目の名前と意味は、`code` を定める spec が決める |
 | 報告 | `related` | − | 関係するほかの場所の配列。要素は `path`、`message` と、省略できる `range` を持つ |
 | `start`・`end` | `offset` | ○ | ファイルの先頭からの UTF-8 のバイト数。0 から数える |
 | `start`・`end` | `line` | ○ | 行の番号。1 から数える |
@@ -211,7 +212,7 @@
 7. When 検査のコマンドが実行されたとき, the kotomaki CLI shall 選ばれていない出力の設定についても、要件6のパスの問題を報告する
 
 ## 決定の記録
-2026-12-25 の要件ディスカッションで、開発者が決めた。
+2026-12-25 の要件ディスカッションと設計ディスカッションで、開発者が決めた。
 
 | 項目 | 決定 | 選ばなかった案 |
 |---|---|---|
@@ -223,11 +224,13 @@
 | シンボリックリンク | たどらず、警告する | たどり、循環だけをエラーにする |
 | 桁数を調べる番号 | 名前の頭の半角数字だけ | 名前の途中の数字も調べる |
 | 継承しない指定 | 注釈だけに効き、CSS には効かない | 両方に効かせる |
-| 出力の設定 | `kotomaki.toml` に名前を付けて書き、注釈と CSS を1つずつ指定する。項目の名前は設計で決める | 複数のファイルを指定できるようにする |
+| 出力の設定 | `kotomaki.toml` に名前を付けて書き、注釈と CSS を1つずつ指定する。`[[edition]]` に書き、`--edition` で選ぶ | 複数のファイルを指定できるようにする |
 | 終了コード | エラーなしは 0（警告だけでも 0）、エラーの報告ありは 1、実行できないときは 2 | 警告でも 1 にする |
 | 報告の形式 | 独自の JSON。重要度は2段階 | SARIF、1行に1件の JSON |
 | 検査のコマンド | この spec で作り、後の spec が検査を足す | 後の spec に任せる |
-| 技術文書と小説の読み方の設定 | `kotomaki.toml` に、文書の全体で1つ書く。書かなければ技術文書として読む。この spec が読み込み、`document-model` に渡す | front matter に書く、フォルダごとに変える |
+| 技術文書と小説の読み方の設定 | `kotomaki.toml` の `[body]` の `reading` に、文書の全体で1つ書く。書かなければ技術文書として読む。この spec が読み込み、`document-model` に渡す | front matter に書く、フォルダごとに変える |
 | 報告の型と、列挙・継承・設定の置き場所 | この spec が `kotomaki-core` に作る。`kotomaki` は、引数・表示・終了コードだけを受け持つ | `kotomaki` に置く、`document-model` が後から型を作る、共有の crate を新しく作る |
 | spec の間の分担 | サブフォルダの単位で決める（「受け持つフォルダ」） | crate の単位で決める |
 | Windows での確認 | この spec の実装の最後に、GitHub Actions へ `windows-latest` で `cargo test` を動かす job を足す | 開発者の PC で確かめる、今回は足さない |
+| 名前の警告を出すフォルダ | 中に本文のファイルがあるフォルダだけ | すべてのフォルダを調べる |
+| 複数のファイルにまたがる問題 | ファイルごとに1件ずつ報告し、ほかの場所を `related` に入れる | まとめて1件にする |
