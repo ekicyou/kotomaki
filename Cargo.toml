@@ -12,3 +12,6 @@ license = "MIT"
 repository = "https://github.com/ekicyou/kotomaki"
 readme = "README.md"
 keywords = ["typesetting", "japanese", "ruby", "vertical-writing", "annotation"]
+
+[workspace.dependencies]
+kotomaki-core = { path = "crates/kotomaki-core", version = "0.0.3" }
