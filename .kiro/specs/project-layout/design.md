@@ -290,7 +290,11 @@ impl Report {
 
 /// 報告に関係するほかの場所。
 #[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Related { pub path: ProjectPath, pub message: String, pub range: Option<TextRange> }
+pub struct Related {
+    pub path: ProjectPath,
+    pub message: String,
+    pub range: Option<TextRange>,                       // None なら JSON で省く
+}
 
 /// 報告を決まった順に並べる。
 pub fn sort_reports(reports: &mut [Report]);
@@ -492,14 +496,14 @@ pub(crate) fn scan(
 ) -> Listing;
 ```
 
-`Listing` は、本文のファイルの並び、読んだフォルダごとの `_kotomaki.rules` と `_kotomaki.css` の有無、除いた項目と理由（`Exclusion`）、報告を持つ。`Project::select` は、対象か、それに最も近い上のフォルダの理由を返す。
+`Listing` は、本文のファイルの並び、読んだフォルダごとの `_kotomaki.rules` と `_kotomaki.css` の有無、除いた項目と理由（`Exclusion`）、報告を持つ。`Project::select` は、対象か、それに最も近い上のフォルダの理由を返す。ただし、対象そのものが読めないフォルダのときと、根を読めないときは、空の並びを `Ok` で返す。`layout/unreadable-folder` の報告が残り、終了コードは 1 になる。`Exclusion::UnreadableFolder` は、対象が読めないフォルダの下にあるときだけに使う。
 
 1つの項目は、上の行から順に当てはめ、最初に当てはまった行で決める。
 
 | 順 | 条件 | 扱い |
 |---|---|---|
 | 1 | 名前を Unicode の文字列にできない | 除く。フォルダごとに1件の `layout/not-unicode` |
-| 2 | 名前が `_kotomaki.rules` か `_kotomaki.css` と一致する（大文字と小文字の違いは無視する） | リンクなら `layout/link`。名前が完全に一致するファイルなら継承に使う。大文字と小文字が違うファイルなら `layout/misnamed-file` |
+| 2 | 名前が `_kotomaki.rules` か `_kotomaki.css` と一致する（大文字と小文字の違いは無視する） | リンクなら `layout/link`。名前が完全に一致するファイルなら継承に使う。大文字と小文字が違うファイルなら `layout/misnamed-file`。フォルダなら除き、報告しない |
 | 3 | 名前が `_` か `.` で始まる | 除く。報告しない。リンクでも同じ |
 | 4 | リンク | 除く。`layout/link` |
 | 5 | フォルダで、中に `kotomaki.toml` という名前のファイルかリンクがある | 中身ごと除く。`layout/nested-project` |
@@ -513,9 +517,11 @@ pub(crate) fn scan(
 
 #### Inherit と OutputLayers
 
+- include で取り込んだファイルと継承しない指定を一覧に反映する処理は、`rule-language` が `list.rs` に足す。
 - 列は、根から本文のファイルのあるフォルダまでの順に、`Listing` の有無を見て作る。最後に `OutputLayers` の層を加える。
 - 出力の設定のパスは、どの OS でも同じ規則で調べる。`/` か `\` で始まるか、英字1文字と `:` で始まるものを絶対パスとする。
 - 相対パスは `/` で分け、根から1つずつたどる。`..` は上のフォルダに移り、名前はフォルダの一覧と、大文字と小文字まで比べる。途中か最後がリンクのとき、最後がファイルでないときは、ファイルがないものとする。
+- `../` で根の外に出てから根の中に戻るパス（`../作品/判型/文庫.rules` など）は、根からのパス（`判型/文庫.rules`）に直す。1つのファイルを、いつも同じ `ProjectPath` で表すためである。
 - `Project::real_path` も要素ごとにパスを組み立てる。Windows で `canonicalize` が返す `\\?\` で始まるパスは、`/` と `..` を含む文字列をつなぐと正しく開けないためである。
 - 層のファイルがないときは、その層を列に入れずに続ける。
 
@@ -526,7 +532,7 @@ pub(crate) fn scan(
 | `layout/config-syntax` | error | `kotomaki.toml` | 誤りの位置。`data.detail` に英語の説明 | 1.5 |
 | `layout/config-not-utf8` | error | `kotomaki.toml` | なし | 1.5, 9.13 |
 | `layout/config-type` | error | `kotomaki.toml` | 値の範囲 | 1.5 |
-| `layout/config-value` | error | `kotomaki.toml` | 値の範囲。`reading` の知らない値、`name` がない・空・重複（重複は、先に書かれた場所を `related` に入れる） | 1.10, 6.1 |
+| `layout/config-value` | error | `kotomaki.toml` | 値の範囲。`reading` の知らない値、`name` がない（範囲は `[[output]]` の見出し）・空・重複（重複は、先に書かれた場所を `related` に入れる） | 1.10, 6.1 |
 | `layout/config-unknown-key` | warning | `kotomaki.toml` | キーの範囲 | 1.6 |
 | `layout/output-path-absolute` | error | `kotomaki.toml` | 値の範囲 | 6.8 |
 | `layout/output-file-missing` | error | `kotomaki.toml` | 値の範囲 | 6.8 |
@@ -551,7 +557,8 @@ pub(crate) fn scan(
 | `kotomaki --version` | 版を表示する |
 
 - `<形式>` は `text`（既定）か `json` とする。
-- ヘルプの見出しと説明は日本語で書く。引数の誤りは、`clap` の `ErrorKind` と文脈の値から日本語の文を作る。用意していない種類は「引数が正しくありません」とし、`clap` の文を続ける。
+- ヘルプの見出しと説明は日本語で書く。引数の誤りは、`clap` の `ErrorKind` と文脈の値から日本語の文を作る。用意していない種類は「引数が正しくありません」とし、`clap` の文を続ける。`--output` に値がない場合と、`--format` の値が違う場合は、`clap` の種類が同じなので、オプションの名前と値で見分けて別の文にする。
+- `clap` が英語で付ける `[default: …]` と `[possible values: …]` は出さず、同じ内容を日本語の説明に書く。`--help` と `--version` の説明も日本語に替える。
 - `kotomaki` だけを実行したときは、ヘルプを標準エラー出力に書き、終了コード 2 で終わる。
 - すべてのサブコマンドは、`target.rs` の同じ関数で対象とプロジェクトを読む。
 
@@ -588,7 +595,7 @@ pub(crate) fn scan(
 }
 ```
 
-- `version` は、コマンドの出力の全体を表す。`files` の項目も、9.11 と 9.12 の規則に従う。後の spec が別のコマンドの JSON を作るときも、同じ `version` を使う。
+- `version` は、コマンドの出力の全体を表す。`files` の項目も、9.11 と 9.12 の規則に従う。後の spec が別のコマンドの JSON を作るときも、同じ `version` を使う。`origin` などの値の種類を足すときは、項目を足すときと同じく `version` を変えない。
 - `rules` と `css` は、空でも省かない。`kotomaki.toml` に誤りがあるときは、`files` を空の配列にする。
 
 #### 人が読む形式
@@ -600,7 +607,7 @@ pub(crate) fn scan(
   CSS   _kotomaki.css
 ```
 ```text
-kotomaki.toml:2:11: エラー: 本文の読み方「essay」は使えません。technical か novel を書いてください [layout/config-value]
+kotomaki.toml:4:9: エラー: 注釈のファイル「判型/文庫.rules」がありません [layout/output-file-missing]
 020_第一章: 警告: 番号の桁数がそろっていません（1桁: 2_再会.md、2桁: 10_別れ.md） [layout/uneven-digits]
   020_第一章/2_再会.md: 1桁の番号
   020_第一章/10_別れ.md: 2桁の番号
@@ -611,7 +618,7 @@ kotomaki.toml:2:11: エラー: 本文の読み方「essay」は使えません�
 
 #### Target：報告の絞り込み
 
-`list` と `check` は、同じ規則 `in_scope` で報告を絞る。次のどちらかに当てはまる報告を残す。
+`list` と `check` は、同じ規則 `in_scope` で報告を絞る。対象が根のときは絞らない。`../` で始まる、根の外のファイルについての報告もすべて残す。対象が根より下のときは、次のどちらかに当てはまる報告を残す。
 
 1. `path` が、対象そのものか、対象の下にある。
 2. `path` が、根から対象までのどれかのフォルダの直下にあり、名前が `kotomaki.toml` か、`_kotomaki.rules`・`_kotomaki.css` と大文字と小文字の違いを除いて一致する。
@@ -647,7 +654,7 @@ kotomaki.toml:2:11: エラー: 本文の読み方「essay」は使えません�
 ### Unit Tests（`kotomaki-core`）
 - `ProjectPath`：`010_序章` が `010_序章.md` より先、`010_序章-2.md` が `010_序章.md` より先、`！.md` が `𠮷.md` より先になる。根が最初になる（2.2, 2.4, 9.8）。
 - `LineIndex`：BOM、LF、CRLF、単独の CR、`𠮷`、ファイルの終わり、文字の途中の位置（9.2, 9.3, 9.4）。
-- `scan` にテスト用の一覧を渡し、返す順を変えても結果が同じになる。大文字と小文字だけが違う名前、NFC でない名前、読めないフォルダ、下にある別のプロジェクト、除く規則の表の各行を確かめる（1.7, 2.3, 2.5〜2.10, 3.1〜3.8）。
+- `scan` にテスト用の一覧を渡し、返す順を変えても結果が同じになる。大文字と小文字だけが違う名前、NFC でない名前、読めないフォルダ、下にある別のプロジェクト、除く規則の表の各行を確かめる。根、対象そのもの、対象の上のフォルダが読めない3つの場合の `select` の結果も確かめる（1.7, 8.4, 2.3, 2.5〜2.10, 3.1〜3.8）。
 - 桁数：`2_` と `10_`、番号のない名前、除かれる名前、別のフォルダ（4.1〜4.6）。
 - `Config`：空のファイル、BOM だけのファイル、CRLF、知らない項目、型と値の誤りの範囲、名前の重複（1.4〜1.10, 6.1, 6.2, 9.13）。
 - `inheritance`：途中にないフォルダ、複数の `stops`、`stops` があっても CSS と出力の設定の層が残る（5.1〜5.9, 6.3〜6.5）。
@@ -660,7 +667,7 @@ kotomaki.toml:2:11: エラー: 本文の読み方「essay」は使えません�
 
 ### E2E Tests（`kotomaki` の実行ファイル）
 - `list`：フォルダ、ファイル1つ、`--output` を付けた場合の2つの形式の出力を、決めた文字列と比べる（8.1〜8.7）。
-- `check`：問題がない原稿、エラーと警告が混ざる原稿、対象を絞った場合、選ばれていない出力の設定の誤り（10.1〜10.3, 10.6, 10.7）。`CHECKS` に加えた検査の報告が同じ並びに入ることは、`check/mod.rs` のテストで、検査の配列を引数に渡して確かめる（10.4）。
+- `check`：問題がない原稿、エラーと警告が混ざる原稿、対象を絞った場合、選ばれていない出力の設定の誤り（10.1〜10.3, 10.6, 10.7）。`CHECKS` に加えた検査の報告が同じ並びに入ることは、`check/mod.rs` のテストで、検査の配列を引数に渡して確かめる（10.4）。`../` のファイルのエラーを返す検査を渡し、対象が根のときに終了コード 1 になることも確かめる（7.6, 10.6）。
 - 終了コード 0・1・2 の各場合と、2 のときに標準出力が空であること（7.5〜7.7, 6.7, 8.4, 10.5）。
 - 実行の前後で、原稿のフォルダの一覧と中身が変わらない（7.10）。
 
