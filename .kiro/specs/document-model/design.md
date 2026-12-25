@@ -149,7 +149,7 @@ graph TB
 crates/kotomaki-core/
 ├── src/
 │   ├── model/
-│   │   ├── mod.rs                # ParsedFile、BlockId、Span、SyntaxNote、LinkDefinition、Utf8Failure
+│   │   ├── mod.rs                # ParsedFile、BlockId、SourceSpan、TextSpan、SyntaxNote、LinkDefinition、Utf8Failure
 │   │   ├── block.rs              # Block、BlockKind、AlertKind、FixedId、Image、ImagePath
 │   │   ├── inline.rs             # Inline、InlineKind、Attribute、AttributeScope
 │   │   ├── meta.rs               # Metadata、MetaValue
@@ -361,12 +361,16 @@ sequenceDiagram
 - `BlockKind::name()` と `InlineKind::name()` は、種類ごとに決まった英語の名前（`heading`・`paragraph` など）を返す。スナップショットと、注釈ルールのブロックの種類の条件に使う。
 - リストは、番号つきかどうかと、詰めて書いたかどうかだけを持つ。ソースに書いた数字は持たない（4.6）。
 - 画像は大きさと配置を持たない（9.6）。リンクと画像の題（`"…"`）は、書いてあれば持つ。
-- `Span` は、バイト位置の範囲だけを表す。ソースの範囲（ファイルの頭から）と、論理テキストの範囲（論理テキストの頭から）の両方に使う。行と桁の付いた範囲には、`report` の型を使う。
+- バイト位置の範囲は、2つの型に分ける。`SourceSpan` はソースの範囲（ファイルの頭から。BOM を含めて数える）、`TextSpan` は論理テキストの範囲（論理テキストの頭から）である。取り違えるとコンパイルが通らない。行と桁の付いた範囲には、`report` の型を使う。
 
 ```rust
-/// バイト位置の範囲。end は含まない。
+/// ソースの範囲。ファイルの頭からのバイト位置で、end は含まない。
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub struct Span { pub start: usize, pub end: usize }
+pub struct SourceSpan { pub start: usize, pub end: usize }
+
+/// 論理テキストの範囲。論理テキストの頭からのバイト位置で、end は含まない。
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct TextSpan { pub start: usize, pub end: usize }
 
 /// ブロックの番号。ParsedFile の中だけで通じる。
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -376,7 +380,7 @@ pub struct BlockId(pub u32);
 pub struct Block {
     pub kind: BlockKind,
     /// 記法の記号を含めたソースの範囲。
-    pub source: Span,
+    pub source: SourceSpan,
     pub parent: Option<BlockId>,
     pub children: Vec<BlockId>,
     pub text: Option<LogicalText>,
@@ -407,7 +411,7 @@ pub enum BlockKind {
 pub enum AlertKind { Note, Tip, Important, Warning, Caution }
 
 /// 書いたとおりの固定ID と、その位置。
-pub struct FixedId { pub value: String, pub source: Span }
+pub struct FixedId { pub value: String, pub source: SourceSpan }
 
 pub struct Image { pub path: ImagePath, pub alt: String, pub title: Option<String> }
 
@@ -422,7 +426,7 @@ pub enum ResolvedImagePath {
 }
 
 /// インライン要素。range は論理テキストの範囲で、幅のないものもある。
-pub struct Inline { pub range: Span, pub source: Span, pub kind: InlineKind }
+pub struct Inline { pub range: TextSpan, pub source: SourceSpan, pub kind: InlineKind }
 
 /// インライン要素の種類。
 #[non_exhaustive]
@@ -443,7 +447,7 @@ pub enum InlineKind {
 pub enum AttributeScope { Word, Place }
 
 /// 本文に書いた属性の1つの組。source は `名前=値` の範囲。
-pub struct Attribute { pub name: String, pub value: String, pub source: Span }
+pub struct Attribute { pub name: String, pub value: String, pub source: SourceSpan }
 
 /// 1つのファイルを読んだ結果。
 pub struct ParsedFile { /* 非公開 */ }
@@ -463,7 +467,7 @@ impl ParsedFile {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Utf8Failure { pub valid_up_to: usize }
 
-pub struct Metadata { pub entries: Vec<(String, MetaValue)>, pub source: Span }
+pub struct Metadata { pub entries: Vec<(String, MetaValue)>, pub source: SourceSpan }
 
 pub enum MetaValue {
     Null,
@@ -475,10 +479,10 @@ pub enum MetaValue {
     Mapping(Vec<(String, MetaValue)>),
 }
 
-pub struct LinkDefinition { pub label: String, pub destination: String, pub title: Option<String>, pub source: Span }
+pub struct LinkDefinition { pub label: String, pub destination: String, pub title: Option<String>, pub source: SourceSpan }
 
 /// 共通モデルに載らない、読み込みの所見。
-pub struct SyntaxNote { pub kind: SyntaxNoteKind, pub source: Span }
+pub struct SyntaxNote { pub kind: SyntaxNoteKind, pub source: SourceSpan }
 
 #[non_exhaustive]
 pub enum SyntaxNoteKind {
@@ -492,7 +496,7 @@ pub enum SyntaxNoteKind {
 }
 ```
 
-`ParsedFile` は、行と桁を求めるためにソースの文字列を持つ。UTF-8 として読めなかったときは、空の文字列を持つ。
+`ParsedFile` は、行と桁を求めるためにソースの文字列を持つ。`source_text` は、先頭の BOM を含めたファイルの全体である。`SourceSpan` のバイト位置は、この文字列の位置とそのまま一致する。UTF-8 として読めなかったときは、空の文字列を持つ。
 
 **インライン要素の範囲**
 
@@ -539,14 +543,14 @@ impl LogicalText {
     pub fn segments(&self) -> &[Segment];
     pub fn inlines(&self) -> &[Inline];
     /// 論理テキストの範囲に対応するソースの範囲を、論理テキストの順に返す。隣り合う範囲は1つにまとめる。
-    pub fn to_source(&self, range: Span) -> Vec<Span>;
+    pub fn to_source(&self, range: TextSpan) -> Vec<SourceSpan>;
     /// ソースの位置に対応する論理テキストの位置を返す。
     pub fn from_source(&self, offset: usize) -> TextHit;
 }
 
 /// 位置の表の1つの区間。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Segment { pub logical: Span, pub source: Span, pub kind: SegmentKind }
+pub struct Segment { pub logical: TextSpan, pub source: SourceSpan, pub kind: SegmentKind }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SegmentKind { Verbatim, Replaced, Inserted }
@@ -561,7 +565,7 @@ pub enum TextHit {
 }
 ```
 
-- Preconditions：`to_source` の `range` は論理テキストの文字の境界にあり、`start <= end <= len` である。
+- Preconditions：なし。`to_source` と `from_source` は、どの値を渡しても止まらない。`range` が論理テキストの長さを超えるときは長さに切り詰め、文字の境界にないときは、その文字の全体を含むように広げる。
 - Postconditions：`range` が空でなければ、`to_source` は空でない範囲を1つ以上返す。`range` が空のときは、その位置に対応する幅のない範囲を1つ返す。
 - Invariants：`segments` を順に足すと論理テキストの全体になる。ソースの範囲は、論理テキストの順に増える。
 
@@ -603,9 +607,9 @@ impl Document {
     pub fn word_declarations(&self) -> &[WordDeclaration];
     pub fn identity_hints(&self, at: BlockRef) -> Option<IdentityHints>;
     /// 論理テキストの範囲を、ファイルと行・桁つきのソースの範囲の列にする。
-    pub fn locate(&self, at: BlockRef, range: Span) -> Vec<SourceLocation>;
+    pub fn locate(&self, at: BlockRef, range: TextSpan) -> Vec<SourceLocation>;
     /// ソースの範囲に行と桁を付ける。
-    pub fn source_range(&self, file: FileId, span: Span) -> SourceRange;
+    pub fn source_range(&self, file: FileId, span: SourceSpan) -> SourceRange;
     /// ソースの位置を含む最も内側のブロックと、論理テキストの位置を返す。
     pub fn locate_source(&self, file: FileId, offset: usize) -> Option<SourceHit>;
 }
@@ -619,7 +623,7 @@ impl IdTable {
     pub fn iter(&self) -> impl Iterator<Item = (&str, &[IdSite])> + '_;
 }
 
-pub struct IdSite { pub at: BlockRef, pub owner: IdOwner, pub source: Span }
+pub struct IdSite { pub at: BlockRef, pub owner: IdOwner, pub source: SourceSpan }
 pub enum IdOwner { Heading, Anchor, Figure }
 
 pub struct Reference { pub at: BlockRef, pub inline: usize, pub id: String, pub state: ReferenceState }
@@ -640,7 +644,7 @@ pub fn suggest_unused_id(id: &str, used: &dyn Fn(&str) -> bool) -> String;
 ```
 
 - Preconditions：`BlockRef` と `FileId` は、その `Document` が返したものである。
-- Postconditions：`locate_source` は、どのブロックにも入らない位置（ブロックのあいだの空行など）に `None` を返す。
+- Postconditions：`locate_source` は、どのブロックにも入らない位置（ブロックのあいだの空行など）に `None` を返す。ブロックの範囲の終わりの位置（行末にカーソルがあるとき）は、そのブロックに入るものとして扱い、論理テキストの末尾の位置を返す。終わりの位置が次のブロックの始めと重なるときは、次のブロックを返す。ファイルの長さを超える位置には `None` を返し、止まらない。
 - Invariants：`assemble` は入力だけで結果が決まる。同じ `ParsedFile` の列からは同じ `Document` を作る。
 
 ### 読み込み
@@ -691,7 +695,7 @@ pub fn read_file(input: FileInput<'_>, options: &ReadOptions) -> ParsedFile;
 | `List`、`Item` | `List`、`ListItem` | `TaskListMarker` は `ListItem::task` にする。項目に直に入った文字は `Paragraph` に包む |
 | `CodeBlock` | `CodeBlock` | 字下げだけのものは所見を残す |
 | `Table`、`TableHead`、`TableRow`、`TableCell` | `Table`、`TableRow`、`TableCell` | |
-| `Rule` | `ThematicBreak` | 小説の設定では `SceneBreak` |
+| `Rule` | `ThematicBreak` | 小説の設定では、最上位のものだけ `SceneBreak` |
 | `FootnoteDefinition` | `Footnote` | 名前は1つのファイルの中だけで通じる |
 | `HtmlBlock` | `HtmlBlock` | |
 
@@ -723,7 +727,7 @@ pub fn read_file(input: FileInput<'_>, options: &ReadOptions) -> ParsedFile;
 
 **extensions**
 
-「拡張の記法」の節の記法を、断片の列の上で読む。記号として読むのは、ソースと同じ文字の断片にある文字だけとする。
+「拡張の記法」の節の記法を、断片の列の上で読む。始めの `{`（と、語を囲む `[`・`]`）として読むのは、ソースと同じ文字の断片にある文字だけとする。波括弧の中身は、パーサーのイベントではなく、ソースの `{` から対になる `}` までの切り出しを言巻が読む。パーサーは波括弧の中の `*` や `` ` `` や `<b>` もインラインの記法として返すが、記法として読んだ波括弧の範囲にあるイベントは捨てる。値の文字列は、ソースに書いたとおりの文字（`"` で囲んだ値では、`\"` を `"` に直したもの）とする。波括弧の中に改行があるときは、記法として読まない。
 
 **figure**
 
@@ -736,13 +740,14 @@ pub fn read_file(input: FileInput<'_>, options: &ReadOptions) -> ParsedFile;
 **novel**
 
 - `split_paragraph_lines`：図でない段落の断片の列を、リンクや強調の中にない行の区切りで分け、それぞれを段落にする。強制改行では分けない。行の頭の全角の空白は、パーサーが削らないのでそのまま残る。
-- Setext 形式の見出しのうち、下線が `-` のものは、見出しにしない。中身を行で分けて段落にし、下線の行を場面転換にする。所見は残さない。下線が `=` のものは、技術文書の設定と同じく見出しにして所見を残す。
+- Setext 形式の見出しのうち、下線が `-` のものは、見出しにしない。中身を行で分けて段落にする。下線の行は、`-` が3つ以上なら場面転換にし、1つか2つなら書いたとおりの文字の段落にする（空行の後ろに書いた `--` が段落になるのと同じ結果にする）。所見は残さない。下線が `=` のものは、技術文書の設定と同じく見出しにして所見を残す。引用やリスト項目の中でも、同じ規則で読む。ただし、入れ子の中の下線の行は、場面転換ではなく区切り（`ThematicBreak`）にする。
 - `place_scene_breaks`：ファイルの最上位のブロックの列に対して、次の規則で場面転換を置く。
-  - パーサーが返した段落が2つ隣り合うとき（あいだには必ず空行がある）、そのあいだに場面転換を1つ置く。
-  - 区切り線は場面転換にする。
+  - 最上位で隣り合う2つのブロックが、図にする処理の後もどちらも段落（`Paragraph`）であり、パーサーが別々の段落として返したとき（あいだには必ず空行がある）、そのあいだに場面転換を1つ置く。図と段落のあいだ、見出しや front matter と段落のあいだには置かない。
+  - 最上位の区切り線は場面転換にする。
   - 場面転換が続くときは、1つにまとめる。まとめた場面転換の範囲は、最初のものの範囲とする。
 - 区切り記号として読むのは、CommonMark の区切り線（`---`・`***`・`___` と、あいだに空白を入れたもの）とする。
-- 入れ子の中（引用、リスト項目、脚注）では、段落は行で分けるが、場面転換は置かない。
+- 入れ子の中（引用、リスト項目、脚注）では、段落は行で分けるが、場面転換は置かない。入れ子の中の区切り線は、区切り（`ThematicBreak`）のままにする。
+- 小説の設定でも、画像だけの行の次の行はキャプションになる。挿絵の後ろに地の文を続けるときは、あいだに空行を入れる。この空行は場面転換にならない。
 
 **Implementation Notes**
 
@@ -774,7 +779,10 @@ pub fn read_file(input: FileInput<'_>, options: &ReadOptions) -> ParsedFile;
 
 **読み方の規則**
 
-- 波括弧の中は、空白で区切った項目の列である。項目は `#id`、`.class`、`名前=値`、先頭の `@` の4種類とする。
+- 波括弧の中は、空白で区切った項目の列である。区切りの空白は、半角の空白とタブとする。全角の空白は区切りにしない。項目は `#id`、`.class`、`名前=値`、先頭の `@` の4種類とする。`@` は波括弧の最初の項目にだけ書け、後ろに空白を置く。`{@読み=x}` のように空白のないものは、記法として読まない。
+- `#id` は、1つの波括弧に1つだけ書ける。2つ以上あるときは、記法として読まない。
+- 見出しの行の末尾の波括弧は、直前が `[語]` であっても、`#id` を見出しの固定ID にする。見出しの固定ID を除いた後、見出しの論理テキストの末尾に残る空白は除く。
+- 脚注の参照（`[^名前]`）の直後の波括弧は、`[語]` の直後として扱わない。
 - `[語]` の直後の波括弧は、すべての項目が上の4種類のどれかであるときだけ記法として読む。`[語]` は、同じブロックの中で対になる角括弧か、リンクとする。
 - `[語]` の直後でない波括弧は、すべての項目が `#id` か `.class` であるときだけ記法として読む。
 - 記法として読まない波括弧（`{name}`、`{a=b}` だけのものなど）は、書いたとおりの文字として論理テキストに入れる。報告しない。
