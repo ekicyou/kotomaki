@@ -124,7 +124,7 @@ cargo publish --workspace --dry-run --locked --allow-dirty
 
    | 失敗した所 | 公開の状態 | 次にすること |
    |---|---|---|
-   | `verify` | 何も公開していない | 一時的な失敗なら再実行する。コードや設定の誤りなら、直して次の版を出す |
+   | `verify`、`test-windows` | 何も公開していない | 一時的な失敗なら再実行する。コードや設定の誤りなら、直して次の版を出す |
    | `publish` の認証 | 何も公開していない | crates.io の Trusted Publishing の設定を `doc/crates-io-publish.md` の表と照らし、直してから再実行する |
    | `publish` の公開の途中 | 一部だけ公開済みのことがある | 再実行する。公開済みの crate は飛ばされる |
    | `tag` | 全部公開済み | 再実行する |
