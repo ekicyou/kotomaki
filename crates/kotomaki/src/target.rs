@@ -167,7 +167,9 @@ fn without_verbatim_prefix(path: &str) -> String {
     match path.strip_prefix(r"\\?\") {
         Some(rest) => match rest.strip_prefix(r"UNC\") {
             Some(share) => format!(r"\\{share}"),
-            None => rest.to_owned(),
+            None if rest.as_bytes().get(1) == Some(&b':') => rest.to_owned(),
+            // `Volume{…}` などは、`\\?\` を除くと開けないパスになる。
+            None => path.to_owned(),
         },
         None => path.to_owned(),
     }
@@ -451,6 +453,7 @@ mod tests {
             (r"\\?\UNC\server\share\原稿", r"\\server\share\原稿"),
             (r"C:\原稿", r"C:\原稿"),
             (r"\\server\share", r"\\server\share"),
+            (r"\\?\Volume{1a2b}\原稿", r"\\?\Volume{1a2b}\原稿"),
             ("/home/原稿", "/home/原稿"),
             (".", "."),
         ] {
