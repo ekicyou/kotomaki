@@ -1,0 +1,162 @@
+profile: technical
+path: "golden/blocks.md"
+utf8-failure: none
+source-text: 507 bytes
+  0: "# 言巻の*書き方*\n"
+  23: "\n"
+  24: "一つ目の段落。\n"
+  46: "同じ段落の2行目。\n"
+  72: "\n"
+  73: "\n"
+  74: "二つ目の段落。\n"
+  96: "\n"
+  97: "###\n"
+  101: "\n"
+  102: "題を下線で書く\n"
+  124: "--------------\n"
+  139: "\n"
+  140: "> 引用の1行目\n"
+  159: "> 2行目\n"
+  169: "\n"
+  170: "> [!WARNING]\n"
+  183: "> 気をつけること。\n"
+  210: "\n"
+  211: "> [!注意]\n"
+  223: "> 決まった種類でない注記。\n"
+  262: "\n"
+  263: "- 甲\n"
+  269: "- 乙\n"
+  275: "\n"
+  276: "7. 番号つき\n"
+  292: "\n"
+  293: "8. 間を空けた項目\n"
+  318: "\n"
+  319: "- [x] 済んだこと\n"
+  341: "- [ ] まだのこと\n"
+  363: "\n"
+  364: "| 名前 | 読み |\n"
+  384: "|:-----|-----:|\n"
+  400: "| 岡本 | おかもと |\n"
+  426: "| 空   |      |\n"
+  443: "| 不足 |\n"
+  454: "\n"
+  455: "***\n"
+  459: "\n"
+  460: "$x$ と {{include a.md}} は文字のまま。\n"
+metadata: none
+link-definitions: none
+notes:
+  setext-heading 102..138 "題を下線で書く\n--------------"
+  unknown-alert 213..222 "[!注意]"
+    name: "注意"
+blocks:
+  #0 heading 0..22 "# 言巻の*書き方*"
+    level: 1
+    id: none
+    text: ""
+    origin: 2
+  #1 paragraph 24..71 "一つ目の段落。\n同じ段落の2行目。"
+    text: ""
+    origin: 24
+  #2 paragraph 74..95 "二つ目の段落。"
+    text: ""
+    origin: 74
+  #3 heading 97..100 "###"
+    level: 3
+    id: none
+    text: ""
+    origin: 100
+  #4 heading 102..138 "題を下線で書く\n--------------"
+    level: 2
+    id: none
+    text: ""
+    origin: 102
+  #5 block-quote 140..168 "> 引用の1行目\n> 2行目"
+    #6 paragraph 142..168 "引用の1行目\n> 2行目"
+      text: ""
+      origin: 142
+  #7 alert 170..209 "> [!WARNING]\n> 気をつけること。"
+    kind: warning
+    #8 paragraph 185..209 "気をつけること。"
+      text: ""
+      origin: 185
+  #9 block-quote 211..261 "> [!注意]\n> 決まった種類でない注記。"
+    #10 paragraph 213..261 "[!注意]\n> 決まった種類でない注記。"
+      text: ""
+      origin: 213
+  #11 list 263..274 "- 甲\n- 乙"
+    ordered: false
+    tight: true
+    #12 list-item 263..268 "- 甲"
+      task: none
+      #13 paragraph 265..268 "甲"
+        text: ""
+        origin: 265
+    #14 list-item 269..274 "- 乙"
+      task: none
+      #15 paragraph 271..274 "乙"
+        text: ""
+        origin: 271
+  #16 list 276..317 "7. 番号つき\n\n8. 間を空けた項目"
+    ordered: true
+    tight: false
+    #17 list-item 276..291 "7. 番号つき"
+      task: none
+      #18 paragraph 279..291 "番号つき"
+        text: ""
+        origin: 279
+    #19 list-item 293..317 "8. 間を空けた項目"
+      task: none
+      #20 paragraph 296..317 "間を空けた項目"
+        text: ""
+        origin: 296
+  #21 list 319..362 "- [x] 済んだこと\n- [ ] まだのこと"
+    ordered: false
+    tight: true
+    #22 list-item 319..340 "- [x] 済んだこと"
+      task: true
+      #23 paragraph 325..340 "済んだこと"
+        text: ""
+        origin: 325
+    #24 list-item 341..362 "- [ ] まだのこと"
+      task: false
+      #25 paragraph 347..362 "まだのこと"
+        text: ""
+        origin: 347
+  #26 table 364..453 "| 名前 | 読み |\n|:-----|-----:|\n| " … "| おかもと |\n| 空   |      |\n| 不足 |"
+    #27 table-row 364..383 "| 名前 | 読み |"
+      header: true
+      #28 table-cell 365..373 " 名前 "
+        text: ""
+        origin: 366
+      #29 table-cell 374..382 " 読み "
+        text: ""
+        origin: 375
+    #30 table-row 400..425 "| 岡本 | おかもと |"
+      header: false
+      #31 table-cell 401..409 " 岡本 "
+        text: ""
+        origin: 402
+      #32 table-cell 410..424 " おかもと "
+        text: ""
+        origin: 411
+    #33 table-row 426..442 "| 空   |      |"
+      header: false
+      #34 table-cell 427..434 " 空   "
+        text: ""
+        origin: 428
+      #35 table-cell 435..441 "      "
+        text: ""
+        origin: 441
+    #36 table-row 443..453 "| 不足 |"
+      header: false
+      #37 table-cell 444..452 " 不足 "
+        text: ""
+        origin: 445
+      #38 table-cell 453..453 ""
+        text: ""
+        origin: 453
+  #39 thematic-break 455..458 "***"
+  #40 paragraph 460..506 "$x$ と {{include a.md}} は文字のまま。"
+    text: ""
+    origin: 460

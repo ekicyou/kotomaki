@@ -153,10 +153,6 @@ enum Container {
 
 impl Draft {
     /// ブロックを足して番号を返す。木に入れるには、番号を `roots` か親の `children` に入れる。
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "ブロックの読み取りがまだ呼ばない")
-    )]
     fn add(&mut self, block: DraftBlock) -> DraftId {
         self.blocks.push(block);
         DraftId(self.blocks.len() - 1)

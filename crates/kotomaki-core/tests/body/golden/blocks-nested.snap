@@ -1,0 +1,185 @@
+profile: technical
+path: "golden/blocks-nested.md"
+utf8-failure: none
+source-text: 462 bytes
+  0: "> 引用の中のリスト\n"
+  27: ">\n"
+  29: "> - 甲\n"
+  37: ">   - 甲の一\n"
+  53: "> - 乙\n"
+  61: ">\n"
+  63: "> 1. 数\n"
+  72: ">\n"
+  74: ">    次の段落\n"
+  92: ">\n"
+  94: "> 後ろの段落\n"
+  112: "\n"
+  113: "- 項目の文字\n"
+  131: "  折り返した行\n"
+  152: "  > 項目の中の引用\n"
+  178: "- 前の文字\n"
+  193: "  ### 項目の中の見出し\n"
+  224: "  後ろの文字\n"
+  242: "  - [x] 済んだこと\n"
+  266: "\n"
+  267: "    その説明\n"
+  284: "\n"
+  285: "    題\n"
+  293: "    ===\n"
+  301: "\n"
+  302: "- > [!NOTE]\n"
+  314: "  > | 甲 | 乙 |\n"
+  332: "  > |----|----|\n"
+  348: "  > | 丙 |\n"
+  360: "\n"
+  361: "タブで字下げしたリスト\n"
+  395: "\n"
+  396: "- 甲\n"
+  402: "\t- 甲の一\n"
+  415: "\t\t- 甲の一の一\n"
+  435: "\t- 甲の二\n"
+  448: "\n"
+  449: "\t- 甲の三\n"
+metadata: none
+link-definitions: none
+notes:
+  setext-heading 289..300 "題\n    ==="
+blocks:
+  #0 block-quote 0..111 "> 引用の中のリスト\n>\n> - 甲\n>   - 甲の一\n>" … ">\n> 1. 数\n>\n>    次の段落\n>\n> 後ろの段落"
+    #1 paragraph 2..26 "引用の中のリスト"
+      text: ""
+      origin: 2
+    #2 list 31..60 "- 甲\n>   - 甲の一\n> - 乙"
+      ordered: false
+      tight: true
+      #3 list-item 31..52 "- 甲\n>   - 甲の一"
+        task: none
+        #4 paragraph 33..36 "甲"
+          text: ""
+          origin: 33
+        #5 list 41..52 "- 甲の一"
+          ordered: false
+          tight: true
+          #6 list-item 41..52 "- 甲の一"
+            task: none
+            #7 paragraph 43..52 "甲の一"
+              text: ""
+              origin: 43
+      #8 list-item 55..60 "- 乙"
+        task: none
+        #9 paragraph 57..60 "乙"
+          text: ""
+          origin: 57
+    #10 list 65..91 "1. 数\n>\n>    次の段落"
+      ordered: true
+      tight: false
+      #11 list-item 65..91 "1. 数\n>\n>    次の段落"
+        task: none
+        #12 paragraph 68..71 "数"
+          text: ""
+          origin: 68
+        #13 paragraph 79..91 "次の段落"
+          text: ""
+          origin: 79
+    #14 paragraph 96..111 "後ろの段落"
+      text: ""
+      origin: 96
+  #15 list 113..359 "- 項目の文字\n  折り返した行\n  > 項目の中の引用\n-" … " 乙 |\n  > |----|----|\n  > | 丙 |"
+    ordered: false
+    tight: false
+    #16 list-item 113..177 "- 項目の文字\n  折り返した行\n  > 項目の中の引用"
+      task: none
+      #17 paragraph 115..151 "項目の文字\n  折り返した行"
+        text: ""
+        origin: 115
+      #18 block-quote 154..177 "> 項目の中の引用"
+        #19 paragraph 156..177 "項目の中の引用"
+          text: ""
+          origin: 156
+    #20 list-item 178..300 "- 前の文字\n  ### 項目の中の見出し\n  後ろの文字\n" … "済んだこと\n\n    その説明\n\n    題\n    ==="
+      task: none
+      #21 paragraph 180..192 "前の文字"
+        text: ""
+        origin: 180
+      #22 heading 195..223 "### 項目の中の見出し"
+        level: 3
+        id: none
+        text: ""
+        origin: 199
+      #23 paragraph 226..241 "後ろの文字"
+        text: ""
+        origin: 226
+      #24 list 244..300 "- [x] 済んだこと\n\n    その説明\n\n    題\n    ==="
+        ordered: false
+        tight: false
+        #25 list-item 244..300 "- [x] 済んだこと\n\n    その説明\n\n    題\n    ==="
+          task: true
+          #26 paragraph 250..265 "済んだこと"
+            text: ""
+            origin: 250
+          #27 paragraph 271..283 "その説明"
+            text: ""
+            origin: 271
+          #28 heading 289..300 "題\n    ==="
+            level: 1
+            id: none
+            text: ""
+            origin: 289
+    #29 list-item 302..359 "- > [!NOTE]\n  > | 甲 | 乙 |\n  > |----|----|\n  > | 丙 |"
+      task: none
+      #30 alert 304..359 "> [!NOTE]\n  > | 甲 | 乙 |\n  > |----|----|\n  > | 丙 |"
+        kind: note
+        #31 table 318..359 "| 甲 | 乙 |\n  > |----|----|\n  > | 丙 |"
+          #32 table-row 318..331 "| 甲 | 乙 |"
+            header: true
+            #33 table-cell 319..324 " 甲 "
+              text: ""
+              origin: 320
+            #34 table-cell 325..330 " 乙 "
+              text: ""
+              origin: 326
+          #35 table-row 352..359 "| 丙 |"
+            header: false
+            #36 table-cell 353..358 " 丙 "
+              text: ""
+              origin: 354
+            #37 table-cell 359..359 ""
+              text: ""
+              origin: 359
+  #38 paragraph 361..394 "タブで字下げしたリスト"
+    text: ""
+    origin: 361
+  #39 list 396..461 "- 甲\n\t- 甲の一\n\t\t- 甲の一の一\n\t- 甲の二\n\n\t- 甲の三"
+    ordered: false
+    tight: true
+    #40 list-item 396..461 "- 甲\n\t- 甲の一\n\t\t- 甲の一の一\n\t- 甲の二\n\n\t- 甲の三"
+      task: none
+      #41 paragraph 398..401 "甲"
+        text: ""
+        origin: 398
+      #42 list 403..461 "- 甲の一\n\t\t- 甲の一の一\n\t- 甲の二\n\n\t- 甲の三"
+        ordered: false
+        tight: false
+        #43 list-item 403..434 "- 甲の一\n\t\t- 甲の一の一"
+          task: none
+          #44 paragraph 405..414 "甲の一"
+            text: ""
+            origin: 405
+          #45 list 417..434 "- 甲の一の一"
+            ordered: false
+            tight: true
+            #46 list-item 417..434 "- 甲の一の一"
+              task: none
+              #47 paragraph 419..434 "甲の一の一"
+                text: ""
+                origin: 419
+        #48 list-item 436..447 "- 甲の二"
+          task: none
+          #49 paragraph 438..447 "甲の二"
+            text: ""
+            origin: 438
+        #50 list-item 450..461 "- 甲の三"
+          task: none
+          #51 paragraph 452..461 "甲の三"
+            text: ""
+            origin: 452
