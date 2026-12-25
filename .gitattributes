@@ -1,2 +1,5 @@
 # Windows の core.autocrlf=true とクラウド（Linux）の間で、改行だけの差分を出さないため LF にそろえる。
 * text=auto eol=lf
+
+# 本文の読み込みのテストの入力は、BOM と改行の違いも確かめるので、バイト列のまま扱う。
+/crates/kotomaki-core/tests/body/golden/*.md -text

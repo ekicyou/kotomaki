@@ -1,0 +1,11 @@
+profile: technical
+path: "golden/bom-crlf-blank.both.md"
+utf8-failure: none
+source-text: 10 bytes
+  0: "\u{FEFF}\r\n"
+  5: " \r\n"
+  8: "\r\n"
+metadata: none
+link-definitions: none
+notes: none
+blocks: none
