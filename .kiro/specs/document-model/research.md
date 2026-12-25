@@ -325,3 +325,132 @@ requirements.md の未決 1〜15 に加えて、この調査で見つかった�
 - [pulldown-cmark 0.13.6](https://crates.io/crates/pulldown-cmark/0.13.6)、[comrak 1.4.0](https://crates.io/crates/comrak/1.4.0)、[markdown 1.0.0](https://crates.io/crates/markdown/1.0.0)
 - [saphyr 0.4.1](https://crates.io/crates/saphyr/0.4.1)、[yaml-rust2 0.13.2](https://crates.io/crates/yaml-rust2/0.13.2)、[serde_norway 0.9.42](https://crates.io/crates/serde_norway/0.9.42)、[serde_yml 0.0.13](https://crates.io/crates/serde_yml/0.0.13)
 - [line-index 0.1.2](https://crates.io/crates/line-index/0.1.2)、[unicode-script 0.5.9](https://crates.io/crates/unicode-script/0.5.9)
+
+---
+
+# 設計フェーズの調査と決定（2026-12-25）
+
+ここから下は、設計（`design.md`）を書くときに調べたことと決めたことの記録である。上のギャップ分析は書き換えていない。文章は `.claude/skills/japanese-writing/SKILL.md` の規則（体言止めを箇条書きの外で使わない、抽象的な語を避ける、同じ内容をくり返さない）に従って書いた。
+
+## Summary
+
+- **Feature**: `document-model`
+- **Discovery Scope**: New Feature（既存の実装がないので、full discovery を行った）
+- **Key Findings**:
+  - `pulldown-cmark` の見出しの属性の機能を切っても、`{#id}` は文字として届く。見出しの ID・段落の中のアンカー・図の ID・本文の属性を、言巻の1つの読み取りで読める。ソースの範囲も取れる。
+  - 小説の設定は、技術文書の設定と同じパーサーで読んだ後に、段落を行で分けて場面転換を置く作りで満たせる。`---` が Setext 形式の見出しになる問題は、見出しの範囲の中身で見分けて段落と場面転換に直せる。
+  - エスケープした `\{` は、`\` を飛ばした次の `Text` として届き、イベントの文字列とソースの切り出しが同じになる。前のイベントとのあいだが `\` の1バイトであることを見て見分ける必要がある。
+
+## Research Log
+
+### 言巻で読む記法がパーサーからどう届くか
+- **Context**: 7節の「設計で調べること」の 3（段落の中の `{#id}`・`{.class}`・属性、`Text` が分かれて届く場合、`\{` の扱い）。
+- **Sources Consulted**: `pulldown-cmark` 0.13.6 を、リポジトリの外の試験用のプログラムで動かした（オプションは `ENABLE_TABLES`・`ENABLE_FOOTNOTES`・`ENABLE_STRIKETHROUGH`・`ENABLE_TASKLISTS`・`ENABLE_GFM`。見出しの属性は切った）。
+- **Findings**:
+  - `# 見出し {#id1}` は、`Text("見出し {#id1}")` として届く。
+  - `ここに{#anc}置く。語{.cls}と` は、1つの `Text` で届く。
+  - `[勇者岡本]{読み=ゆうしゃ}` は、`[`・`勇者岡本`・`]`・`{読み=ゆうしゃ}` の4つの `Text` に分かれて届く。定義のないリンクのコールバックも `Shortcut` の種類で呼ばれる。
+  - `これは\{#x}で` は、`Text(0..9)` と `Text(10..20 "{#x}で、")` で届く。`\` の1バイトが2つのイベントのあいだに空く。
+  - `![代替](img/a.png){#fig-a}` は、段落の中に `Image` と `Text("{#fig-a}")` が届く。
+  - `![a](b.png)⏎キャプション` は、段落の中に `Image`・`SoftBreak`・`Text` が届く。
+  - `本文[^none]`（本文のない脚注の参照）は、`[`・`^none`・`]` の `Text` で届く。
+  - `[y][nope]` はコールバックが `Reference` の種類で呼ばれ、`[z]` は `Shortcut` の種類で呼ばれる。
+  - 裸の `https://…` は文字のまま届く。`<https://…>` は `Autolink` のリンクになる。
+  - `Parser::reference_definitions()` が、参照リンクの定義を範囲つきで返す。
+- **Implications**: 文字を持つブロックごとに、イベントをいったん「断片の列」にし、その上で拡張の記法を読む。記号として読むのは、ソースと同じ文字の断片だけとする。定義のない参照リンクの報告は、`Reference` と `Collapsed` の種類だけにする（`Shortcut` はふつうの角括弧と区別できない）。
+
+### 小説の設定の読み方
+- **Context**: 5.3 の3案（行ごとに渡す／空行を足す／後から分ける）。
+- **Sources Consulted**: 上と同じ試験用のプログラム。
+- **Findings**:
+  - `一行目。⏎二行目。⏎---` は、`Heading(H2)` の中に `Text`・`SoftBreak`・`Text` が届く。範囲は `#` で始まらず、下線の行を含む。
+  - 空行をはさんだ段落は、別々の `Paragraph` で届く。隣り合う2つの `Paragraph` のあいだには、必ず空行がある。
+  - `> 引用⏎次の行` は、引用の中の1つの段落として届く（遅延の継続行）。詰めて書いたリスト項目は、`Item` の直下に `Text` と `SoftBreak` が届く。
+  - リンクの文字列の途中の改行は、`Link` の中の `SoftBreak` として届く。
+- **Implications**: 案 C（後から分ける）を採る。段落を、リンクや強調の中にない `SoftBreak` で分ける。下線が `-` の Setext 形式の見出しは、段落と場面転換に直す。場面転換は、隣り合う最上位の段落のあいだと、区切り線に置く。案 A は、複数の行からなる要素（囲みのあるコードブロック、表、脚注の本文）を言巻が見分ける処理が要り、案 B は、コードブロックと表の中に空行が入って壊れる。
+
+### YAML の crate
+- **Context**: 7節の 5。
+- **Sources Consulted**: `saphyr` 0.4.1 の `Cargo.toml` とソース、試験用のプログラム。
+- **Findings**:
+  - `default-features = false` にすると `encoding_rs` への依存が外れる。残る依存は `saphyr-parser`・`hashlink`・`ordered-float`・`arraydeque`・`thiserror`。ライセンスは MIT OR Apache-2.0、最低の Rust の版は 1.85。
+  - 読めないときは、誤りの説明と位置（`Marker`）が返る。位置は、文字の数での番号、1 から数える行、0 から数える桁（文字の数）である。
+  - 既定では、キーの重複を誤りとして返す。
+- **Implications**: `saphyr` を採る。位置は、行と桁からバイト位置に直す。公開の API には `MetaValue` だけを出す。
+
+### `project-layout` との分担の見直し
+- **Context**: 設計を書いているあいだに、開発者が分担の見直しを承認した（上の「追記2」）。
+- **Findings**: 報告の型・位置の型・行と桁を求める処理・`kotomaki.toml` の読み込み・読み方の設定の項目は `project-layout` が受け持つ。この spec は `model/`・`markdown/`・`lint/`・`check/text/` を受け持つ。
+- **Implications**: 設計から、報告の型と位置の型の定義、`kotomaki.toml` の項目、値の検査を外した。`project-layout` の設計はまだ書かれていないので、求めることを R1〜R8 の仮定として `design.md` に書いた。
+
+## Architecture Pattern Evaluation
+
+| Option | Description | Strengths | Risks / Limitations | Notes |
+|--------|-------------|-----------|---------------------|-------|
+| 3段のパイプライン（採用） | `read_file`（ファイルごと）→ `Document::assemble` → `lint_document` | どの段も入力だけで結果が決まる。ファイルを単位に読み直せる。読み込みと検査の境界が2つの型で済む | 段落を単位に読み直すには、`incremental-engine` が別の仕組みを足す | 5.1 の A、5.2 の A、6 の A に当たる |
+| 入れ子で所有する木 | ブロックが子のブロックを直に持つ | 木をたどる処理が書きやすい | 文書の順にたどる処理と、ブロックを番号で指す処理（参照、ID の表）に向かない | 不採用 |
+| 文書の全体で1本の配列 | すべてのファイルのブロックを1本に並べる | 番号が1つで済む | ファイルを差し替えると番号がすべて変わる | 不採用。`BlockRef`（ファイルとブロックの番号）にした |
+
+## Design Decisions
+
+### Decision: 見出しの `{#id}` を言巻が読む
+- **Context**: ID の重複の報告と位置の対応（3.5）に、ID を書いた範囲が要る。
+- **Alternatives Considered**:
+  1. パーサーの `ENABLE_HEADING_ATTRIBUTES` を使う — ID の文字列は取れるが、範囲が取れない
+  2. 言巻が読む — 段落の中のアンカーと同じ処理で読める
+- **Selected Approach**: 2。見出しの文字の末尾の波括弧を、見出しの固定ID として読む。
+- **Rationale**: 読み取りが1つで済み、範囲が取れる。
+- **Trade-offs**: パーサーの見出しの属性の細かい規則（複数の波括弧など）は使えない。言巻の規則を `design.md` の「拡張の記法」に書いた。
+- **Follow-up**: 見出しの途中の `{#id}` をアンカーとして読むことを、ゴールデンテストで確かめる。
+
+### Decision: 拡張の記法（一般化）
+- **Context**: アンカー、図の ID、クラスの指定、本文の属性の4つは、どれも「波括弧の中の項目の列」として読める。
+- **Selected Approach**: 項目を `#id`・`.class`・`名前=値`・先頭の `@` の4種類とし、1つの読み取りで読む。属性は `[語]{…}` の形だけで書けることにし、`[語]` の直後でない波括弧は、項目が `#id` と `.class` だけのときに記法として読む。
+- **Rationale**: Pandoc の `[語]{key=value}` が先例で、見出しの `{#id}` とそろう。技術文書には `{name}` のような文字がよく出るので、項目の形に合わない波括弧は文字として残す。
+- **Trade-offs**: 見出しの全体に属性を付けるには `# [勇者岡本]{分類=人物} {#id}` と書く。全角の記号は読まない。
+- **Follow-up**: 語の宣言の印 `@` は、pasta DSL が単語に使う `＠` と意味が近い。段階5で食い違わないかを確かめる。開発者の確認を受ける（Open Questions 1・2）。
+
+### Decision: 図のキャプションの書き方
+- **Alternatives Considered**:
+  1. 画像の題（`![alt](path "題")`）— キャプションの中のインライン要素と位置の対応を扱えない
+  2. 画像の次の段落 — どの段落がキャプションかを、空行の有無では決められない
+  3. 専用の記号で始まる行 — 記号を1つ増やす
+  4. 画像の行の次の行から（同じ段落の中）
+- **Selected Approach**: 4。
+- **Rationale**: 新しい記号が要らない。図とキャプションの結びつきが、Markdown の段落の範囲で決まる。ふつうの Markdown の表示でも、画像の下に文が出る。
+- **Trade-offs**: 「画像の行の次に、空行を入れずに文を書く」既存の原稿は、図とキャプションとして読まれる。
+
+### Decision: 脚注と属性の形
+- **Context**: 開発者の補足「脚注は、単語に属性をぶら下げる手段の一つ」。
+- **Selected Approach**: 脚注の参照と属性を、同じ `Inline` の形（論理テキストの範囲、ソースの範囲、種類）で表す。1つの型にはまとめない。
+- **Rationale**: 脚注の中身はブロックの列で印刷に出る。属性の中身は名前と値で、既定では印刷に出ない。利用する側は `inlines` を1回たどれば両方を読める。
+
+### Decision: 位置の表の形
+- **Selected Approach**: 論理テキストの全体を覆う区間の列。区間の種類は `Verbatim`・`Replaced`・`Inserted` の3つ。どの区間も、空でないソースの範囲を持つ。
+- **Rationale**: 3.8（空でないどの範囲にもソースの範囲が1つ以上ある）が、表の不変条件から直接出る。逆向きの変換は、ソースの範囲が論理テキストの順に増えるので、二分探索で済む。
+
+### Decision: 和文の文字の範囲を表で持つ
+- **Alternatives Considered**: `unicode-script` crate で決める／符号位置の表を持つ
+- **Selected Approach**: 表を持つ。
+- **Rationale**: crate の版が上がると結果が変わり得る。全角の記号と `…`・`―` は、スクリプトでは決まらない。
+
+### Decision: 読み込みと検査のあいだに所見（`SyntaxNote`）を置く（簡素化）
+- **Context**: 強調の記号、クラスの指定、指示の属性は、共通モデルに載らないが、報告には位置が要る。
+- **Selected Approach**: 読み込みが、種類と範囲だけの所見を残す。重さと説明の文はリンターが決める。
+- **Rationale**: 読み込みが報告の型に依存しない。リンターを別の spec に分けるときの境界が、`SyntaxNote` と `Document` の2つになる。
+
+### Decision: 作らなかったもの（簡素化）
+- 段落のハッシュ（`incremental-engine` が決める）、cargo の feature、新しい crate、スナップショットの crate（`insta`）、UTF-16 の桁の計算、リンクの定義のブロックの種類（別の表で持つ）は作らない。
+- CommonMark の仕様の例は、ライセンスが CC BY-SA なのでリポジトリに置かない。止まらないことは、決まった乱数で組み合わせた入力で確かめる。
+
+## Risks & Mitigations
+- `project-layout` の設計が、R1〜R8 の仮定と食い違う — 実装の段 0 で確かめ、食い違いは `lint/mod.rs` と `check/text/` の中で受ける。追加のデータの場所（R4）と、種類の名前を足せること（R2）は、`project-layout` に伝える。
+- 拡張の記法が、開発者の確認で変わる — 読み取りは `extensions.rs` の1つのファイルにまとめ、共通モデルの型（`Anchor`・`Attributes`）は記法によらない形にした。
+- パーサーの版を上げると、イベントの分かれ方が変わる — ゴールデンテストの差分で確かめる。
+- YAML のエイリアスを展開すると、値が大きくなり得る — 実装で `saphyr` の挙動を確かめ、展開で大きくなるときは front matter の誤りとして扱う。
+- `design.md` が 1000 行をわずかに超えた — 公開の型の定義が長い。タスクが 30 を超えるときは、リンターを別の spec に分ける。
+
+## References
+- [pulldown-cmark 0.13.6](https://crates.io/crates/pulldown-cmark/0.13.6) — イベントと範囲、`reference_definitions()`、定義のないリンクのコールバック
+- [saphyr 0.4.1](https://crates.io/crates/saphyr/0.4.1) — front matter の読み込み
+- [Pandoc の bracketed_spans と header_attributes](https://pandoc.org/MANUAL.html) — `[語]{key=value}` と `{#id}` の先例
