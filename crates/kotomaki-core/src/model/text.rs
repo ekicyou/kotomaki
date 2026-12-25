@@ -20,7 +20,6 @@ impl LogicalText {
     /// 文字列と位置の表から論理テキストを作り、インライン要素を並べ直す。origin は中身を書く場所の頭のソースの位置で、文字列が空のときの位置に使う。
     ///
     /// 位置の表は、論理テキストの全体をすき間なく覆い、空でないソースの範囲を論理テキストの順に重ねずに並べたものにする。
-    #[cfg_attr(not(test), expect(dead_code, reason = "本文の読み込みがまだ呼ばない"))]
     pub(crate) fn new(
         text: String,
         segments: Vec<Segment>,
