@@ -168,6 +168,8 @@ css = "判型/試し刷り.css"
 
 fn novel() -> (TempDir, PathBuf) {
     tree(&[
+        ("_kotomaki.rules", ""),
+        ("_kotomaki.css", ""),
         ("共通/文庫.css", "共通の CSS"),
         ("作品/kotomaki.toml", NOVEL),
         ("作品/_kotomaki.rules", ""),

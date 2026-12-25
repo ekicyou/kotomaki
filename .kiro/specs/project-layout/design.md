@@ -140,7 +140,9 @@ crates/kotomaki/src/
 crates/kotomaki/tests/
 ├── cli.rs                # 引数、終了コード、標準出力と標準エラー出力の分け方
 ├── list.rs
-└── check.rs
+├── check.rs
+├── promises.rs          # 終了コード 2 の出し先など、CLI の全体の約束
+└── common/mod.rs        # テスト用の原稿を作る共通の処理
 
 doc/プロジェクトの構成とCLI.md   # 利用者向けの説明
 ```
@@ -427,7 +429,7 @@ pub struct Layer { pub path: ProjectPath, pub origin: LayerOrigin }
 pub enum LayerOrigin { Folder, Edition }
 ```
 
-**継承しない指定の受け取り方**：`stops` は、継承しない指定が書かれた `_kotomaki.rules` のパスの集合とする。`inheritance` は、列の中で本文に最も近い `stops` の要素より前にある、`LayerOrigin::Folder` の要素を `rules` から除く。`css` と `LayerOrigin::Edition` の要素は変えない。
+**継承しない指定の受け取り方**：`stops` は、継承しない指定が書かれた `_kotomaki.rules` のパスの集合とする。`inheritance` は、フォルダの継承で加わった要素の中で本文に最も近い `stops` の要素より前にある、`LayerOrigin::Folder` の要素を `rules` から除く。`css` と `LayerOrigin::Edition` の要素は変えない。
 
 `rule-language` は、空の集合で得た列から読むファイルを集め、指定を読み取ってから、もう一度 `inheritance` を呼ぶ。この spec の CLI は空の集合を渡す。
 
@@ -618,10 +620,11 @@ kotomaki.toml:4:9: エラー: 注釈のファイル「判型/文庫.rules」が�
 
 #### Target：報告の絞り込み
 
-`list` と `check` は、同じ規則 `in_scope` で報告を絞る。対象が根のときは絞らない。`../` で始まる、根の外のファイルについての報告もすべて残す。対象が根より下のときは、次のどちらかに当てはまる報告を残す。
+`list` と `check` は、同じ規則 `in_scope` で報告を絞る。対象が根のときは絞らない。`../` で始まる、根の外のファイルについての報告もすべて残す。対象が根より下のときは、次のどれかに当てはまる報告を残す。
 
 1. `path` が、対象そのものか、対象の下にある。
 2. `path` が、根から対象までのどれかのフォルダの直下にあり、名前が `kotomaki.toml` か、`_kotomaki.rules`・`_kotomaki.css` と大文字と小文字の違いを除いて一致する。
+3. `path` が根で、種別が `layout/unreadable-folder` である。根を読めないと本文を1つも調べられないので、終了コードを 1 にするために残す。
 
 `list` は、列挙と設定の報告に、`--edition` で選んだ設定のパスの報告を加える。`check` は、すべての出力の設定のパスの報告と、`CHECKS` のほかの検査の報告を加える。
 

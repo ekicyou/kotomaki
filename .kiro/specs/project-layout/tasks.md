@@ -224,3 +224,6 @@
 - 5.3: `test-windows` の成功は未確認。`main` に入った後、`publish` をオフにした手動の起動で、公開せずに確かめられる。`/release` の前に1回動かすとよい。
 - 5.4: `kotomaki.toml` の誤りのうち、一覧と検査を止めるのは `layout/config-` で始まる種別だけ。`layout/edition-` の2つは、一覧を出したうえで報告する。
 - 全体テスト：/kiro-complete に任せる（full suite: left to /kiro-complete）。
+- 最終検証：GO。`/kiro-complete` の棚卸で扱うことは2つある。
+  - `.kiro/steering/roadmap.md` の2か所に、`document-model` のフォルダの古い名前 `check/text` が残っている。設計で決めた名前は `check/body` である。
+  - 要件 3.8 は、`_` で始まるリンクのうち報告するものを `_kotomaki.rules` と `_kotomaki.css` だけとしている。設計とコードは、大文字と小文字だけが違う名前のリンクも報告する。要件の文を設計に合わせる。
