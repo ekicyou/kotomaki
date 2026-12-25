@@ -33,7 +33,7 @@ Think in English. Every developer-facing message (progress, warnings, the report
 ## Hard Rules
 - The only writes are Step 0 (commit → push → PR → squash merge of this worktree's own changes, after the approval dialog). Otherwise read-only: no file edits, no roadmap changes.
 - Never start a session before this worktree's changes are on the remote default branch: the new sessions read it, so an unmerged inventory would start the wrong wave (developer 2026-10-23: 「kiro-wave の実施には『PR→スクワッシュマージ』が必須」).
-- Candidates are the wave's code block (wave mode) or exactly the named specs (named mode) — nothing else. Never start a Fable spec, or one whose model cannot be confirmed as Opus. Never start a spec twice.
+- Candidates are the wave's code block (wave mode) or exactly the named specs (named mode) — nothing else. Never start a Fable spec, or one whose model cannot be confirmed as Opus. (In a cloud session `cloud.md` creates an empty seat for it, which runs nothing.) Never start a spec twice.
 - **Never print the remote URL** (it may carry a token). Mask with `sed -E 's#https://[^@]*@#https://***@#'`.
 - Git Bash rewrites `origin/main:path` as a Windows path: prefix `git show <ref>:<path>` with `MSYS_NO_PATHCONV=1`.
 

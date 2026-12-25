@@ -77,7 +77,7 @@ Skills are located in `.claude/skills/*/SKILL.md` (mostly `kiro-*`)
 - `japanese-writing` — rules for writing Japanese prose (manuals, `doc/`, spec documents, commit messages, PR bodies, chat answers); write with these rules first, then proofread with the yomiyasu plugin skill
 
 ### Skills carried over from areka
-The skills are unmodified copies from the areka repository, except `release`, which is rewritten for this repository, and `kiro-next` / `kiro-wave`, which are adapted to it (first inventory, implementation of `ready` specs in the cloud, page title). When copying a newer version from areka, keep these adaptations. Where a skill names an areka path that does not exist here (`tools/`, `doc/`, `vendors/`, `areka-*` crates), follow the skill's own fallback; if it has none, stop and report instead of inventing the file.
+The skills are unmodified copies from the areka repository, except `release`, which is rewritten for this repository, and `kiro-next` / `kiro-wave`, which are adapted to it (first inventory, implementation of `ready` specs in the cloud, empty seats for Fable specs, page title). When copying a newer version from areka, keep these adaptations. Where a skill names an areka path that does not exist here (`tools/`, `doc/`, `vendors/`, `areka-*` crates), follow the skill's own fallback; if it has none, stop and report instead of inventing the file.
 - Not usable here until adapted: `perf-loop-iteration` (needs `tools/perf/` and the `perf-*` agents), `update` (needs `tools/test-all.ps1`, `about.hbs` and `deny.toml`).
 
 ### Choosing skills
