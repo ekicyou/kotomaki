@@ -63,3 +63,13 @@
 - クラウド: 可
 - 見つけた穴: 本文のリンターは、`project-layout` が決める報告の形式を使う。文書づくりは並行できるが、実装は `project-layout` が `main` に入った後に始める
 - 30 タスクに近い。超えるときは、本文のリンターを別の spec に分ける
+
+## 申し送り（`project-layout` より、2026-12-25）
+
+- 報告の形式が決まり、`kotomaki_core::report` にある。型と関数は`.kiro/specs/completed/project-layout/design.md` の「ほかの spec に渡す契約」に書いた。本文の種別の区分は `body` とし、`Code::new` で定数を作る。
+- 本文の検査は `crates/kotomaki/src/check/body/` に作り、`check/mod.rs` に `mod body;` と `CHECKS` の `body::check` を足す。roadmap の古い名前 `check/text` は使わない。
+- 検査は対象の指定を見ずに文書の全体を調べる。複数のファイルにまたがる問題（ID の重複など）は、ファイルごとに1件ずつ報告し、残りの場所を `related` に入れる。1件にまとめると、対象を絞ったときに報告が消える。
+- 本文のファイルを読めないときと UTF-8 でないときの報告は、`document-model` が受け持つ。今の `check` は、読む権限のない `.md` があってもエラーにしない。
+- 位置は、BOM と改行コードを含むバイト列で数える。BOM を除いてから読むときは、3 を足して `LineIndex` に渡す。
+- 本文の読み方（技術文書か小説か）は、`Project::config().reading` で受け取れる。
+- 種別を足したら、`doc/プロジェクトの構成とCLI.md` の種別の一覧に足すかを決める。今の一覧は `layout` だけである。

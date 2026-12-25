@@ -50,3 +50,8 @@ LSP の標準の機能に対応づける。クラスはセマンティックト�
 - 優先度の区分: A（開発者が要件文書で求めた）
 - 要件定義のモデル: Opus
 - クラウド: 可
+
+## 申し送り（`project-layout` より、2026-12-25）
+
+- 報告の位置は、バイト数（`offset`）と、Unicode スカラー値で数えた行と列を持つ。LSP の UTF-16 の位置は `offset` から求める。型は`.kiro/specs/completed/project-layout/design.md` の「ほかの spec に渡す契約」に書いた。
+- 検査の登録（`CHECKS`）は CLI の `kotomaki` crate の中にあり、`kotomaki-lsp` からは使えない。LSP サーバーは、`kotomaki-core` などの検査を直接呼ぶか、登録の場所を移すかを設計で決める。
