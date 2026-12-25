@@ -1,0 +1,2 @@
+# Windows の core.autocrlf=true とクラウド（Linux）の間で、改行だけの差分を出さないため LF にそろえる。
+* text=auto eol=lf
