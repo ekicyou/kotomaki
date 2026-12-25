@@ -4,3 +4,4 @@ mod path;
 mod position;
 
 pub use path::ProjectPath;
+pub use position::{LineIndex, Position, TextRange};
