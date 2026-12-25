@@ -1,22 +1,22 @@
 ---
 name: release
-description: 'Run one release of kotomaki without stopping for approval: version bump (+0.0.1 or the given version) → local checks → version-bump PR → squash merge → tag v{version} push → watch the GitHub Actions run that publishes every crate to crates.io → confirm on crates.io → report. Resumes a release that stopped halfway. Stops only on a failed check, a red run, a state the procedure does not cover, or a refused command. Use when: /release, /release 0.1.0, リリースを打つ, crates.io に新しい版を公開する, 途中で止まったリリースを続ける. DO NOT USE FOR: changing the publish workflow, publishing the first version of a new crate (doc/crates-io-publish.md), completing an ordinary spec (kiro-complete).'
+description: 'Run one release of kotomaki without stopping for approval: version bump (+0.0.1 or the given version) → local checks → version-bump PR → squash merge → start the GitHub Actions run that publishes every crate to crates.io and tags v{version} → watch it → confirm on crates.io → report. Resumes a release that stopped halfway. Stops only on a failed check, a red run, a state the procedure does not cover, or a refused command. Use when: /release, /release 0.1.0, リリースを打つ, crates.io に新しい版を公開する, 途中で止まったリリースを続ける. DO NOT USE FOR: changing the publish workflow, publishing the first version of a new crate (doc/crates-io-publish.md), completing an ordinary spec (kiro-complete).'
 disable-model-invocation: true
 argument-hint: '[X.Y.Z] (省略すると、今の版の3つ目の数字に1を足す)'
 ---
 
 # release — 言巻のリリース1回分
 
-版を上げて main に入れ、`v{版}` のタグを push する。公開は GitHub Actions（`.github/workflows/crates-io.yml`）が行う。仕組みと crates.io 側の設定は `doc/crates-io-publish.md` にある。
+版を上げて main に入れ、GitHub Actions（`.github/workflows/crates-io.yml`）の公開を起動する。公開と `v{版}` のタグ付けは Actions が行う。仕組みと crates.io 側の設定は `doc/crates-io-publish.md` にある。
 
-開発者が `/release` を打ったことを、版上げの PR のマージとタグの push の承認とみなす。順調に進む間は承認を求めない。
+開発者が `/release` を打ったことを、版上げの PR のマージと公開の起動の承認とみなす。順調に進む間は承認を求めない。
 
 ## 約束
 
 - 手元から `cargo publish` しない（予行の `--dry-run` は除く）。
-- 押したタグを消さない、動かさない。`--force`、`--tags`、`--follow-tags` を使わない。main に直接 push しない。
+- 手元からタグを push しない。付いたタグを消さない、動かさない。`--force` を使わない。main に直接 push しない。
 - リリースの途中で、版以外のコード、ワークフロー、スクリプトを直さない。直す必要が見つかったら止まって報告する。
-- push、PR の作成、マージ、タグの push は、1回の呼び出しに1つのコマンドだけを書く。
+- push、PR の作成、マージ、公開の起動は、1回の呼び出しに1つのコマンドだけを書く。
 - 許可の判定にコマンドを断られたら、言い換えも迂回もせず、コマンドと理由を示して止まる。
 - 各段の「判定」に当たらなければ、そこで止まる。確かめていないことを成功と書かない。
 
@@ -42,7 +42,7 @@ argument-hint: '[X.Y.Z] (省略すると、今の版の3つ目の数字に1を�
    |---|---|---|
    | なし | どちらでも | 段2（新しいリリース）。引数が無く、main の版がこの会話で出した版なら、すでに終わっているので段6の報告だけを行う |
    | あり | なし | main に `chore(release): v{main の版}` のコミットがあれば段5。無ければ止まる |
-   | あり | あり | 段6（公開の実行を見る） |
+   | あり | あり | 段6（公開の実行を見る。タグの push で始まった実行は `event=push` で探す） |
 
    `{main の版}` と違う版が引数で指定されていて、始める段が5か6になるときは、前のリリースが終わっていないことを示して止まる。
 
@@ -92,38 +92,34 @@ cargo publish --workspace --dry-run --locked --allow-dirty
 
 判定：`gh api repos/{repo}/pulls/{番号} --jq '[.merged, .merge_commit_sha] | @tsv'` が `true` で始まる。
 
-## 段5：タグを push する
+## 段5：公開を起動する
 
-1. `git fetch origin main` の後、タグを付けるコミットを探す。1行だけ見つかること。その SHA を `{sha}` とする。
+1. `git fetch origin main` の後、版上げのコミットを探す。1行だけ見つかること。
    ```bash
    git log origin/main --first-parent --format='%H %s' | grep -F 'chore(release): v{版} '
    ```
-2. `git show {sha}:Cargo.toml` の版が `{版}` で、`git ls-remote --tags origin refs/tags/v{版}` が0行であること。
-3. 手元に `v{版}` のタグが無ければ作る。あれば `git rev-parse 'v{版}^{commit}'` が `{sha}` であること。違えば止まる。
+2. `git show origin/main:Cargo.toml` の版が `{版}` で、`git ls-remote --tags origin refs/tags/v{版}` が0行であること。
+3. `git rev-parse origin/main` を `{sha}` とする。`{sha}` が版上げのコミットでなければ、後から入ったコミットの題を報告に書く（それも含めて公開される）。
+4. `{sha}` の公開がすでに起動していないかを、段6の1のコマンドで確かめる。題が `公開` の実行があれば、起動せずに段6へ進む。
+5. 起動する。
    ```bash
-   git tag -a v{版} -m 'Release v{版}' {sha}
-   ```
-4. push する。
-   ```bash
-   git push origin v{版}
+   gh api -X POST repos/{repo}/actions/workflows/crates-io.yml/dispatches -f ref=main -F 'inputs[publish]=true'
    ```
 
-判定：`git ls-remote --tags origin 'refs/tags/v{版}^{}'` が `{sha}` を返す。
-
-クラウドのセッションでタグの push が断られたら、`{sha}` と上の2つのコマンドを示して止まる。開発者が PC から push した後、`/release` で続ける。
+判定：終了コード0。
 
 ## 段6：公開を見届けて報告する
 
-1. タグの実行を探す。push から数分たっても見つからなければ止まる。
+1. 題が `公開` の実行を探す。`{id}` はその番号。起動から数分たっても見つからなければ止まる。
    ```bash
-   gh api 'repos/{repo}/actions/workflows/crates-io.yml/runs?event=push&branch=v{版}&per_page=5' --jq '.workflow_runs[] | [.id, .status, .conclusion, .html_url] | @tsv'
+   gh api 'repos/{repo}/actions/workflows/crates-io.yml/runs?event=workflow_dispatch&head_sha={sha}&per_page=10' --jq '.workflow_runs[] | [.id, .display_title, .status, .conclusion, .html_url] | @tsv'
    ```
 2. 終わるまで、裏で待つ。
    ```bash
    until [ "$(gh api repos/{repo}/actions/runs/{id} --jq .status)" = completed ]; do sleep 20; done; gh api repos/{repo}/actions/runs/{id} --jq .conclusion
    ```
    `waiting` のまま進まないときは、Environment `crates-io` の承認待ちである。URL を示して、開発者に承認を頼む。
-3. 成功したら、main の版が `{版}` の作業木で `.github/scripts/unpublished-crates.sh` を実行する。判定：終了コード0で、出力が0行。
+3. 成功したら、main の版が `{版}` の作業木で `.github/scripts/unpublished-crates.sh` を実行する。判定：終了コード0で、出力が0行。`git ls-remote --tags origin refs/tags/v{版}` が `{sha}` を返す。
 4. 失敗したら、失敗した job と記録を読み、次の表に当てはめて止まる。再実行するかは開発者が決める。
 
    | 失敗した所 | 公開の状態 | 次にすること |
@@ -131,6 +127,7 @@ cargo publish --workspace --dry-run --locked --allow-dirty
    | `verify` | 何も公開していない | 一時的な失敗なら再実行する。コードや設定の誤りなら、直して次の版を出す |
    | `publish` の認証 | 何も公開していない | crates.io の Trusted Publishing の設定を `doc/crates-io-publish.md` の表と照らし、直してから再実行する |
    | `publish` の公開の途中 | 一部だけ公開済みのことがある | 再実行する。公開済みの crate は飛ばされる |
+   | `tag` | 全部公開済み | 再実行する |
 
    ```bash
    gh api -X POST repos/{repo}/actions/runs/{id}/rerun-failed-jobs
