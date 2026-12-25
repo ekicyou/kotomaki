@@ -23,7 +23,7 @@
 ### This Spec Owns
 - `crates/kotomaki-core/src/report/`：根からの相対パス、位置と範囲、報告の型、報告の並べ方、形式の版
 - `crates/kotomaki-core/src/project/`：根の判定、`kotomaki.toml` の読み込み、本文のファイルの列挙、継承の列、出力の設定の層
-- `crates/kotomaki/src/`：引数、出力、終了コード、一覧、検査の土台（`check/text` を除く）
+- `crates/kotomaki/src/`：引数、出力、終了コード、一覧、検査の土台（`check/body` を除く）
 - `kotomaki.toml` の `[text]` の `reading` と、`[[output]]`
 - 区分が `layout` の報告の種別
 - ルートの `Cargo.toml` の `[workspace.dependencies]` と、公開の前に動かす Windows のテスト
@@ -62,7 +62,7 @@ graph TB
         Target[target]
         List[list]
         Check[check]
-        CheckText[check text by document model]
+        CheckText[check body by document model]
         Output[output]
     end
     subgraph CoreCrate[kotomaki core]
@@ -136,7 +136,7 @@ crates/kotomaki/src/
 └── check/
     ├── mod.rs            # 検査の登録（CHECKS）と実行
     ├── layout.rs         # この spec の検査
-    └── text/             # document-model が作る（この spec では作らない）
+    └── body/             # document-model が作る（この spec では作らない）
 crates/kotomaki/tests/
 ├── cli.rs                # 引数、終了コード、標準出力と標準エラー出力の分け方
 ├── list.rs
@@ -441,12 +441,12 @@ pub(crate) type Check = fn(&Project) -> Vec<Report>;
 const CHECKS: &[Check] = &[layout::check];
 ```
 
-`document-model` は `check/text/mod.rs` に `pub(crate) fn check(project: &Project) -> Vec<Report>` を作り、`mod text;` と `CHECKS` の `text::check` の2行を足す。
+`document-model` は `check/body/mod.rs` に `pub(crate) fn check(project: &Project) -> Vec<Report>` を作り、`mod body;` と `CHECKS` の `body::check` の2行を足す。
 
 - 検査は、対象の指定を見ずに文書の全体を調べる。並べ替え、対象による絞り込み、終了コードは `check/mod.rs` が受け持つ。
 - 対象による絞り込みは、`Report::path` だけで決める。ID の重複のように複数のファイルにまたがる問題は、ファイルごとに1件ずつ報告し、残りの場所を `related` に入れる。そうすると、どのファイルを対象にしても報告が残る。
 - 検査は途中で止まらない。読めないファイルがあれば、エラーの報告を1件返して残りを続ける。
-- 種別の区分は、`document-model` が `text`、`rule-language` が `rules`、`html-output` が `css` とする。
+- 種別の区分は、`document-model` が `body`、`rule-language` が `rules`、`html-output` が `css` とする。
 
 ### core：report
 

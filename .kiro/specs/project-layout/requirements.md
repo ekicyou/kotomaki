@@ -48,7 +48,7 @@
   - 報告の種別、設定の項目、サブコマンドは、それぞれの機能の spec が足す
 - **受け持つフォルダ**：spec の間の分担は、crate ではなくサブフォルダで決める。名前は設計で決める
   - この spec：`crates/kotomaki-core/src/` の報告（`report/`）とプロジェクトの構成（`project/`）、`crates/kotomaki/src/` の入口・出力・一覧・検査の土台
-  - `document-model`：`crates/kotomaki-core/src/` の `model/`・`markdown/`・`lint/`、`crates/kotomaki/src/` の本文の検査をつなぐ部分（`check/text`）
+  - `document-model`：`crates/kotomaki-core/src/` の `model/`・`markdown/`・`lint/`、`crates/kotomaki/src/` の本文の検査をつなぐ部分（`check/body`）
   - ほかの spec が受け持つフォルダは使うだけにし、変えるときは受け持つ spec に頼む。`lib.rs`、`Cargo.toml`、検査の登録は、どの spec も行を足すだけにする。`Cargo.lock` は、後から `main` に入る側が作り直す
 
 ## Requirements
