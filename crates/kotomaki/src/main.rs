@@ -1,7 +1,8 @@
 //! 言巻（kotomaki）の CLI。
 //!
 //! git で管理できるテキストに、注釈とスタイル（CSS）を合成して組版を出力する。
-//! 開発中で、まだ機能はない。
+//! 今あるのは、本文の並びと効く注釈・CSS の一覧（`list`）と、原稿の検査（`check`）。
+//! 組版の出力は、まだない。
 
 mod check;
 mod cli;
@@ -21,7 +22,7 @@ fn main() -> ExitCode {
     match Cli::try_parse() {
         Ok(cli) => match cli.command {
             Command::List(args) => finish(list::run(&args)),
-            Command::Check(_) => fail("check はまだ使えません"),
+            Command::Check(args) => finish(check::run(&args)),
         },
         Err(error) if is_display(&error) => match error.print() {
             Err(cause) if cause.kind() != ErrorKind::BrokenPipe => {

@@ -218,11 +218,3 @@ fn failure_to_write_help_is_reported() {
     );
     assert_eq!(output.status.code(), Some(2));
 }
-
-#[test]
-fn subcommands_do_not_pretend_to_work() {
-    let outcome = kotomaki(["check"]);
-    assert_eq!(outcome.stderr, "エラー: check はまだ使えません\n");
-    assert_eq!(outcome.stdout, "");
-    assert_eq!(outcome.code, Some(2));
-}
