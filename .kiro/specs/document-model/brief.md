@@ -36,7 +36,7 @@
 - 本文のファイルを探して並べる処理は `project-layout` が受け持つ
 
 ## Upstream / Downstream
-- **Upstream**: なし
+- **Upstream**: `project-layout`（リンターの報告の形式。実装の段だけで、文書づくりは待たない）
 - **Downstream**: ほかのすべての spec。特に `rule-language` と `rule-matching` は共通モデルを照合の対象にする
 
 ## Existing Spec Touchpoints
@@ -52,3 +52,14 @@
 - 後の段階の形式（pasta DSL）と要素（include など）を、共通モデルを作り直さずに足せること
 - 段落の同一性を推定できる情報を持てること。推定の処理は `incremental-engine` が受け持つ
 - 要件の参照元：`doc/言巻_本文要件.md`
+
+## 2026-12-25 棚卸1の再測定（main `c06c5d7`）
+
+- 触るファイル: `crates/kotomaki-core/`（新規のモジュールと `Cargo.toml`）、`Cargo.lock`、属性を許すと決まった場合は `doc/言巻_要件定義.md`・`doc/言巻_本文要件.md`・`doc/言巻_注釈ルール要件.md`・`.kiro/steering/product.md`・`.kiro/steering/structure.md`
+- 規模: L（25〜30）タスク（見込み）
+- 先に要るもの: なし
+- 優先度の区分: A（開発者が要件文書で求めた）
+- 要件定義のモデル: Fable。理由: 本文の属性の結論と、全 crate が読む共通モデル
+- クラウド: 可
+- 見つけた穴: 本文のリンターは、`project-layout` が決める報告の形式を使う。文書づくりは並行できるが、実装は `project-layout` が `main` に入った後に始める
+- 30 タスクに近い。超えるときは、本文のリンターを別の spec に分ける

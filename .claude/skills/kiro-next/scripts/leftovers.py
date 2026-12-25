@@ -19,7 +19,7 @@ import sys
 
 sys.dont_write_bytecode = True  # keep the skill folder free of __pycache__
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from scan import ROADMAP, SPECS, git, prev_inventory  # noqa: E402
+from scan import completed, ROADMAP, SPECS, git, prev_inventory  # noqa: E402
 
 LEFTOVER_HEADING = re.compile(r"Implementation Notes|範囲外|申し送り|リリース|後回し|残|Deferred|Follow|Open Question|未決|開発者の判断|開発者の許可")
 DEFERRAL = re.compile(r"後回し|別 ?spec|公開(の)?後|リリースノート|開発者の許可|手で確かめ|実機|TODO|未確認|申し送")
@@ -80,7 +80,7 @@ def main():
         stale += r.stdout.splitlines()
     out.append(f"old paths of landed specs: {len(stale)}")
     out += [f"  {l}" for l in stale]
-    out.append(f"completed: {len(os.listdir(SPECS + '/completed'))}")
+    out.append(f"completed: {len(completed())}")
     out.append(f"{len(out)} lines: " + ("read directly" if len(out) <= AGENT_LINES else "use an agent"))
     text = "\n".join(out) + "\n"
     if "--out" in sys.argv:

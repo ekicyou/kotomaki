@@ -46,3 +46,12 @@ CSS の範囲と継承は `doc/言巻_スタイル要件.md` で定めている�
 - 禁則は、注釈の「分割禁止」と CSS の `line-break` のどちらに頼るかを設計で決める
 - クラスとして出すのは、注釈で明示したクラスだけとする
 - Linux の Chromium で明朝を確かめるときは `"Noto Serif CJK JP"` を指定する。WebView2 での表示は Windows の実機で確かめる
+
+## 2026-12-25 棚卸1の再測定（main `c06c5d7`）
+
+- 触るファイル: HTML 出力の crate か `crates/kotomaki/` の新規モジュール（設計で決める）、サンプルの原稿（新規）、`Cargo.lock`。`crates/kotomaki-rules/` は触らない
+- 規模: L（22〜26）タスク（見込み）
+- 先に要るもの: `rule-matching`
+- 優先度の区分: A（開発者が要件文書で求めた）
+- 要件定義のモデル: Opus
+- クラウド: 可
