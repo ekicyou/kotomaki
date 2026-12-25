@@ -1,0 +1,45 @@
+# Brief: rule-context
+
+## Problem
+「章の初出の人物にだけルビを振る」「会話文の中だけ」「この箇所だけは付けない」のような指定は、1つの段落を見るだけでは判定できない。
+
+## Current State
+条件の種類は `doc/言巻_注釈ルール要件.md` の分類2と3、引用＋文脈のセレクタで定めている。文法は `rule-language`、段落内の照合は `rule-matching` で作る。
+
+## Desired Outcome
+- 文書・章・節・場面の範囲で、何回目の出現かを条件にできる。
+- 会話文の内外と、文節の境界を条件にできる。
+- 1か所だけ強制・抑止でき、照合できなくなった指定は孤立として報告される。
+
+## Approach
+定義ごとの出現の列を文書の順に持ち、ほかの条件で絞り込んだ後に数える。文節の境界は、バージョンを固定した BudouX のモデルで求める。
+
+## Scope
+- **In**:
+  - 範囲の中で何回目か、再出の間隔、出現数、ブロックの何番目か、用語グループ、未一致の検出（`expect`）
+  - 段落をまたいで続く会話文の判定と、閉じていない括弧の報告
+  - BudouX による `@start` の条件。モデルの JSON の固定とハッシュ
+  - 引用＋文脈のセレクタによる強制と抑止、曖昧な一致と孤立の報告
+- **Out**: 話者の条件（段階5）、`when`（段階3）、ページの初出（段階2）
+
+## Boundary Candidates
+- 出現の集計
+- 文脈の分解（会話文、文節）
+- 個別の上書き
+
+## Out of Boundary
+- 編集したときに影響を受けた段落を求める処理は `incremental-engine` が受け持つ
+
+## Upstream / Downstream
+- **Upstream**: `rule-matching`
+- **Downstream**: `match-snapshot`、`incremental-engine`
+
+## Existing Spec Touchpoints
+- **Extends**: なし
+- **Adjacent**: `aozora-import`（引用＋文脈の指定を大量に書き出す）
+
+## Constraints
+- 評価の順は要件の「評価の意味論」に従う
+- 本文を編集して照合できなくなった指定を、別の箇所に付け直さない
+- 出現の列は、後で差分の更新に使える形にする
+- BudouX の Rust 版は更新が止まったものがある。設計で比べて選ぶ（`roadmap.md`）

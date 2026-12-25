@@ -1,0 +1,48 @@
+# Brief: html-output
+
+## Problem
+注釈の結果を目で確かめる手段がない。書き手は、本文と注釈と CSS から組んだ結果を見たい。
+
+## Current State
+CSS の範囲と継承は `doc/言巻_スタイル要件.md` で定めている。共通モデルの要素を HTML のどの要素にするかは決まっていない。
+
+## Desired Outcome
+- CLI で、フォルダから HTML＋CSS を出力できる。横組みの技術文書と縦組みの小説をブラウザで確かめられる。
+- 出力のどの範囲も、元のソースの位置と注釈の定義名にたどれる。
+- 使えない CSS と未定義のクラスが報告される。
+
+## Approach
+評価の結果を HTML に変換し、フォルダごとの `_kotomaki.css` を根から順に `@layer` に入れて出力する。CLI、エディタ、のちの PDF が同じ出力と CSS を使う。
+
+## Scope
+- **In**:
+  - 共通モデルから HTML の要素への対応
+  - クラス、ルビ、圏点、縦中横、分割禁止、略語の展開の出力。領域が重なったときの分割と入れ子の順
+  - 定義名と情報を `data-` 属性に残すこと。出力の種類ごとに情報を出すかの選択
+  - CSS の継承と `@import`、判型ごとの層
+  - 既定の CSS と、言巻が使う CSS の範囲の仕様
+  - スタイルのリンター
+  - 技術文書と小説のサンプル
+- **Out**: ページ組版、PDF、`@page`、目次・索引・用語集の生成、ぶら下げと追い込み
+
+## Boundary Candidates
+- 領域から入れ子の要素への変換
+- CSS の層の組み立て
+- スタイルのリンター
+
+## Out of Boundary
+- 編集のための画面と、差分での表示の更新
+
+## Upstream / Downstream
+- **Upstream**: `rule-matching`、`project-layout`、`document-model`
+- **Downstream**: スタイルを適用した画面での編集、段階2の PDF
+
+## Existing Spec Touchpoints
+- **Extends**: なし
+- **Adjacent**: `rule-context`（並行して作る。評価の結果の型を共有する）
+
+## Constraints
+- CSS は素の標準 CSS とし、WebView2（Chromium）が表現できる範囲に限る
+- 禁則は、注釈の「分割禁止」と CSS の `line-break` のどちらに頼るかを設計で決める
+- クラスとして出すのは、注釈で明示したクラスだけとする
+- Linux の Chromium で明朝を確かめるときは `"Noto Serif CJK JP"` を指定する。WebView2 での表示は Windows の実機で確かめる
