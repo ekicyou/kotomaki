@@ -90,7 +90,9 @@ Most development runs in Claude Code cloud sessions (Linux). When `[ "$CLAUDE_CO
 - `gh pr` is refused there; only REST through `gh api` works. Wherever a skill calls `gh pr` (`kiro-complete`, `kiro-next`, `kiro-wave`), use the replacement table in `.claude/skills/kiro-wave/cloud.md` Step 0 instead, with the same approval rules.
 - Do not delete the remote branch after a merge; the proxy rejects it.
 - `areka-impl-watch.exe` exists only on the developer's PC, so skip the desk steps.
-- `pwsh` is not preinstalled. If a step needs it, say so in the report instead of skipping the step silently.
+- Use the cloud environment named `kotomaki`. Its setup script installs `pwsh` and the Noto CJK fonts and fetches the crates. An install failure there only prints a warning, so if `pwsh` or the fonts are missing (another environment, or a failed install), say so in the report instead of skipping the step silently.
+- Name the font in CSS when a check needs Mincho (`"Noto Serif CJK JP"`): Chromium there renders Japanese as Gothic for a bare `serif`.
+- Outbound network is limited to package registries, MCP servers and `packages.microsoft.com`. If a task needs another host, propose adding that host to the environment.
 - Windows-only work (WinUI 3, WebView2) is built and checked on the developer's PC. Never report it as verified from the cloud.
 
 ## Development Rules
