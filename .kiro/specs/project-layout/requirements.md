@@ -43,7 +43,7 @@
   - `document-model`：この spec が渡す本文のファイルを読む。報告の型を、要件9の表と同じ項目で `kotomaki-core` に作る。本文のリンターを、検査のコマンドにつなぐ作業も受け持つ
   - `html-output`：継承の列の順に CSS を `@layer` に入れる
   - `lsp-server`：要件9の位置を LSP の位置に変換する
-  - 報告の種別、設定の項目、サブコマンドは、それぞれの機能の spec が `crates/kotomaki/` に足す。技術文書と小説の読み方を切り替える設定は `document-model` が決める
+  - 報告の種別、設定の項目、サブコマンドは、それぞれの機能の spec が `crates/kotomaki/` に足す。技術文書と小説の読み方を切り替える項目は、`document-model` が `kotomaki.toml` に足す
 
 ## Requirements
 
@@ -217,4 +217,5 @@
 | 終了コード | エラーなしは 0（警告だけでも 0）、エラーの報告ありは 1、実行できないときは 2 | 警告でも 1 にする |
 | 報告の形式 | 独自の JSON。重要度は2段階 | SARIF、1行に1件の JSON |
 | 検査のコマンド | この spec で作り、後の spec が検査を足す | 後の spec に任せる |
+| 技術文書と小説の読み方の設定 | `kotomaki.toml` に、文書の全体で1つ書く。書かなければ技術文書として読む。項目は `document-model` が足す（同じ日に `document-model` の要件ディスカッションで決定） | front matter に書く、フォルダごとに変える |
 | 報告の型の置き場所 | この spec は `kotomaki` に JSON の形式を作り、`document-model` が `kotomaki-core` に型を作る | 共有の crate を新しく作る |
