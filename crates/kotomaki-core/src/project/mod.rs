@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use crate::report::ProjectPath;
 
 pub use config::{Config, EditionSetting, LayerSetting, ReadingMode};
+pub use edition_layers::EditionLayers;
 pub use locate::{LocateError, Location, locate};
 pub use scan::Exclusion;
 
