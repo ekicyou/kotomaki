@@ -96,11 +96,16 @@ impl Reader<'_> {
                     target: None,
                 }))
             }
-            Event::InlineHtml(content) if !in_alt => {
-                Some(FragmentKind::Atom(InlineKind::RawHtml {
-                    content: with_line_feeds(&content),
-                }))
+            Event::InlineHtml(_) if in_alt => {
+                self.notes.push(SyntaxNote {
+                    kind: SyntaxNoteKind::HtmlInAltText,
+                    source: span,
+                });
+                None
             }
+            Event::InlineHtml(content) => Some(FragmentKind::Atom(InlineKind::RawHtml {
+                content: with_line_feeds(&content),
+            })),
             Event::Start(Tag::Image {
                 dest_url, title, ..
             }) => {
@@ -1039,6 +1044,26 @@ mod tests {
                 (SyntaxNoteKind::Strikethrough, "~~乙~~".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn html_inside_an_alternative_text_is_noted_and_not_an_element() {
+        let html = |written: &str| (SyntaxNoteKind::HtmlInAltText, written.to_owned());
+        let source = "<i>![a *<b>*[</b>](c) ![<!-- d -->](e)](f)</i>\n";
+        assert_eq!(
+            notes(source),
+            [
+                (SyntaxNoteKind::Emphasis, "*<b>*".to_owned()),
+                html("<b>"),
+                html("</b>"),
+                html("<!-- d -->"),
+            ]
+        );
+        let kinds = elements(source).into_iter().map(|(kind, ..)| kind.name());
+        assert_eq!(kinds.collect::<Vec<_>>(), ["raw-html", "image", "raw-html"]);
+        assert_eq!(alt(source), "a  ");
+        assert_eq!(notes("[a]{b![<i>](c)}\n"), [html("<i>")]);
+        assert_eq!(notes("[a]{b=\"![<i>](c)\"}\n"), []);
     }
 
     #[test]

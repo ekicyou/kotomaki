@@ -511,6 +511,8 @@ pub struct SyntaxNote { pub kind: SyntaxNoteKind, pub source: SourceSpan }
 #[non_exhaustive]
 pub enum SyntaxNoteKind {
     Emphasis, Strong, Strikethrough,
+    /// 画像の代替テキストの中の、HTML のタグ1つ。インライン要素にはならない。
+    HtmlInAltText,
     ClassSpec,
     InstructionAttribute { name: String },
     MalformedAttributes,
@@ -893,7 +895,7 @@ impl FsAssetLookup { pub fn new(root: impl Into<std::path::PathBuf>) -> Self; }
 | `body/front-matter-invalid` | エラー | ファイル | front matter を YAML として読めない | 10.5 |
 | `body/format-emphasis` | 警告 | ファイル | 強調・太字・打ち消し線 | 12.7 |
 | `body/format-class` | 警告 | ファイル | クラスの指定 | 12.7 |
-| `body/format-html` | 警告 | ファイル | HTML ブロックと HTML のタグ | 12.7 |
+| `body/format-html` | 警告 | ファイル | HTML ブロックと HTML のタグ（画像の代替テキストの中のタグも含む） | 12.7 |
 | `body/format-instruction` | 警告 | ファイル | 本文の属性に書いた「指示」 | 11.7、12.9 |
 | `body/attribute-malformed` | 警告 | ファイル | 書き損じた本文の属性（`[語]` の直後の読めない波括弧、同じ名前の属性の重なり） | 12.18 |
 | `body/setext-heading` | 警告 | ファイル | Setext 形式の見出し | 12.8 |

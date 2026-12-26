@@ -191,3 +191,274 @@ fn reports_follow_the_order_of_the_files_in_the_document() {
         .collect();
     assert_eq!(reports, each);
 }
+
+/// 報告の種類・ソースの切り出し・説明の列。重さが種類の表と違えば panic する。
+fn found_in(source: &str) -> Vec<(&'static str, String, String)> {
+    lint_one("010.md", source.as_bytes())
+        .into_iter()
+        .map(|report| {
+            let rule = RULES.iter().find(|rule| rule.code == report.code).unwrap();
+            assert_eq!(report.severity, rule.severity);
+            let range = report.range.unwrap();
+            let written = source[range.start.offset..range.end.offset].to_owned();
+            (rule.code.as_str(), written, report.message)
+        })
+        .collect()
+}
+
+#[track_caller]
+fn assert_found(source: &str, expected: &[(&str, &str)]) {
+    let found = found_in(source);
+    let found: Vec<_> = found
+        .iter()
+        .map(|(code, written, _)| (*code, written.as_str()))
+        .collect();
+    assert_eq!(found, expected, "{source:?}");
+}
+
+#[track_caller]
+fn assert_messages(source: &str, expected: &[&str]) {
+    let found = found_in(source);
+    let messages: Vec<_> = found
+        .iter()
+        .map(|(_, _, message)| message.as_str())
+        .collect();
+    assert_eq!(messages, expected, "{source:?}");
+}
+
+#[test]
+fn reports_every_mark_of_emphasis() {
+    let code = "body/format-emphasis";
+    assert_found(
+        "*甲* と **乙** と ~~丙~~\n",
+        &[(code, "*甲*"), (code, "**乙**"), (code, "~~丙~~")],
+    );
+    assert_found("**甲*乙***\n", &[(code, "**甲*乙***"), (code, "*乙*")]);
+    assert_found("![*甲*](https://a.b/c)\n", &[(code, "*甲*")]);
+    assert_found("\\*甲\\* と 2 * 3 * 4 と `*乙*`\n", &[]);
+    assert_messages(
+        "*甲* **乙** ~~丙~~\n",
+        &[
+            "強調は、書式の指定です。本文に書かず、注釈に書いてください",
+            "太字は、書式の指定です。本文に書かず、注釈に書いてください",
+            "打ち消し線は、書式の指定です。本文に書かず、注釈に書いてください",
+        ],
+    );
+}
+
+#[test]
+fn reports_every_class() {
+    let code = "body/format-class";
+    assert_found(
+        "[語]{.a #b .c}\n\n段落{.d}\n",
+        &[(code, ".a"), (code, ".c"), (code, ".d")],
+    );
+    assert_found("[語]{#a} と \\{.b} と `{.c}` と {...}\n", &[]);
+    assert_messages(
+        "[語]{.a}\n",
+        &["クラスは、書式の指定です。本文に書かず、注釈に書いてください"],
+    );
+}
+
+#[test]
+fn reports_an_html_block_once_and_every_inline_tag() {
+    let code = "body/format-html";
+    assert_found(
+        "<div>\n<b>甲</b>\n</div>\n\n乙<br>丙<i>丁</i>\n",
+        &[
+            (code, "<div>\n<b>甲</b>\n</div>"),
+            (code, "<br>"),
+            (code, "<i>"),
+            (code, "</i>"),
+        ],
+    );
+    assert_found("\\<b> と `<b>` と <https://a.b> と 1 < 2 > 1\n", &[]);
+    assert_found("```html\n<b>\n```\n", &[]);
+    assert_messages(
+        "<div>\n\n<b>\n\n![<i>](https://a.b/c)\n",
+        &[
+            "HTML は、書式の指定です。本文に書かず、注釈に書いてください",
+            "HTML は、書式の指定です。本文に書かず、注釈に書いてください",
+            "代替テキストの中の HTML は、書式の指定です。本文に書かず、注釈に書いてください",
+        ],
+    );
+}
+
+#[test]
+fn an_html_comment_has_its_own_message_wherever_it_is_written() {
+    let comment = "HTML のコメントです。本文には書かないでください";
+    let tag = "HTML は、書式の指定です。本文に書かず、注釈に書いてください";
+    for (source, message) in [
+        ("<!-- 甲\n\n乙 -->\n", comment),
+        ("  <!-- 甲 --> <!-- 乙 -->\n", comment),
+        ("<!-- 閉じない\n", comment),
+        ("甲<!-- 乙 -->\n", comment),
+        ("![甲<!-- 乙 -->](https://a.b/c)\n", comment),
+        ("<!-- 甲 --><b>乙</b>\n", tag),
+        ("<b><!-- 甲 --></b>乙\n\n", tag),
+        ("<?甲?>\n", tag),
+    ] {
+        let found = found_in(source);
+        assert_eq!(found[0].0, "body/format-html", "{source:?}");
+        assert_eq!(found[0].2, message, "{source:?}");
+    }
+}
+
+#[test]
+fn reports_html_in_the_alternative_text_of_images_and_figures() {
+    let code = "body/format-html";
+    for source in [
+        "![甲<b>乙</b>](https://a.b/c)\n",
+        "丙![甲<b>乙</b>](https://a.b/c)丁\n",
+        "![丙![甲<b>乙</b>](https://a.b/d)](https://a.b/c)\n",
+    ] {
+        assert_found(source, &[(code, "<b>"), (code, "</b>")]);
+    }
+    assert_found("![甲 1 < 2 \\<b>](https://a.b/c)\n", &[]);
+}
+
+#[test]
+fn reports_an_attribute_that_is_an_instruction() {
+    let code = "body/format-instruction";
+    assert_found(
+        "[語]{読み=ご ruby=1}と[語]{@ class=a}\n",
+        &[(code, "ruby=1"), (code, "class=a")],
+    );
+    assert_found("[語]{読み=ご 分類=名詞}\n", &[]);
+    assert_messages(
+        "[語]{ruby=1}\n",
+        &["属性「ruby」は、書式の指定です。本文に書かず、注釈に書いてください"],
+    );
+}
+
+#[test]
+fn reports_malformed_attributes_with_words_that_fit_every_cause() {
+    let code = "body/attribute-malformed";
+    let message = "波括弧の指定を読めません。書き方が正しくないか、同じ名前の属性が重なっているか、1つの図に固定ID が2つ以上あります";
+    for (source, written) in [
+        ("[語]{読み= }\n", "{読み= }"),
+        ("[語]{読み=a 読み=b}\n", "読み=b"),
+        ("![図](https://a.b/c){#a}{#b}\n", "{#b}"),
+    ] {
+        assert_found(source, &[(code, written)]);
+        assert_messages(source, &[message]);
+    }
+    assert_found("[語]{読み=a 分類=b} と {name} と {a=b}\n", &[]);
+    assert_found(
+        "[語]{ruby=1 ruby=2}\n",
+        &[
+            ("body/format-instruction", "ruby=1"),
+            (code, "ruby=2"),
+            ("body/format-instruction", "ruby=2"),
+        ],
+    );
+}
+
+#[test]
+fn reports_ways_of_writing_that_are_hard_to_see() {
+    for (source, expected, message) in [
+        (
+            "題\n===\n",
+            ("body/setext-heading", "題\n==="),
+            "「=」の下線で書いた見出しです。下線を消し、行の頭に「# 」を付けてください",
+        ),
+        (
+            "> 題\n> --- \n",
+            ("body/setext-heading", "題\n> --- "),
+            "「-」の下線で書いた見出しです。下線を消し、行の頭に「## 」を付けてください",
+        ),
+        (
+            "甲\n\n    乙\n",
+            ("body/indented-code", "乙"),
+            "字下げだけで書いたコードブロックです。「```」の行で囲んでください",
+        ),
+        (
+            "甲  \n乙\n",
+            ("body/trailing-space-break", "  "),
+            "行末の空白で書いた改行です。空白の代わりに「\\」を行末に書いてください",
+        ),
+    ] {
+        assert_found(source, &[expected]);
+        assert_messages(source, &[message]);
+    }
+    for source in ["# 題\n", "```\n乙\n```\n", "甲\\\n乙\n", "甲 \n乙  \n"] {
+        assert_found(source, &[]);
+    }
+}
+
+#[test]
+fn reports_an_alert_that_was_not_read_even_when_its_name_is_known() {
+    let code = "body/unknown-alert";
+    for (source, name) in [
+        ("> [!MEMO]\n> 甲\n", "MEMO"),
+        (">  [!TIP]\n> 甲\n", "TIP"),
+        (">\n> [!NOTE]\n> 甲\n", "NOTE"),
+    ] {
+        assert_found(source, &[(code, &format!("[!{name}]"))]);
+        assert_messages(
+            source,
+            &[&format!(
+                "「[!{name}]」を注記として読めません。引用の最初の行に「> [!NOTE]」の形で書き、種類は NOTE・TIP・IMPORTANT・WARNING・CAUTION から選んでください"
+            )],
+        );
+    }
+    assert_found("> [!NOTE]\n> 甲\n\n> 乙\n", &[]);
+}
+
+#[test]
+fn reports_a_link_reference_without_a_definition() {
+    let code = "body/undefined-link-reference";
+    assert_found(
+        "[甲][無い]と[乙][]\n",
+        &[(code, "[甲][無い]"), (code, "[乙][]")],
+    );
+    assert_found("[甲][有る]と[乙]\n\n[有る]: a.md\n", &[]);
+    assert_messages("[甲][無い]\n", &["参照リンクの定義「無い」がありません"]);
+}
+
+#[test]
+fn reports_each_reference_to_a_footnote_without_a_body() {
+    let code = "body/footnote-undefined";
+    assert_found("甲[^a]乙[^a]\n", &[(code, "[^a]"), (code, "[^a]")]);
+    assert_found("甲[^a]\n\n[^a]: 乙[^b]\n", &[(code, "[^b]")]);
+    assert_found("甲[^a]乙[^A]\n\n[^a]: 丙\n", &[]);
+    assert_messages("甲[^a]\n", &["脚注「a」の本文が、このファイルにありません"]);
+}
+
+#[test]
+fn reports_each_footnote_that_no_reference_points_to() {
+    let code = "body/footnote-unused";
+    assert_found("甲\n\n[^a]: 乙\n", &[(code, "[^a]: 乙")]);
+    assert_found("甲[^a]\n\n[^a]: 乙\n\n[^a]: 丙\n", &[(code, "[^a]: 丙")]);
+    assert_found(
+        "[^a]: 乙\n\n[^a]: 丙\n",
+        &[(code, "[^a]: 乙"), (code, "[^a]: 丙")],
+    );
+    assert_messages(
+        "甲\n\n[^a]: 乙\n",
+        &[
+            "脚注「a」のこの本文を指す参照が、このファイルにありません。同じ名前の本文が2つ以上あるときは、最初のものだけを使います",
+        ],
+    );
+}
+
+#[test]
+fn a_reference_inside_a_footnote_counts_as_a_reference() {
+    assert_found("甲[^a]\n\n[^a]: 乙[^b]\n\n[^b]: 丙\n", &[]);
+    assert_found("[^a]: 甲[^a]\n", &[]);
+}
+
+#[test]
+fn footnotes_of_different_files_do_not_meet() {
+    let files: [(&str, &[u8]); 2] = [
+        ("010.md", "甲[^a]\n".as_bytes()),
+        ("020.md", "[^a]: 乙\n".as_bytes()),
+    ];
+    assert_eq!(
+        places(&lint_all(&files)),
+        [
+            ("010.md", "body/footnote-undefined"),
+            ("020.md", "body/footnote-unused"),
+        ]
+    );
+}

@@ -226,6 +226,7 @@ impl<'a> Dump<'a> {
                 SyntaxNoteKind::Emphasis => ("emphasis", None),
                 SyntaxNoteKind::Strong => ("strong", None),
                 SyntaxNoteKind::Strikethrough => ("strikethrough", None),
+                SyntaxNoteKind::HtmlInAltText => ("html-in-alt-text", None),
                 SyntaxNoteKind::ClassSpec => ("class-spec", None),
                 SyntaxNoteKind::InstructionAttribute { name } => {
                     ("instruction-attribute", Some(("name", name)))

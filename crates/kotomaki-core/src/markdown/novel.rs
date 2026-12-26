@@ -450,7 +450,7 @@ mod tests {
 
     #[test]
     fn a_note_belongs_to_the_block_of_the_line_where_it_starts() {
-        let source = "一{.a}\n二\n[三][x\ny]\n四{.b}";
+        let source = "一{.a}\n二\n[三][x\ny]\n四{.b}\n![五\n<i>](z)";
         let mut draft = Draft::default();
         let events = crate::markdown::blocks::read(source, 0, &mut draft);
         crate::markdown::inlines::read("a.md", source, events, &mut draft);
@@ -469,7 +469,14 @@ mod tests {
             .collect();
         assert_eq!(
             found,
-            [vec![".a"], vec![], vec!["[三][x\ny]"], vec![], vec![".b"]]
+            [
+                vec![".a"],
+                vec![],
+                vec!["[三][x\ny]"],
+                vec![],
+                vec![".b"],
+                vec!["<i>"],
+            ]
         );
     }
 

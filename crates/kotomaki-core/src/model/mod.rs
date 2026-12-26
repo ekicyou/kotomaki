@@ -139,6 +139,8 @@ pub enum SyntaxNoteKind {
     Strong,
     /// 打ち消し線の記号。
     Strikethrough,
+    /// 画像の代替テキストの中の、HTML のタグかコメント1つ。インライン要素にはならない。
+    HtmlInAltText,
     /// クラスの指定。
     ClassSpec,
     /// 「指示」の名前を使った属性。

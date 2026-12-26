@@ -121,6 +121,10 @@ impl<'a> Target<'a> {
         }
     }
 
+    fn written(&self, source: SourceSpan) -> &'a str {
+        &self.file.source_text()[source.start..source.end]
+    }
+
     fn report(&self, rule: Rule, message: String) -> Report {
         rule.report(self.path.clone(), message)
     }

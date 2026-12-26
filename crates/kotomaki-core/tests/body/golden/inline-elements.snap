@@ -52,6 +52,8 @@ link-definitions:
 notes:
   emphasis 355..372 "*エスケープ*"
   emphasis 500..508 "*強調*"
+  html-in-alt-text 542..545 "<b>"
+  html-in-alt-text 551..555 "</b>"
 blocks:
   #0 heading 0..46 "# [見出しのリンク](a.md) と `code` <b>"
     level: 1

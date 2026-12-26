@@ -583,7 +583,7 @@ mod tests {
 
     #[test]
     fn notes_go_with_the_lines_they_are_about() {
-        let source = "![*a*](a.png){.b}\n説明{.c}*d*[e][f]\n";
+        let source = "![*a*<i>](a.png){.b}\n説明{.c}*d*[e][f]![<b>](g)\n";
         let mut draft = Draft::default();
         let events = blocks::read(source, 0, &mut draft);
         inlines::read("a.md", source, events, &mut draft);
@@ -598,8 +598,11 @@ mod tests {
                 notes.into_iter().map(|span| slice(source, span)).collect()
             })
             .collect();
-        assert_eq!(written, [vec!["*a*", ".b"], vec![".c", "[e][f]"]]);
-        assert_eq!(notes(source).len(), 5);
+        assert_eq!(
+            written,
+            [vec!["*a*", "<i>", ".b"], vec![".c", "[e][f]", "<b>"]]
+        );
+        assert_eq!(notes(source).len(), 7);
     }
 
     #[test]
