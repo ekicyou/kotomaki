@@ -1,6 +1,6 @@
 # ギャップ分析：document-model
 
-- **対象**：`.kiro/specs/document-model/requirements.md`（要件 1〜14、未決 1〜15。承認前）
+- **対象**：`.kiro/specs/completed/document-model/requirements.md`（要件 1〜14、未決 1〜15。承認前）
 - **調べた日**：2026-12-25
 - **調べた対象**：ブランチ `claude/tender-keller-wvb88y`（`7ca68f0`）のソース、steering、`doc/言巻_*.md`、ほかの spec の brief
 - **この文書の役割**：設計で選ぶための材料と案を並べる。どの案を採るかは決めていない

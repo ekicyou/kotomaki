@@ -1,6 +1,6 @@
 ---
 inclusion: manual
-updated_at: 2026-12-25
+updated_at: 2026-12-26
 ---
 
 # Roadmap
@@ -48,7 +48,7 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
   - **本文の属性**：下の「本文の属性（2026-12-25 決定）」。`document-model`、`rule-language`、`rule-matching` にまたがる。
   - **領域の位置**：段落の頭からの相対位置で持つ案（設計メモ）を `rule-matching` の設計で確かめる。`incremental-engine` で作り直さないため。
   - **評価の結果の型**：`html-output`、`match-snapshot`、`lsp-server` が同じ型を読む。出どころ（フォルダ、ファイル、定義名）を最初から持たせる。
-  - **報告の形式**：各 spec のリンターの報告を、機械で読める1つの形式にそろえる。形式は `project-layout` が決める。`document-model` の実装は、この形式が `main` に入ってから始める。
+  - **報告の形式**：各 spec のリンターの報告を、機械で読める1つの形式にそろえる。形式は `project-layout` が決めた。
   - **フォルダの継承**：`_kotomaki.rules` と `_kotomaki.css` は、`project-layout` が作る同じ一覧を使う。
 
 ## 本文の属性（2026-12-25 決定）
@@ -67,16 +67,17 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 
 | 版 | 目標 | spec（並びは依存の順） |
 |---|---|---|
-| **v0.1.0** | 本文＋注釈＋CSS から HTML を出力する CLI（要件定義の段階1の 1 と 2） | `document-model` → `rule-language` → `rule-matching`・`aozora-import` → `rule-context`・`html-output` → `match-snapshot`＝**7 本**（完了：`project-layout`） |
+| **v0.1.0** | 本文＋注釈＋CSS から HTML を出力する CLI（要件定義の段階1の 1 と 2） | `rule-language` → `rule-matching`・`aozora-import` → `rule-context`・`html-output` → `match-snapshot`＝**6 本**（完了：`project-layout`・`document-model`） |
 | **v0.2.0** | VS Code で注釈を確かめながら書ける（エディタの段階0） | `incremental-engine` → `lsp-server`＝**2 本** |
 
-- **数**: 7＋2 ＝ **9**（ほかに完了 1）。
+- **数**: 6＋2 ＝ **8**（ほかに完了 2）。
 
 ## 完了サマリ
 
 | Wave | 完了日 | ユニット（PR） | 一行要約 |
 |---|---|---|---|
 | C1 | 2026-12-25 | `project-layout`（PR #13） | `kotomaki.toml`、本文の並び、フォルダの継承、報告の形式と、CLI の `list`・`check` |
+| C1 | 2026-12-26 | `document-model`（PR #15） | 共通モデル、論理テキストと元の位置の対応、Markdown の読み込み（技術文書と小説）、本文のリンター |
 
 ## ウェーブ編成（着手順の基準・2026-12-25 棚卸1）
 
@@ -89,16 +90,15 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 
 | Wave | ユニット（並べた順） | 開始コマンド | 編成根拠 |
 |---|---|---|---|
-| **C1**（残り 1 本・**Fable**） | `document-model`（v0.1.0） | `/kiro-start document-model` | `crates/kotomaki-core/src/` の `model/`・`markdown/`・`lint/`、`crates/kotomaki/src/` の `check/body`（本文の検査をつなぐ部分）、`doc/`。先に要る `project-layout` は `main` に入ったので、実装を始められる |
-| **次のウェーブの候補** | `rule-language` | — | `document-model` が `main` に入った後 |
+| **C2**（1 本・**Fable**） | `rule-language`（v0.1.0） | `/kiro-start rule-language` | `crates/kotomaki-rules/` と、`crates/kotomaki/src/` の注釈の検査のフォルダ。先に要る `project-layout` と `document-model` は `main` に入った |
 
-**C1 の開始コマンド**（`document-model` は Fable のセッションで開発者が始める）:
+**C2 の開始コマンド**（`rule-language` は Fable のセッションで開発者が始める）:
 
 ```
-Wave C1 残り1本（v0.1.0 1本＋割り込み 0本）
+Wave C2 1本（v0.1.0 1本＋割り込み 0本）
 【本来の次の版 v0.1.0】
 Fable
-/kiro-start document-model
+/kiro-start rule-language
 ```
 
 ### その先のウェーブ（2026-12-25 の見込み）
@@ -107,16 +107,8 @@ Fable
 
 | ウェーブ | spec | 入る条件 | 要件定義 |
 |---|---|---|---|
-| C2 | `rule-language` | `document-model` が `main` に入った後 | Fable |
 | C3 | `rule-matching`・`aozora-import` | `rule-language` が `main` に入った後 | Opus |
 | C4 | `rule-context`・`html-output` | `rule-matching` が `main` に入った後 | Opus |
-
-```
-Wave C2（見込み）1本（v0.1.0 1本）
-【本来の次の版 v0.1.0】
-Fable
-/kiro-start rule-language
-```
 
 ```
 Wave C3（見込み）2本（v0.1.0 2本）
@@ -136,21 +128,21 @@ Opus
 
 ### クラウドでは進めない spec
 
-なし。残りの9本とも、文書づくりも実装も Linux で進められる。
+なし。残りの8本とも、文書づくりも実装も Linux で進められる。
 
 ### 直列の列
 
 - `crates/kotomaki-rules/`: `rule-language` → `rule-matching` → `rule-context` → `match-snapshot` → `incremental-engine`
-- `crates/kotomaki-core/`: `project-layout`（`report/`・`project/`・完了） → `document-model`（`model/`・`markdown/`・`lint/`） → `incremental-engine`
-- `crates/kotomaki/`（CLI）: `project-layout` が土台を作った（完了）。その後の spec は、受け持つフォルダに検査やコマンドを足し、登録の行だけが重なる（`document-model` は `check/body`、`rule-language` は注釈の検査）。C3 と C4 では、後から実装する側が `main` を取り込んで登録を足す
+- `crates/kotomaki-core/`: `project-layout`（`report/`・`project/`・完了） → `document-model`（`model/`・`markdown/`・`lint/`・完了） → `incremental-engine`
+- `crates/kotomaki/`（CLI）: `project-layout` が土台を作った（完了）。その後の spec は、受け持つフォルダに検査やコマンドを足し、登録の行だけが重なる（`document-model` は `check/body`・完了、`rule-language` は注釈の検査）。C3 と C4 では、後から実装する側が `main` を取り込んで登録を足す
 
-## spec 台帳（brief を持つ 9 本と、完了 1 本）
+## spec 台帳（brief を持つ 8 本と、完了 2 本）
 
 | spec | 段 | 何をするか | 規模 | 並び | 前提（先に着地） | Fable |
 |---|---|---|---|---|---|---|
-| `document-model` | 優先・区分 A | 本文を共通モデルと論理テキストにし、元の位置に戻せるようにする | L（25〜30） | 先頭 | なし | ○（本文の属性の結論と、全 crate が読む共通モデル） |
+| `completed/document-model` | ✅ 完了 | 本文を共通モデルと論理テキストにし、元の位置に戻せるようにする | L（30） | − | − | − |
 | `completed/project-layout` | ✅ 完了 | 原稿のファイルの並べ方とフォルダの継承を決め、CLI の土台を作る | M（21） | − | − | − |
-| `rule-language` | 優先・区分 A | 注釈ファイルの文法、定義し直し、重ね方、正規化した書き出しを決める | L（24〜28） | `document-model` の後 | `document-model` | ○（先例のない注釈ファイルの文法。後の全 spec と利用者のファイルが従う） |
+| `rule-language` | 優先・区分 A | 注釈ファイルの文法、定義し直し、重ね方、正規化した書き出しを決める | L（24〜28） | 先頭 | − | ○（先例のない注釈ファイルの文法。後の全 spec と利用者のファイルが従う） |
 | `rule-matching` | 優先・区分 A | 段落の中で注釈ルールを照合し、情報と指示の付いた領域を作る | L（28〜34） | `rule-language` の後 | `rule-language` | − |
 | `aozora-import` | 優先・区分 A | 青空文庫形式を本文と注釈に分けて取り込み、検証用のコーパスを作る | M（15〜20） | `rule-language` の後（`rule-matching` と並行） | `rule-language` | − |
 | `rule-context` | 優先・区分 A | 何回目の出現か、会話文、文節の境界、個別の上書きを条件にする | M（20〜24） | `rule-matching` の後 | `rule-matching` | − |
@@ -180,7 +172,7 @@ Opus
 
 ## Specs (dependency order)
 
-- [ ] document-model -- 共通モデル、論理テキスト、元のソースの位置への対応、Markdown の読み込み、本文のリンター。Dependencies: none
+- [x] document-model -- 共通モデル、論理テキスト、元のソースの位置への対応、Markdown の読み込み、本文のリンター。Dependencies: none
 - [x] project-layout -- `kotomaki.toml`、本文のファイルの並べ方、フォルダの継承、CLI の土台、報告の形式。Dependencies: none
 - [ ] rule-language -- 注釈ファイルの文法、定義し直し、include、重ね方、正規化した書き出し。Dependencies: document-model, project-layout
 - [ ] rule-matching -- 段落内の照合、正規化、領域、組み込みの定義、情報と指示、衝突の報告。Dependencies: rule-language

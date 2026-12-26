@@ -1,6 +1,6 @@
 # 設計の検証：document-model
 
-- **対象**：`.kiro/specs/document-model/design.md`（`requirements.md`、`research.md`、steering と照らした）
+- **対象**：`.kiro/specs/completed/document-model/design.md`（`requirements.md`、`research.md`、steering と照らした）
 - **検証した日**：2026-12-25
 - **進め方**：対話なしで検証した。開発者への質問はせず、判定までを書いた
 - **判定**：**GO**（下の3件を設計ディスカッションで決めてから、タスクを作る）
