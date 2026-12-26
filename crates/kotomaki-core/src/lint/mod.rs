@@ -3,7 +3,7 @@
 mod asset;
 mod file_rules;
 
-pub use asset::{AssetLookup, AssetStatus};
+pub use asset::{AssetLookup, AssetStatus, FsAssetLookup};
 
 use crate::model::{Document, ParsedFile, SourceSpan};
 use crate::report::{Code, LineIndex, ProjectPath, Report, Severity, sort_reports};

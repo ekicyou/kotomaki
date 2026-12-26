@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use kotomaki_core::lint::{
-    AssetLookup, AssetStatus, RULES, UNREADABLE_FILE, lint_document, lint_file,
+    AssetLookup, AssetStatus, FsAssetLookup, RULES, UNREADABLE_FILE, lint_document, lint_file,
 };
 use kotomaki_core::markdown::{FileInput, ReadOptions, read_file};
 use kotomaki_core::model::{Document, ParsedFile};
@@ -460,5 +460,184 @@ fn footnotes_of_different_files_do_not_meet() {
             ("010.md", "body/footnote-undefined"),
             ("020.md", "body/footnote-unused"),
         ]
+    );
+}
+
+const NOT_FOUND: &str = "body/image-not-found";
+
+/// `本文/010.md` の報告の種類・ソースの切り出し・`searched-path` の列。
+fn images_in(source: &str, assets: &dyn AssetLookup) -> Vec<(String, String, Option<String>)> {
+    lint_file(&read("本文/010.md", source.as_bytes()), assets)
+        .into_iter()
+        .map(|report| {
+            let range = report.range.unwrap();
+            let searched = report.data.get("searched-path");
+            (
+                report.code.as_str().to_owned(),
+                source[range.start.offset..range.end.offset].to_owned(),
+                searched.map(|path| path.as_str().unwrap().to_owned()),
+            )
+        })
+        .collect()
+}
+
+/// 見つからない画像の、ソースの切り出しと探したパスだけが返ることを確かめる。
+#[track_caller]
+fn assert_not_found(source: &str, expected: &[(&str, &str)]) {
+    let expected: Vec<_> = expected
+        .iter()
+        .map(|(written, searched)| {
+            (
+                NOT_FOUND.to_owned(),
+                (*written).to_owned(),
+                Some((*searched).to_owned()),
+            )
+        })
+        .collect();
+    let assets = MemoryAssets::new(&["本文/a.png", "共通/a b.png"]);
+    assert_eq!(images_in(source, &assets), expected, "{source:?}");
+}
+
+#[test]
+fn reports_a_missing_image_with_the_searched_path() {
+    let source = "甲![図](../img/x%20y.png)\n";
+    let file = read("本文/010.md", source.as_bytes());
+    let reports = lint_file(&file, &MemoryAssets::new(&["img/x%20y.png"]));
+    let start = "甲".len();
+    let range = LineIndex::new(source).range(start..source.len() - 1);
+    assert_eq!(
+        serde_json::to_value(reports).unwrap(),
+        json!([{
+            "code": "body/image-not-found",
+            "severity": "error",
+            "message": "画像のファイルがありません。探したパスは「img/x y.png」です。大文字と小文字も、実際の名前と同じに書いてください",
+            "path": "本文/010.md",
+            "range": serde_json::to_value(range).unwrap(),
+            "data": { "searched-path": "img/x y.png" },
+        }])
+    );
+}
+
+#[test]
+fn an_image_that_exists_has_no_report() {
+    assert_not_found(
+        "![図](a.png)\n\n甲![図](../共通/a%20b.png)![図](./a.png)\n",
+        &[],
+    );
+    assert_not_found("甲![図](a.PNG)\n", &[("![図](a.PNG)", "本文/a.PNG")]);
+}
+
+#[test]
+fn the_range_of_a_figure_is_the_line_of_the_image() {
+    for (source, written) in [
+        ("![図](x.png)\n", "![図](x.png)"),
+        ("![図](x.png){#a} \n説明)\n", "![図](x.png){#a}"),
+        ("![図](x.png)\\\n[説明]\n", "![図](x.png)"),
+        ("> ![図\n> の題](x.png)\n> > 説明\n", "![図\n> の題](x.png)"),
+        ("- ![図](x.png)\r\n  説明\r\n", "![図](x.png)"),
+    ] {
+        assert_not_found(source, &[(written, "本文/x.png")]);
+    }
+}
+
+#[test]
+fn reports_every_place_where_a_missing_image_is_written() {
+    let image = ("![図](x.png)", "本文/x.png");
+    for source in [
+        "甲![図](x.png)乙\n",
+        "# ![図](x.png)\n",
+        "[![図](x.png)](b.md)\n",
+        "> - 甲![図](x.png)\n",
+        "![図](a.png)\n説明![図](x.png)\n",
+        "|甲|\n|---|\n|![図](x.png)|\n",
+        "甲[^a]\n\n[^a]: 乙![図](x.png)\n",
+    ] {
+        assert_not_found(source, &[image]);
+    }
+    assert_not_found(
+        "![図](x.png)\n説明![図](x.png)と![図](x.png)\n",
+        &[image, image, image],
+    );
+    assert_not_found("甲![図][x]\n\n[x]: x.png\n", &[("![図][x]", "本文/x.png")]);
+}
+
+#[test]
+fn text_that_is_not_an_image_element_is_not_checked() {
+    for source in [
+        "`![図](x.png)`\n",
+        "```\n![図](x.png)\n```\n",
+        "\\![図](x.png)\n",
+        "[図](x.png)\n",
+    ] {
+        assert_not_found(source, &[]);
+    }
+    assert_not_found(
+        "![外![中](x.png)](y.png)\n",
+        &[("![外![中](x.png)](y.png)", "本文/y.png")],
+    );
+}
+
+#[test]
+fn the_searched_path_shows_where_an_odd_path_leads() {
+    for (destination, searched) in [
+        ("", "本文"),
+        ("..", "."),
+        ("../../x.png", "../x.png"),
+        ("../c%3A/x.png", "c:/x.png"),
+        ("a.png?b#c", "本文/a.png?b#c"),
+    ] {
+        let image = format!("![図]({destination})");
+        assert_not_found(&format!("甲{image}\n"), &[(&image, searched)]);
+    }
+}
+
+#[test]
+fn an_absolute_path_is_only_warned_about() {
+    let source = "![図](/a.png)\n説明![図](C:/a.png)\n";
+    let code = "body/image-absolute-path";
+    assert_found(
+        source,
+        &[(code, "![図](/a.png)"), (code, "![図](C:/a.png)")],
+    );
+    let message = "画像のパスが絶対パスです。本文のファイルからの相対パスで書いてください";
+    assert_messages(source, &[message, message]);
+    let assets = MemoryAssets::new(&["/a.png", "C:/a.png"]);
+    assert_eq!(images_in(source, &assets).len(), 2);
+}
+
+#[test]
+fn an_image_at_a_url_is_not_checked() {
+    assert_found(
+        "![図](https://a.b/c.png)\n\n甲![図](HTTP://a.b/c)![図](data:image/png;base64,AA)\n",
+        &[],
+    );
+}
+
+#[test]
+fn a_document_reports_missing_images_of_every_file() {
+    let source = "甲![図](x.png)\n".as_bytes();
+    let files = [("b.md", source), ("a/b.md", source)];
+    let reports = lint_all(&files);
+    assert_eq!(
+        places(&reports),
+        [("b.md", NOT_FOUND), ("a/b.md", NOT_FOUND)]
+    );
+    assert_eq!(reports[0].data["searched-path"], "x.png");
+    assert_eq!(reports[1].data["searched-path"], "a/x.png");
+}
+
+#[test]
+fn a_name_in_a_real_folder_has_to_match_in_case() {
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(temp.path().join("本文")).unwrap();
+    std::fs::write(temp.path().join("本文/a.png"), "").unwrap();
+    let assets = FsAssetLookup::new(temp.path());
+    assert_eq!(
+        images_in("![図](a.png)\n\n![図](a.PNG)\n", &assets),
+        [(
+            NOT_FOUND.to_owned(),
+            "![図](a.PNG)".to_owned(),
+            Some("本文/a.PNG".to_owned())
+        )]
     );
 }

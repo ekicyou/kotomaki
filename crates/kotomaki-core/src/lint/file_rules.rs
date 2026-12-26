@@ -3,20 +3,24 @@
 use std::collections::BTreeSet;
 
 use super::{
-    ATTRIBUTE_MALFORMED, AssetLookup, FOOTNOTE_UNDEFINED, FOOTNOTE_UNUSED, FORMAT_CLASS,
-    FORMAT_EMPHASIS, FORMAT_HTML, FORMAT_INSTRUCTION, FRONT_MATTER_INVALID, INDENTED_CODE,
-    INVALID_UTF8, SETEXT_HEADING, TRAILING_SPACE_BREAK, Target, UNDEFINED_LINK_REFERENCE,
-    UNKNOWN_ALERT,
+    ATTRIBUTE_MALFORMED, AssetLookup, AssetStatus, FOOTNOTE_UNDEFINED, FOOTNOTE_UNUSED,
+    FORMAT_CLASS, FORMAT_EMPHASIS, FORMAT_HTML, FORMAT_INSTRUCTION, FRONT_MATTER_INVALID,
+    IMAGE_ABSOLUTE_PATH, IMAGE_NOT_FOUND, INDENTED_CODE, INVALID_UTF8, SETEXT_HEADING,
+    TRAILING_SPACE_BREAK, Target, UNDEFINED_LINK_REFERENCE, UNKNOWN_ALERT,
 };
-use crate::model::{Block, BlockId, BlockKind, Inline, InlineKind, SourceSpan, SyntaxNoteKind};
-use crate::report::Report;
+use crate::model::{
+    Block, BlockId, BlockKind, Image, Inline, InlineKind, ResolvedImagePath, SourceSpan,
+    SyntaxNoteKind,
+};
+use crate::report::{ProjectPath, Report};
 
 /// 見つけた問題をすべて返す。並び順は決めない。
-pub(super) fn check(target: &Target<'_>, _assets: &dyn AssetLookup) -> Vec<Report> {
+pub(super) fn check(target: &Target<'_>, assets: &dyn AssetLookup) -> Vec<Report> {
     let mut reports = Vec::new();
     reports.extend(invalid_utf8(target));
     reports.extend(syntax_notes(target));
     reports.extend(html(target));
+    reports.extend(images(target, assets));
     reports.extend(footnotes(target));
     reports
 }
@@ -130,6 +134,67 @@ fn is_only_comments(html: &str) -> bool {
         rest = after.trim_start();
     }
     rest.is_empty()
+}
+
+fn images(target: &Target<'_>, assets: &dyn AssetLookup) -> Vec<Report> {
+    let mut reports = Vec::new();
+    for block in target.file.blocks() {
+        if let BlockKind::Figure { image, .. } = &block.kind {
+            reports.extend(check_image(
+                target,
+                assets,
+                image,
+                image_line(target, block),
+            ));
+        }
+        for inline in inlines(block) {
+            if let InlineKind::Image(image) = &inline.kind {
+                reports.extend(check_image(target, assets, image, inline.source));
+            }
+        }
+    }
+    reports
+}
+
+fn check_image(
+    target: &Target<'_>,
+    assets: &dyn AssetLookup,
+    image: &Image,
+    source: SourceSpan,
+) -> Option<Report> {
+    match &image.path.resolved {
+        ResolvedImagePath::Url => None,
+        ResolvedImagePath::Absolute => {
+            let message = "画像のパスが絶対パスです。本文のファイルからの相対パスで書いてください";
+            Some(target.report_at(IMAGE_ABSOLUTE_PATH, source, message.to_owned()))
+        }
+        ResolvedImagePath::Relative(path) => {
+            if assets.lookup(path) == AssetStatus::Found {
+                return None;
+            }
+            let searched = ProjectPath::new(path);
+            let searched = searched.as_str();
+            let message = format!(
+                "画像のファイルがありません。探したパスは「{searched}」です。大文字と小文字も、実際の名前と同じに書いてください"
+            );
+            let report = target.report_at(IMAGE_NOT_FOUND, source, message);
+            Some(report.with_data("searched-path", searched.into()))
+        }
+    }
+}
+
+/// 図のうち、キャプションを除いた、画像と波括弧の記法の範囲。
+fn image_line(target: &Target<'_>, figure: &Block) -> SourceSpan {
+    let caption = figure.children.first().map(|id| target.file.block(*id));
+    let start = figure.source.start;
+    let end = caption.map_or(figure.source.end, |caption| caption.source.start);
+    // キャプションの前には、改行の記号と、続く行の頭の `> ` や字下げがある。画像も波括弧も、閉じる括弧で終わる。
+    let line = target.written(SourceSpan { start, end });
+    let line = line.trim_end_matches(|c| !matches!(c, ')' | ']' | '}'));
+    SourceSpan {
+        start,
+        end: start + line.len(),
+    }
 }
 
 /// 脚注の本文の中に書いた参照も、脚注を指すものとして数える。
