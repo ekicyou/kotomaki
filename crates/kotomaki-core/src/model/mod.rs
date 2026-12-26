@@ -12,7 +12,7 @@ mod text;
 pub use attributes::WordDeclaration;
 pub use block::{AlertKind, Block, BlockKind, FixedId, Image, ImagePath, ResolvedImagePath};
 pub use context::{BlockContext, IdentityHints};
-pub use document::{BlockRef, Document, FileId};
+pub use document::{BlockRef, Document, FileId, SourceHit, SourceLocation};
 pub use ids::{IdOwner, IdSite, IdTable, Reference, ReferenceState, suggest_unused_id};
 pub use inline::{Attribute, AttributeScope, Inline, InlineKind};
 pub use meta::{MetaValue, Metadata};

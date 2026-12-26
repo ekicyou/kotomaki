@@ -4,8 +4,10 @@ use super::attributes::collect_word_declarations;
 use super::context::{Contexts, Identities};
 use super::ids::{collect_references, collect_sites};
 use super::{
-    Block, BlockContext, BlockId, IdTable, IdentityHints, ParsedFile, Reference, WordDeclaration,
+    Block, BlockContext, BlockId, IdTable, IdentityHints, ParsedFile, Reference, SourceSpan,
+    TextHit, TextSpan, WordDeclaration,
 };
+use crate::report::{LineIndex, TextRange};
 
 /// ファイルの番号。受け取った順に 0 から数える。その文書の中だけで通じる。
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -18,6 +20,24 @@ pub struct BlockRef {
     pub file: FileId,
     /// そのファイルの中でのブロックの番号。
     pub block: BlockId,
+}
+
+/// ソースの中の1か所：ファイルと、行と列の付いた範囲。
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct SourceLocation {
+    /// 範囲のあるファイル。
+    pub file: FileId,
+    /// そのファイルの中の範囲。
+    pub range: TextRange,
+}
+
+/// ソースの位置を含むブロックと、論理テキストの位置。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SourceHit {
+    /// 位置を含む最も内側のブロック。
+    pub at: BlockRef,
+    /// ブロックの論理テキストの中の位置。論理テキストを持たないブロックでは `None`。
+    pub text: Option<TextHit>,
 }
 
 /// 文書：ファイルの列と、ファイルをまたいで求めた情報。
@@ -105,6 +125,51 @@ impl Document {
         self.block(at).text.as_ref()?;
         self.identities.get(at)
     }
+
+    /// 論理テキストの範囲に対応するソースの範囲を、論理テキストの順に返す。論理テキストを持たないブロックでは空。
+    ///
+    /// 空の範囲、長さを超える範囲、文字の途中の範囲は、[`LogicalText::to_source`](super::LogicalText::to_source) のとおりに扱う。
+    /// 呼ぶたびにファイルの全体を1回たどる。1つのファイルの多くの範囲を調べるときは、`to_source` の結果を、1つだけ作った [`LineIndex`] に渡す。
+    pub fn locate(&self, at: BlockRef, range: TextSpan) -> Vec<SourceLocation> {
+        let Some(text) = &self.block(at).text else {
+            return Vec::new();
+        };
+        let lines = LineIndex::new(self.file(at.file).source_text());
+        text.to_source(range)
+            .into_iter()
+            .map(|span| SourceLocation {
+                file: at.file,
+                range: lines.range(span.start..span.end),
+            })
+            .collect()
+    }
+
+    /// ソースの範囲に行と列を付ける。[`Document::locate`] と同じく、呼ぶたびにファイルの全体を1回たどる。
+    pub fn source_range(&self, file: FileId, span: SourceSpan) -> TextRange {
+        LineIndex::new(self.file(file).source_text()).range(span.start..span.end)
+    }
+
+    /// ソースの位置を含む最も内側のブロックと、論理テキストの位置を返す。どのブロックにも入らない位置と、ファイルの長さを超える位置では `None`。
+    ///
+    /// ブロックの終わりの位置も、そのブロックに入る。次のブロックの始めと重なるときは、次のブロックを返す。
+    /// 文字の途中の位置は、[`LogicalText::from_source`](super::LogicalText::from_source) のとおりに扱う。
+    pub fn locate_source(&self, file: FileId, offset: usize) -> Option<SourceHit> {
+        let blocks = self.file(file).blocks();
+        let started = blocks.partition_point(|block| block.source.start <= offset);
+        let mut index = started.checked_sub(1)?;
+        // 子の範囲は親からはみ出すことがあるので、根から降りずに、最後に始まったブロックから親へたどる。
+        while blocks[index].source.end < offset {
+            index = blocks[index].parent?.0 as usize;
+        }
+        let text = blocks[index].text.as_ref();
+        Some(SourceHit {
+            at: BlockRef {
+                file,
+                block: BlockId(index as u32),
+            },
+            text: text.map(|text| text.from_source(offset)),
+        })
+    }
 }
 
 /// ファイルの列のすべてのブロックを、受け取ったファイルの順、書かれた順に返す。
@@ -122,4 +187,48 @@ pub(super) fn blocks(files: &[ParsedFile]) -> impl Iterator<Item = (BlockRef, &B
                 (at, block)
             })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::BlockKind;
+
+    #[test]
+    fn finds_a_child_that_extends_beyond_its_parent() {
+        let block = |kind, (start, end), parent: Option<u32>, children: &[u32]| Block {
+            kind,
+            source: SourceSpan { start, end },
+            parent: parent.map(BlockId),
+            children: children.iter().copied().map(BlockId).collect(),
+            text: None,
+        };
+        let content = String::new();
+        let file = ParsedFile {
+            path: "a.md".to_owned(),
+            source_text: ">     <b>\n\n\n---".to_owned(),
+            blocks: vec![
+                block(BlockKind::BlockQuote, (0, 9), None, &[1]),
+                block(BlockKind::HtmlBlock { content }, (6, 11), Some(0), &[]),
+                block(BlockKind::ThematicBreak, (12, 15), None, &[]),
+            ],
+            roots: vec![BlockId(0), BlockId(2)],
+            metadata: None,
+            link_definitions: Vec::new(),
+            notes: Vec::new(),
+            utf8_failure: None,
+        };
+        let document = Document::assemble(vec![file]);
+        let found: Vec<_> = (0..=16)
+            .map(|offset| {
+                let hit = document.locate_source(FileId(0), offset)?;
+                Some(hit.at.block.0)
+            })
+            .collect();
+        let mut expected = [Some(0); 17];
+        expected[6..=11].fill(Some(1));
+        expected[12..=15].fill(Some(2));
+        expected[16] = None;
+        assert_eq!(found, expected);
+    }
 }

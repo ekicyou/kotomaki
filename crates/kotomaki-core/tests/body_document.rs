@@ -1,10 +1,11 @@
-//! 複数のファイルを1つの文書にまとめた結果の確認：ブロックの順、節、場面、メタデータ、脚注の結びつき、固定ID、参照、語の宣言、段落の同一性の情報。
+//! 複数のファイルを1つの文書にまとめた結果の確認：ブロックの順、節、場面、メタデータ、脚注の結びつき、固定ID、参照、語の宣言、段落の同一性の情報、ソースの位置との行き来。
 
 use kotomaki_core::markdown::{BodyProfile, FileInput, ReadOptions, read_file};
 use kotomaki_core::model::{
     BlockId, BlockKind, BlockRef, CODE_PLACEHOLDER, Document, FileId, IdOwner, InlineKind,
-    MetaValue, ParsedFile, ReferenceState, suggest_unused_id,
+    MetaValue, ParsedFile, ReferenceState, SourceSpan, TextHit, TextSpan, suggest_unused_id,
 };
+use kotomaki_core::report::{LineIndex, TextRange};
 
 fn read(profile: BodyProfile, files: &[(&str, &str)]) -> Vec<ParsedFile> {
     files
@@ -672,4 +673,367 @@ fn handles_deeply_nested_word_declarations() {
     for declaration in declarations {
         assert!(std::ptr::eq(document.declared_word(declaration), logical));
     }
+}
+
+/// 行・列・バイト位置を持つ範囲を、`行:列(位置)-行:列(位置) ソースの文字` の形にする。
+fn written_range(source: &str, range: TextRange) -> String {
+    let (start, end) = (range.start, range.end);
+    format!(
+        "{}:{}({})-{}:{}({}) {}",
+        start.line,
+        start.column,
+        start.offset,
+        end.line,
+        end.column,
+        end.offset,
+        source[start.offset..end.offset].escape_debug()
+    )
+}
+
+/// 論理テキストの範囲に対応するソースの範囲を、[`written_range`] の列にする。
+fn located(document: &Document, at: BlockRef, start: usize, end: usize) -> Vec<String> {
+    document
+        .locate(at, TextSpan { start, end })
+        .into_iter()
+        .map(|location| {
+            assert_eq!(location.file, at.file);
+            written_range(document.file(at.file).source_text(), location.range)
+        })
+        .collect()
+}
+
+/// ソースの位置から求めたブロックの番号と、論理テキストの位置。
+fn hit(document: &Document, file: u32, offset: usize) -> Option<(u32, Option<TextHit>)> {
+    let hit = document.locate_source(FileId(file), offset)?;
+    assert_eq!(hit.at.file, FileId(file));
+    Some((hit.at.block.0, hit.text))
+}
+
+fn inside(block: u32, offset: usize) -> Option<(u32, Option<TextHit>)> {
+    Some((block, Some(TextHit::Inside { offset })))
+}
+
+fn outside(block: u32, next: usize) -> Option<(u32, Option<TextHit>)> {
+    Some((block, Some(TextHit::Outside { next })))
+}
+
+fn textless(block: u32) -> Option<(u32, Option<TextHit>)> {
+    Some((block, None))
+}
+
+/// すべての位置を、続く同じ種類の結果をまとめずに確かめる。
+fn assert_hits(document: &Document, file: u32, expected: &[Option<(u32, Option<TextHit>)>]) {
+    let source = document.file(FileId(file)).source_text();
+    assert_eq!(expected.len(), source.len() + 1, "{source:?}");
+    for (offset, &expected) in expected.iter().enumerate() {
+        assert_eq!(
+            hit(document, file, offset),
+            expected,
+            "{source:?} at {offset}"
+        );
+    }
+}
+
+#[test]
+fn locates_a_range_over_joined_lines_and_markup() {
+    let document = technical(&[
+        ("a.md", "前\n"),
+        ("b.md", "# 題\n\n> 甲**乙**の\n> abc\n> def&amp;`x`\n"),
+    ]);
+    let block = at(1, 2);
+    assert_eq!(text(&document, block), "甲乙のabc def&\u{FFFC}");
+    assert_eq!(
+        located(&document, block, 0, 20),
+        [
+            "3:3(9)-3:4(12) 甲",
+            "3:6(14)-3:7(17) 乙",
+            "3:9(19)-3:10(22) の",
+            "4:3(25)-5:1(29) abc\\n",
+            "5:3(31)-5:14(42) def&amp;`x`",
+        ]
+    );
+    assert_eq!(located(&document, block, 12, 13), ["4:6(28)-5:1(29) \\n"]);
+    assert_eq!(
+        located(&document, block, 16, 17),
+        ["5:6(34)-5:11(39) &amp;"]
+    );
+    assert_eq!(located(&document, block, 17, 20), ["5:11(39)-5:14(42) `x`"]);
+    assert_eq!(located(&document, at(0, 0), 0, 3), ["1:1(0)-1:2(3) 前"]);
+}
+
+#[test]
+fn locates_empty_cut_and_oversized_ranges_without_stopping() {
+    let document = technical(&[("a.md", "> 甲**乙**\n\n{#a}\n")]);
+    let block = at(0, 1);
+    assert_eq!(located(&document, block, 0, 0), ["1:3(2)-1:3(2) "]);
+    assert_eq!(located(&document, block, 3, 3), ["1:6(7)-1:6(7) "]);
+    assert_eq!(located(&document, block, 6, 6), ["1:7(10)-1:7(10) "]);
+    assert_eq!(located(&document, block, 4, 5), ["1:6(7)-1:7(10) 乙"]);
+    assert_eq!(
+        located(&document, block, 2, usize::MAX),
+        ["1:3(2)-1:4(5) 甲", "1:6(7)-1:7(10) 乙"]
+    );
+    assert_eq!(located(&document, block, 9, 1), ["1:7(10)-1:7(10) "]);
+    let empty = at(0, 2);
+    assert_eq!(text(&document, empty), "");
+    assert_eq!(located(&document, empty, 0, 5), ["3:1(14)-3:1(14) "]);
+}
+
+#[test]
+fn locates_nothing_in_blocks_without_text() {
+    let document = technical(&[("a.md", "> 甲\n\n```\nコード\n```\n")]);
+    for block in [0, 2] {
+        assert_eq!(document.block(at(0, block)).text, None);
+        assert!(located(&document, at(0, block), 0, 3).is_empty());
+    }
+}
+
+#[test]
+fn counts_the_bom_and_crlf_only_in_source_positions() {
+    let lf = "# 題\n\n𠮷野\nの **a**\nb\n";
+    let crlf = format!("\u{FEFF}{}", lf.replace('\n', "\r\n"));
+    let document = technical(&[("lf.md", lf), ("crlf.md", &crlf)]);
+    let texts = [0, 1].map(|file| [0, 1].map(|block| text(&document, at(file, block))));
+    assert_eq!(texts, [["題", "𠮷野の a b"]; 2]);
+    assert_eq!(located(&document, at(0, 0), 0, 3), ["1:3(2)-1:4(5) 題"]);
+    assert_eq!(located(&document, at(1, 0), 0, 3), ["1:3(5)-1:4(8) 題"]);
+    assert_eq!(
+        located(&document, at(0, 1), 4, 14),
+        [
+            "3:2(11)-3:3(14) 野",
+            "4:1(15)-4:3(19) の ",
+            "4:5(21)-4:6(22) a",
+            "4:8(24)-5:2(26) \\nb",
+        ]
+    );
+    assert_eq!(
+        located(&document, at(1, 1), 4, 14),
+        [
+            "3:2(16)-3:3(19) 野",
+            "4:1(21)-4:3(25) の ",
+            "4:5(27)-4:6(28) a",
+            "4:8(30)-5:2(33) \\r\\nb",
+        ]
+    );
+
+    assert_eq!(hit(&document, 1, 0), None);
+    assert_eq!(hit(&document, 1, 2), None);
+    assert_eq!(hit(&document, 1, 3), outside(0, 0));
+    assert_eq!(hit(&document, 1, 8), outside(0, 3));
+    assert_eq!(hit(&document, 1, 9), None);
+    assert_eq!(hit(&document, 1, 10), None);
+    assert_eq!(hit(&document, 1, 12), inside(1, 0));
+    assert_eq!(hit(&document, 1, 20), outside(1, 7));
+    assert_eq!(hit(&document, 1, 30), inside(1, 12));
+    assert_eq!(hit(&document, 1, 31), inside(1, 12));
+    assert_eq!(hit(&document, 1, 33), outside(1, 14));
+    assert_eq!(hit(&document, 1, 34), None);
+}
+
+#[test]
+fn attaches_lines_and_columns_to_blocks_and_inlines() {
+    let source = "\u{FEFF}前\r\n\r\n> [𠮷](#a)と\r\n> 後\r\n";
+    let document = technical(&[("a.md", source)]);
+    let range = |span| written_range(source, document.source_range(FileId(0), span));
+    assert_eq!(
+        range(document.block(at(0, 1)).source),
+        "3:1(10)-4:4(32) > [𠮷](#a)と\\r\\n> 後"
+    );
+    let inlines = document.block(at(0, 2)).text.as_ref().unwrap().inlines();
+    assert_eq!(range(inlines[0].source), "3:3(12)-3:10(22) [𠮷](#a)");
+    let whole = SourceSpan {
+        start: 0,
+        end: usize::MAX,
+    };
+    let expected = LineIndex::new(source).range(0..source.len());
+    assert_eq!(document.source_range(FileId(0), whole), expected);
+}
+
+#[test]
+fn finds_the_text_position_inside_markup() {
+    let document = technical(&[("a.md", "# 題 {#a}\n\nx\\*&lt;[y]{読み=わい}**z**\nw\n")]);
+    assert_eq!(text(&document, at(0, 0)), "題");
+    assert_eq!(text(&document, at(0, 1)), "x*<yz w");
+    let mut expected = vec![outside(0, 0); 2];
+    expected.extend([inside(0, 0), inside(0, 1), inside(0, 2)]);
+    expected.extend([outside(0, 3); 6]);
+    expected.push(None);
+    expected.push(inside(1, 0));
+    expected.extend([inside(1, 1); 2]);
+    expected.extend([inside(1, 2); 4]);
+    expected.extend([outside(1, 3), inside(1, 3)]);
+    expected.extend([outside(1, 4); 18]);
+    expected.push(inside(1, 4));
+    expected.extend([outside(1, 5); 2]);
+    expected.extend([inside(1, 5), inside(1, 6), outside(1, 7), None]);
+    assert_hits(&document, 0, &expected);
+}
+
+#[test]
+fn finds_the_innermost_block_of_a_source_position() {
+    let document = technical(&[("a.md", "> - a\n>\n>   b\n> - c\n\nd\n")]);
+    let kinds: Vec<_> = document
+        .blocks()
+        .map(|at| document.block(at).kind.name())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "block-quote",
+            "list",
+            "list-item",
+            "paragraph",
+            "paragraph",
+            "list-item",
+            "paragraph",
+            "paragraph",
+        ]
+    );
+    let expected = [
+        textless(0),
+        textless(0),
+        textless(2),
+        textless(2),
+        inside(3, 0),
+        outside(3, 1),
+        textless(2),
+        textless(2),
+        textless(2),
+        textless(2),
+        textless(2),
+        textless(2),
+        inside(4, 0),
+        outside(4, 1),
+        textless(1),
+        textless(1),
+        textless(5),
+        textless(5),
+        inside(6, 0),
+        outside(6, 1),
+        None,
+        inside(7, 0),
+        outside(7, 1),
+        None,
+    ];
+    assert_hits(&document, 0, &expected);
+}
+
+#[test]
+fn finds_blocks_without_text() {
+    let document = technical(&[(
+        "a.md",
+        "---\nk: 1\n---\n\n```\nc\n```\n---\n\n![z](a.png)\nt\n",
+    )]);
+    let mut expected = vec![textless(0); 13];
+    expected.push(None);
+    expected.extend([textless(1); 10]);
+    expected.extend([textless(2); 4]);
+    expected.push(None);
+    expected.extend([textless(3); 12]);
+    expected.extend([inside(4, 0), outside(4, 1), None]);
+    assert_hits(&document, 0, &expected);
+}
+
+#[test]
+fn finds_table_cells_and_the_bars_between_them() {
+    let document = technical(&[("a.md", "|a||\n|-|-|\n")]);
+    let row = document.block(at(0, 1));
+    let cells: Vec<_> = row.children.iter().map(|id| id.0).collect();
+    assert_eq!(cells, [2, 3]);
+    let mut expected = vec![textless(1), inside(2, 0), outside(2, 1)];
+    expected.extend([outside(3, 0), textless(1)]);
+    expected.extend([textless(0); 6]);
+    expected.push(None);
+    assert_hits(&document, 0, &expected);
+}
+
+#[test]
+fn prefers_the_next_block_where_a_scene_break_ends() {
+    let document = novel(&[("a.md", "a\n\nb\nc\n\n\nd\n")]);
+    let expected = [
+        inside(0, 0),
+        outside(0, 1),
+        textless(1),
+        inside(2, 0),
+        outside(2, 1),
+        inside(3, 0),
+        outside(3, 1),
+        textless(4),
+        textless(4),
+        inside(5, 0),
+        outside(5, 1),
+        None,
+    ];
+    assert_hits(&document, 0, &expected);
+}
+
+#[test]
+fn finds_the_end_of_a_file_without_a_last_line_break() {
+    let document = technical(&[("a.md", "甲\n\n> 乙**丙**")]);
+    let end = document.file(FileId(0)).source_text().len();
+    assert_eq!(hit(&document, 0, end), outside(2, 6));
+    assert_eq!(hit(&document, 0, 8), inside(2, 1));
+    assert_eq!(hit(&document, 0, end + 1), None);
+    assert_eq!(hit(&document, 0, usize::MAX), None);
+}
+
+#[test]
+fn finds_no_block_in_files_without_blocks() {
+    let mut files = read(
+        BodyProfile::Technical,
+        &[("a.md", ""), ("b.md", "\u{FEFF}\n\n")],
+    );
+    let broken = FileInput {
+        path: "c.md",
+        bytes: b"# \xFF\n",
+    };
+    files.push(read_file(broken, &ReadOptions::default()));
+    files.extend(read(BodyProfile::Technical, &[("d.md", "d\n")]));
+    let document = Document::assemble(files);
+    for file in 0..3 {
+        for offset in 0..8 {
+            assert_eq!(hit(&document, file, offset), None);
+        }
+    }
+    assert_eq!(hit(&document, 3, 0), inside(0, 0));
+}
+
+#[test]
+fn returns_to_the_same_character_from_every_source_position() {
+    let source =
+        "# 題*名*\r\n\r\n- 甲[乙](u)\r\n  a\r\n  b\\*\r\n\r\n| `c` | &amp;丁 |\r\n|---|---|\r\n";
+    let document = technical(&[("a.md", source)]);
+    let mut characters = 0;
+    for block in document.blocks() {
+        for (start, character) in text(&document, block).char_indices() {
+            let end = start + character.len_utf8();
+            let locations = document.locate(block, TextSpan { start, end });
+            assert_eq!(locations.len(), 1);
+            let found = document.locate_source(block.file, locations[0].range.start.offset);
+            let found = found.map(|hit| (hit.at, hit.text));
+            assert_eq!(
+                found,
+                Some((block, Some(TextHit::Inside { offset: start })))
+            );
+            characters += 1;
+        }
+    }
+    assert_eq!(characters, 11);
+}
+
+#[test]
+fn finds_blocks_in_a_long_or_deeply_nested_file() {
+    let count = 100_000;
+    let long = "- 甲\n\n".repeat(count);
+    let depth = 20_000;
+    let deep = format!("{}乙\n\n丙\n", "> ".repeat(depth));
+    let document = technical(&[("a.md", &long), ("b.md", &deep)]);
+    for item in 0..count {
+        let paragraph = 2 * item as u32 + 2;
+        assert_eq!(hit(&document, 0, 7 * item + 2), inside(paragraph, 0));
+    }
+    let innermost = depth as u32;
+    assert_eq!(hit(&document, 1, 2 * depth + 3), outside(innermost, 3));
+    assert_eq!(hit(&document, 1, 2 * depth + 4), None);
+    assert_eq!(hit(&document, 1, 2 * depth - 1), textless(innermost - 1));
 }
