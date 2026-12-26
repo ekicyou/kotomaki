@@ -40,7 +40,7 @@ fn read_figure(source: &str, block: &mut DraftBlock) -> Option<DraftBlock> {
     let mut following = block.text.take()?.fragments.into_iter().skip(end);
     let line_break = following.next()?.source;
     let fragments: Vec<_> = following.collect();
-    let start = caption_start(source, line_break.end, &fragments);
+    let start = continued_line_start(source, line_break.end, &fragments);
     let (notes, image_notes) = std::mem::take(&mut block.notes)
         .into_iter()
         .partition(|note| note.source.start >= start);
@@ -117,10 +117,14 @@ fn image_line(source: &str, block: &DraftBlock) -> Option<ImageLine> {
     })
 }
 
-/// 行の頭の `> ` と字下げを除いた、キャプションの始まり。line_start は、画像の行の改行の直後の位置。
+/// 行の頭の `> ` と字下げを除いた、続く行の始まり。line_start は前の行の改行の直後の位置、fragments は続く行の断片。
 ///
 /// 深く字下げした `>` は文字なので、最初の断片より後ろへは進まない。
-fn caption_start(source: &str, line_start: usize, fragments: &[Fragment]) -> usize {
+pub(super) fn continued_line_start(
+    source: &str,
+    line_start: usize,
+    fragments: &[Fragment],
+) -> usize {
     let rest = &source[line_start..];
     let start = line_start + rest.len() - rest.trim_start_matches([' ', '\t', '>']).len();
     fragments

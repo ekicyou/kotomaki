@@ -6,11 +6,11 @@ mod support;
 use std::fs;
 use std::path::Path;
 
-use kotomaki_core::markdown::BodyProfile;
+use kotomaki_core::markdown::{BodyProfile, FileInput, ReadOptions, read_file};
 use kotomaki_core::model::{
     AlertKind, Attribute, AttributeScope, Block, BlockId, BlockKind, FixedId, Image, ImagePath,
-    Inline, InlineKind, LinkDefinition, MetaValue, Metadata, ResolvedImagePath, Segment,
-    SegmentKind, SourceSpan, SyntaxNote, SyntaxNoteKind, TextSpan,
+    Inline, InlineKind, LinkDefinition, MetaValue, Metadata, ParsedFile, ResolvedImagePath,
+    Segment, SegmentKind, SourceSpan, SyntaxNote, SyntaxNoteKind, TextSpan,
 };
 use support::{Dump, Mode, cases, check, golden_folder};
 
@@ -18,6 +18,116 @@ use support::{Dump, Mode, cases, check, golden_folder};
 fn golden_inputs_match_their_snapshots() {
     if let Err(message) = check(&golden_folder(), Mode::from_environment()) {
         panic!("{message}");
+    }
+}
+
+/// ブロックを入れているブロックの、種類の名前とソースの範囲。
+type Parent = (&'static str, SourceSpan);
+
+/// 読んだ結果のうち、段落の分け方と場面転換によらない部分。
+#[derive(Debug, PartialEq)]
+struct Shared {
+    /// 段落・場面転換・最上位の区切りのほかのブロックと、その親。
+    blocks: Vec<(BlockKind, SourceSpan, Option<Parent>)>,
+    /// 段落のほかのブロックの論理テキスト。
+    texts: Vec<(String, Vec<Segment>)>,
+    /// 段落の文字。行をつなぐ空白を除く。
+    paragraph_chars: Vec<(String, SourceSpan, SegmentKind)>,
+    /// すべてのブロックのインライン要素。ソースの順。脚注の参照の番号は、脚注の始まりの位置にする。
+    inlines: Vec<(SourceSpan, InlineKind, String)>,
+    notes: Vec<SyntaxNote>,
+    link_definitions: Vec<LinkDefinition>,
+    metadata: Option<Metadata>,
+}
+
+fn shared(file: &ParsedFile) -> Shared {
+    let mut shared = Shared {
+        blocks: Vec::new(),
+        texts: Vec::new(),
+        paragraph_chars: Vec::new(),
+        inlines: Vec::new(),
+        notes: file.notes().to_vec(),
+        link_definitions: file.link_definitions().to_vec(),
+        metadata: file.metadata().cloned(),
+    };
+    let block_at = |id: BlockId| &file.blocks()[id.0 as usize];
+    for block in file.blocks() {
+        let differs = match block.kind {
+            BlockKind::Paragraph | BlockKind::SceneBreak => true,
+            BlockKind::ThematicBreak => block.parent.is_none(),
+            _ => false,
+        };
+        if !differs {
+            let parent = block.parent.map(block_at);
+            shared.blocks.push((
+                block.kind.clone(),
+                block.source,
+                parent.map(|parent| (parent.kind.name(), parent.source)),
+            ));
+        }
+        let Some(text) = &block.text else {
+            continue;
+        };
+        let slice = |span: TextSpan| text.as_str()[span.start..span.end].to_owned();
+        if block.kind == BlockKind::Paragraph {
+            let written = text
+                .segments()
+                .iter()
+                .filter(|segment| segment.kind != SegmentKind::Inserted);
+            shared.paragraph_chars.extend(
+                written.map(|segment| (slice(segment.logical), segment.source, segment.kind)),
+            );
+        } else {
+            let segments = text.segments().to_vec();
+            shared.texts.push((text.as_str().to_owned(), segments));
+        }
+        shared.inlines.extend(text.inlines().iter().map(|inline| {
+            let mut kind = inline.kind.clone();
+            if let InlineKind::FootnoteRef {
+                target: Some(target),
+                ..
+            } = &mut kind
+            {
+                *target = BlockId(block_at(*target).source.start as u32);
+            }
+            (inline.source, kind, slice(inline.range))
+        }));
+    }
+    shared
+        .inlines
+        .sort_by_key(|(source, kind, _)| (*source, kind.name()));
+    shared
+}
+
+#[test]
+fn both_profiles_differ_only_in_paragraphs_and_scene_breaks() {
+    let mut compared = Vec::new();
+    for name in names(&golden_folder()) {
+        if !name.ends_with(".md") {
+            continue;
+        }
+        let bytes = fs::read(golden_folder().join(&name)).unwrap();
+        let read = |profile| {
+            let input = FileInput {
+                path: &name,
+                bytes: &bytes,
+            };
+            read_file(input, &ReadOptions { profile })
+        };
+        let technical = read(BodyProfile::Technical);
+        // 下線が `-` の見出しは、小説の設定では段落と場面転換になる。
+        let has_dash_heading = technical.notes().iter().any(|note| {
+            let written = &technical.source_text()[note.source.start..note.source.end];
+            note.kind == SyntaxNoteKind::SetextHeading && written.trim_end().ends_with('-')
+        });
+        if !has_dash_heading {
+            let novel = read(BodyProfile::Novel);
+            assert_eq!(shared(&technical), shared(&novel), "{name}");
+            compared.push(name);
+        }
+    }
+    for name in ["novel-lines.both.md", "novel-scenes.both.md"] {
+        assert!(compared.iter().any(|found| found == name), "{compared:?}");
     }
 }
 
