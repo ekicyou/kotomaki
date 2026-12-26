@@ -2,58 +2,194 @@
 
 use std::collections::BTreeMap;
 
-use pulldown_cmark::{Event, Tag, TagEnd};
+use pulldown_cmark::{Event, LinkType, Tag, TagEnd};
 
 use super::blocks::InlineEvents;
+use super::figure::resolve_path;
 use super::japanese::needs_space;
 use super::{Container, Draft, DraftText, Fragment, FragmentKind};
 use crate::model::{
-    CODE_PLACEHOLDER, Inline, InlineKind, LogicalText, Segment, SegmentKind, SourceSpan,
-    SyntaxNote, SyntaxNoteKind, TextSpan,
+    CODE_PLACEHOLDER, Image, ImagePath, Inline, InlineKind, LogicalText, Segment, SegmentKind,
+    SourceSpan, SyntaxNote, SyntaxNoteKind, TextSpan,
 };
 
 /// イベントの列を断片の列にして、下書きのブロックに入れる。path は画像のパスの解決に使う。
-pub(super) fn read(_path: &str, source: &str, events: Vec<InlineEvents<'_>>, draft: &mut Draft) {
+pub(super) fn read(path: &str, source: &str, events: Vec<InlineEvents<'_>>, draft: &mut Draft) {
     for InlineEvents { block, events } in events {
         let block = &mut draft.blocks[block.0];
         if let Some(text) = &mut block.text {
-            text.fragments = fragments(source, block.source.start, events);
+            let mut reader = Reader {
+                path,
+                source,
+                read_to: block.source.start,
+                fragments: Vec::new(),
+                brackets: Vec::new(),
+                image: None,
+                notes: &mut block.notes,
+            };
+            for (event, span) in events {
+                reader.event(event, span);
+            }
+            text.fragments = reader.fragments;
         }
     }
 }
 
-fn fragments(source: &str, start: usize, events: Vec<(Event<'_>, SourceSpan)>) -> Vec<Fragment> {
-    let mut fragments = Vec::new();
-    let mut read_to = start;
-    let mut open_images = 0_usize;
-    for (event, span) in events {
+struct Reader<'a> {
+    path: &'a str,
+    source: &'a str,
+    /// 読んだイベントの終わり。
+    read_to: usize,
+    fragments: Vec<Fragment>,
+    /// 読んでいる途中のリンクと画像の範囲。外側から。
+    brackets: Vec<SourceSpan>,
+    /// 代替テキストを読んでいる途中の画像。
+    image: Option<OpenImage>,
+    notes: &'a mut Vec<SyntaxNote>,
+}
+
+struct OpenImage {
+    image: Image,
+    /// 代替テキストの最初の断片の番号。
+    alt_from: usize,
+    /// 代替テキストの中で開いている画像の数。
+    nested: usize,
+}
+
+impl Reader<'_> {
+    fn event(&mut self, event: Event<'_>, mut span: SourceSpan) {
         let opens = matches!(event, Event::Start(_));
-        let mut push = |kind| fragments.push(Fragment { source: span, kind });
         match event {
-            Event::Start(Tag::Image { .. }) => open_images += 1,
-            Event::End(TagEnd::Image) => open_images = open_images.saturating_sub(1),
-            _ if open_images > 0 => {}
-            Event::Text(value) => {
-                let skipped = &source[read_to.min(span.start)..span.start];
-                read_text(source, &value, span, skipped, &mut fragments);
-            }
-            Event::SoftBreak => push(FragmentKind::Break { hard: false }),
-            Event::HardBreak => push(FragmentKind::Break { hard: true }),
-            Event::Start(tag) => {
-                if let Some(mark) = mark(&tag) {
-                    push(FragmentKind::Open(Container::Mark(mark)));
+            Event::Start(Tag::Link { link_type, .. } | Tag::Image { link_type, .. }) => {
+                // パーサーの範囲は、`[名前][]` の後ろの `[]` を含まない。
+                if link_type == LinkType::Collapsed && self.source[span.end..].starts_with("[]") {
+                    span.end += "[]".len();
                 }
+                self.brackets.push(span);
             }
-            Event::End(TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough) => {
-                push(FragmentKind::Close);
+            // 見出しの最後にあるコードの範囲に、パーサーは後ろのタブを含めることがある。
+            Event::Code(_) => {
+                let written = &self.source[span.start..span.end];
+                span.end = span.start + written.trim_end_matches([' ', '\t']).len();
+            }
+            Event::End(TagEnd::Link | TagEnd::Image) => {
+                span = self.brackets.pop().unwrap_or(span);
             }
             _ => {}
         }
+        let in_alt = self.image.is_some();
+        let kind = match event {
+            Event::Text(value) => {
+                let skipped = &self.source[self.read_to.min(span.start)..span.start];
+                read_text(self.source, &value, span, skipped, &mut self.fragments);
+                None
+            }
+            Event::SoftBreak => Some(FragmentKind::Break { hard: false }),
+            Event::HardBreak => Some(FragmentKind::Break { hard: true }),
+            Event::Code(content) if in_alt => Some(FragmentKind::Replaced(content.into_string())),
+            Event::Code(content) => Some(FragmentKind::Atom(InlineKind::Code {
+                content: content.into_string(),
+            })),
+            Event::InlineHtml(content) if !in_alt => {
+                Some(FragmentKind::Atom(InlineKind::RawHtml {
+                    content: with_line_feeds(&content),
+                }))
+            }
+            Event::Start(Tag::Image {
+                dest_url, title, ..
+            }) => {
+                self.open_image(dest_url.into_string(), &title);
+                None
+            }
+            Event::End(TagEnd::Image) => self.close_image(),
+            Event::Start(Tag::Link {
+                link_type,
+                dest_url,
+                title,
+                ..
+            }) if !in_alt => Some(FragmentKind::Open(Container::Inline(link(
+                link_type, &dest_url, &title,
+            )))),
+            Event::End(TagEnd::Link) if !in_alt => Some(FragmentKind::Close),
+            Event::Start(tag) => mark(&tag).map(|mark| FragmentKind::Open(Container::Mark(mark))),
+            Event::End(TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough) => {
+                Some(FragmentKind::Close)
+            }
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            self.fragments.push(Fragment { source: span, kind });
+        }
         if !opens {
-            read_to = span.end;
+            self.read_to = span.end;
         }
     }
-    fragments
+
+    fn open_image(&mut self, path: String, title: &str) {
+        if let Some(open) = &mut self.image {
+            open.nested += 1;
+            return;
+        }
+        self.image = Some(OpenImage {
+            image: Image {
+                path: ImagePath {
+                    resolved: resolve_path(self.path, &path),
+                    raw: path,
+                },
+                alt: String::new(),
+                title: written_title(title),
+            },
+            alt_from: self.fragments.len(),
+            nested: 0,
+        });
+    }
+
+    fn close_image(&mut self) -> Option<FragmentKind> {
+        if let Some(open) = &mut self.image
+            && open.nested > 0
+        {
+            open.nested -= 1;
+            return None;
+        }
+        let OpenImage {
+            mut image,
+            alt_from,
+            ..
+        } = self.image.take()?;
+        let alt = DraftText {
+            origin: self.read_to,
+            fragments: self.fragments.split_off(alt_from),
+        };
+        image.alt = build(self.source, alt, self.notes).text;
+        Some(FragmentKind::Atom(InlineKind::Image(image)))
+    }
+}
+
+fn link(link_type: LinkType, destination: &str, title: &str) -> InlineKind {
+    if let Some(id) = destination.strip_prefix('#')
+        && !id.is_empty()
+    {
+        return InlineKind::Reference {
+            id: id.to_owned(),
+            // 中身を読み終えるまで分からないので、`build` が決める。
+            auto_text: false,
+        };
+    }
+    InlineKind::Link {
+        destination: match link_type {
+            LinkType::Email => format!("mailto:{destination}"),
+            _ => destination.to_owned(),
+        },
+        title: written_title(title),
+    }
+}
+
+fn written_title(title: &str) -> Option<String> {
+    (!title.is_empty()).then(|| with_line_feeds(title))
+}
+
+fn with_line_feeds(value: &str) -> String {
+    value.replace("\r\n", "\n")
 }
 
 fn mark(tag: &Tag<'_>) -> Option<SyntaxNoteKind> {
@@ -159,7 +295,15 @@ pub(super) fn build(source: &str, text: DraftText, notes: &mut Vec<SyntaxNote>) 
             }
             FragmentKind::Close => {
                 if let Some(at) = open.remove(&span) {
-                    inlines[at].range.end = start;
+                    let (before, inside) = inlines.split_at_mut(at + 1);
+                    let inline = &mut before[at];
+                    inline.range.end = start;
+                    if let InlineKind::Reference { auto_text, .. } = &mut inline.kind {
+                        *auto_text = inline.range.start == start
+                            && !inside
+                                .iter()
+                                .any(|inline| matches!(inline.kind, InlineKind::Image(_)));
+                    }
                 }
                 None
             }
@@ -264,7 +408,7 @@ impl Builder {
 mod tests {
     use super::*;
     use crate::markdown::{BodyProfile, FileInput, ReadOptions, read_file};
-    use crate::model::{BlockKind, ParsedFile, TextHit};
+    use crate::model::{BlockKind, ParsedFile, ResolvedImagePath, TextHit};
     use SegmentKind::{Inserted, Replaced, Verbatim};
 
     fn parse(source: &str) -> ParsedFile {
@@ -380,6 +524,7 @@ mod tests {
             "\\``x`\\`y\n",
             &[
                 ("`", "\\`", Replaced),
+                ("\u{FFFC}", "`x`", Replaced),
                 ("`", "\\`", Replaced),
                 ("y", "y", Verbatim),
             ],
@@ -645,10 +790,311 @@ mod tests {
         assert_eq!(strings("<https://a.b/c>\n"), ["https://a.b/c"]);
     }
 
+    /// 要素ごとの、種類・論理テキストの範囲・ソースの文字。
+    fn elements(source: &str) -> Vec<(InlineKind, (usize, usize), String)> {
+        texts(&parse(source))
+            .into_iter()
+            .flat_map(LogicalText::inlines)
+            .map(|inline| {
+                let written = &source[inline.source.start..inline.source.end];
+                let TextSpan { start, end } = inline.range;
+                (inline.kind.clone(), (start, end), written.to_owned())
+            })
+            .collect()
+    }
+
+    fn link(destination: &str, title: Option<&str>) -> InlineKind {
+        InlineKind::Link {
+            destination: destination.to_owned(),
+            title: title.map(str::to_owned),
+        }
+    }
+
+    fn reference(id: &str, auto_text: bool) -> InlineKind {
+        InlineKind::Reference {
+            id: id.to_owned(),
+            auto_text,
+        }
+    }
+
+    fn raw_html(content: &str) -> InlineKind {
+        InlineKind::RawHtml {
+            content: content.to_owned(),
+        }
+    }
+
+    fn images(source: &str) -> Vec<Image> {
+        elements(source)
+            .into_iter()
+            .filter_map(|(kind, ..)| match kind {
+                InlineKind::Image(image) => Some(image),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn alt(source: &str) -> String {
+        let [image] = &images(source)[..] else {
+            panic!("{source:?}");
+        };
+        image.alt.clone()
+    }
+
+    #[test]
+    fn every_way_of_writing_a_link_has_its_destination_and_title() {
+        for (written, text, destination, title) in [
+            ("[甲](a.md)", "甲", "a.md", None),
+            ("[甲](a.md \"題\")", "甲", "a.md", Some("題")),
+            ("[甲](<a b.md> '\\'&amp;')", "甲", "a b.md", Some("'&")),
+            ("[甲](a\\_b.md?x&amp;y)", "甲", "a_b.md?x&y", None),
+            ("[甲](a%20b.md)", "甲", "a%20b.md", None),
+            ("[甲]()", "甲", "", None),
+            ("[](a.md)", "", "a.md", None),
+            ("[甲][参]", "甲", "r.md", Some("参の題")),
+            ("[参][]", "参", "r.md", Some("参の題")),
+            ("[参]", "参", "r.md", Some("参の題")),
+            (
+                "<https://a.b/c_d\\*>",
+                "https://a.b/c_d\\*",
+                "https://a.b/c_d\\*",
+                None,
+            ),
+            ("<a@b.c>", "a@b.c", "mailto:a@b.c", None),
+            ("[\\*甲*乙*\\]](a.md)", "*甲乙]", "a.md", None),
+            ("[甲\\\\](a.md)", "甲\\", "a.md", None),
+        ] {
+            let source = format!("前{written}\\*後\n\n[参]: r.md (参の題)\n");
+            assert_eq!(strings(&source), [format!("前{text}*後")], "{written}");
+            assert_eq!(
+                elements(&source),
+                [(
+                    link(destination, title),
+                    (3, 3 + text.len()),
+                    written.to_owned()
+                )]
+            );
+        }
+        assert!(elements("[甲] [甲][乙] \\[甲](乙) &lt;a@b.c>\n").is_empty());
+    }
+
+    #[test]
+    fn a_destination_that_is_only_an_id_makes_a_reference() {
+        for (written, kind) in [
+            ("[甲](#x)", reference("x", false)),
+            ("[甲]( #図-1 \"題\")", reference("図-1", false)),
+            ("[甲](#a%20B#c)", reference("a%20B#c", false)),
+            ("[甲][参]", reference("r", false)),
+            ("[甲](#)", link("#", None)),
+            ("[甲](b.md#x)", link("b.md#x", None)),
+            ("[甲](https://a.b/#x)", link("https://a.b/#x", None)),
+        ] {
+            let source = format!("{written}\n\n[参]: #r\n");
+            assert_eq!(strings(&source), ["甲"]);
+            assert_eq!(elements(&source), [(kind, (0, 3), written.to_owned())]);
+        }
+    }
+
+    #[test]
+    fn only_a_reference_that_shows_nothing_gets_its_text_later() {
+        assert_eq!(strings("前[](#x)後\n"), ["前後"]);
+        assert_eq!(
+            elements("前[](#x)後\n"),
+            [(reference("x", true), (3, 3), "[](#x)".to_owned())]
+        );
+        for (source, auto_text) in [
+            ("[**](#x)", false),
+            ("[`c`](#x)", false),
+            ("[![a](b)](#x)", false),
+            ("[<b></b>](#x)", true),
+        ] {
+            assert_eq!(elements(source)[0].0, reference("x", auto_text), "{source}");
+        }
+    }
+
+    #[test]
+    fn code_keeps_its_content_and_leaves_one_character() {
+        for (written, content) in [
+            ("`c`", "c"),
+            ("`` a`b ``", "a`b"),
+            ("` `", " "),
+            ("`\\*&amp;*<b>[x](y)`", "\\*&amp;*<b>[x](y)"),
+            ("`a\nb`", "a b"),
+            ("`a\r\nb`", "a b"),
+            ("`\r\na\r\n`", "a"),
+            ("`a \r\n  b`", "a    b"),
+        ] {
+            let source = format!("前{written}後");
+            assert_eq!(strings(&source), ["前\u{FFFC}後"], "{written:?}");
+            let kind = InlineKind::Code {
+                content: content.to_owned(),
+            };
+            assert_eq!(elements(&source), [(kind, (3, 6), written.to_owned())]);
+        }
+        assert_eq!(elements("# `c`\t\n")[0].2, "`c`");
+        assert_eq!(
+            strings("a\n`b`\n日\n`c`\n"),
+            ["a \u{FFFC}日\u{FFFC}"],
+            "the placeholder is not Japanese"
+        );
+    }
+
+    #[test]
+    fn an_html_tag_is_kept_as_written_and_has_no_width() {
+        let source = "<b>甲</b>a\n<br/>\nb<!-- 乙 -->\\*\n";
+        assert_eq!(strings(source), ["甲a b*"]);
+        let expected = [("<b>", 0), ("</b>", 3), ("<br/>", 5), ("<!-- 乙 -->", 6)];
+        assert_eq!(
+            elements(source),
+            expected.map(|(tag, at)| (raw_html(tag), (at, at), tag.to_owned()))
+        );
+        let source = "> 甲<a\r\n>   href=\"x\">乙\r\n";
+        assert_eq!(strings(source), ["甲乙"]);
+        assert_eq!(elements(source)[0].0, raw_html("<a\n  href=\"x\">"));
+    }
+
+    #[test]
+    fn an_image_leaves_no_text_and_keeps_what_was_written() {
+        let source = "甲![図*x*](img/a%20b.png \"題\")乙![][i]\n\n[i]: <../c d.png>\n";
+        assert_eq!(strings(source), ["甲乙"]);
+        let image = |raw: &str, resolved: &str, alt: &str, title: Option<&str>| {
+            InlineKind::Image(Image {
+                path: ImagePath {
+                    raw: raw.to_owned(),
+                    resolved: ResolvedImagePath::Relative(resolved.to_owned()),
+                },
+                alt: alt.to_owned(),
+                title: title.map(str::to_owned),
+            })
+        };
+        assert_eq!(
+            elements(source),
+            [
+                (
+                    image("img/a%20b.png", "img/a b.png", "図x", Some("題")),
+                    (3, 3),
+                    "![図*x*](img/a%20b.png \"題\")".to_owned()
+                ),
+                (
+                    image("../c d.png", "../c d.png", "", None),
+                    (6, 6),
+                    "![][i]".to_owned()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_alternative_text_is_the_plain_text_of_what_is_inside() {
+        for (written, expected) in [
+            ("図", "図"),
+            ("*a **b*** ~~c~~", "a b c"),
+            ("`a*b` c", "a*b c"),
+            ("\\*a\\] &amp;", "*a] &"),
+            ("<b>a</b>", "a"),
+            ("[a](b) [c][i]", "a c"),
+            ("a ![b ![c](d)](e) f", "a b c f"),
+            ("日\n本", "日本"),
+            ("a\nb", "a b"),
+            ("a\\\nb", "a\nb"),
+            ("a  \nb", "a\nb"),
+            ("a\u{FFFC}b", "a\u{FFFC}b"),
+        ] {
+            for source in [
+                format!("x![{written}](y)z\n\n[i]: j\n"),
+                format!("x![{written}](y)z\n\n[i]: j\n").replace('\n', "\r\n"),
+            ] {
+                assert_eq!(alt(&source), expected, "{source:?}");
+                assert_eq!(strings(&source), ["xz"], "{source:?}");
+                assert_eq!(elements(&source).len(), 1, "{source:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_way_of_writing_an_image_covers_all_of_its_brackets() {
+        for written in ["![i](j)", "![i][i]", "![i][]", "![i]"] {
+            let source = format!("前{written}\\*後\n\n[i]: j\n");
+            assert_eq!(strings(&source), ["前*後"], "{written}");
+            let [(InlineKind::Image(image), (3, 3), found)] = &elements(&source)[..] else {
+                panic!("{written}");
+            };
+            assert_eq!((image.path.raw.as_str(), found.as_str()), ("j", written));
+        }
+    }
+
+    #[test]
+    fn marks_and_breaks_inside_an_alternative_text_are_noted() {
+        assert_eq!(
+            notes("*甲*![a **b**  \nc](d)~~乙~~\n"),
+            [
+                (SyntaxNoteKind::Emphasis, "*甲*".to_owned()),
+                (SyntaxNoteKind::Strong, "**b**".to_owned()),
+                (SyntaxNoteKind::TrailingSpaceBreak, "  ".to_owned()),
+                (SyntaxNoteKind::Strikethrough, "~~乙~~".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_link_comes_before_the_elements_inside_it() {
+        let names = |source: &str| -> Vec<_> {
+            elements(source)
+                .into_iter()
+                .map(|(kind, range, _)| (kind.name(), range))
+                .collect()
+        };
+        assert_eq!(
+            names("<i>[<b>甲`c`![x](y)</b>](z)</i>\n"),
+            [
+                ("link", (0, 6)),
+                ("raw-html", (0, 0)),
+                ("raw-html", (0, 0)),
+                ("code", (3, 6)),
+                ("image", (6, 6)),
+                ("raw-html", (6, 6)),
+                ("raw-html", (6, 6)),
+            ]
+        );
+        assert_eq!(
+            names("[![x](y)](z)\n"),
+            [("link", (0, 0)), ("image", (0, 0))]
+        );
+    }
+
+    #[test]
+    fn headings_cells_and_items_have_elements_of_their_own() {
+        let source =
+            "# [甲](a) `b` #\n\n- <i>[乙](#c)\n\n|`x\\|y`|[d\\|e](f\\|g)|\n|-|-|\n|![h\\|i](j)|\n";
+        assert_eq!(
+            strings(source),
+            ["甲 \u{FFFC}", "乙", "\u{FFFC}", "d|e", "", ""]
+        );
+        let kinds: Vec<_> = elements(source)
+            .into_iter()
+            .map(|(kind, ..)| kind)
+            .collect();
+        let code = |content: &str| InlineKind::Code {
+            content: content.to_owned(),
+        };
+        assert_eq!(
+            kinds[..6],
+            [
+                link("a", None),
+                code("b"),
+                reference("c", false),
+                raw_html("<i>"),
+                code("x|y"),
+                link("f|g", None),
+            ]
+        );
+        assert_eq!(alt(source), "h|i");
+    }
+
     #[test]
     fn line_ends_change_neither_the_text_nor_the_characters_pointed_at() {
         let lines = "# 題 \\*a\\*\n\n甲\na\nb  \n&amp;c\\\n\\*d*e\nf*\n\n> 引用\n> x\n> \\*y  \n> z\n\n\
-                     - 項\n  p\n  q\n\n| \\|r | &lt;s |\n|---|---|\n| t | 日 |\n\n題\nu\nv\n===\n\nw\\\n";
+                     - 項\n  p\n  q `r\n  s` <i\n  t>\n\n| \\|r | &lt;s |\n|---|---|\n| t | 日 |\n\n題\nu\nv\n===\n\n\
+                     [a\nb](c 'd\ne')![f  \ng\nh](i \"j\nk\")\n\nw\\\n";
         let crlf = lines.replace('\n', "\r\n");
         assert_eq!(strings(lines)[..2], ["題 *a*", "甲a b\n&c\n*de f"]);
         let to_crlf = |at: usize| at + lines[..at].matches('\n').count();
@@ -666,7 +1112,15 @@ mod tests {
                 })
                 .collect();
             assert_eq!(moved, right.segments());
-            assert_eq!(left.inlines().len(), right.inlines().len());
+            let moved: Vec<_> = left
+                .inlines()
+                .iter()
+                .map(|inline| Inline {
+                    source: span(to_crlf(inline.source.start), to_crlf(inline.source.end)),
+                    ..inline.clone()
+                })
+                .collect();
+            assert_eq!(moved, right.inlines());
         }
     }
 

@@ -1,10 +1,11 @@
 //! ブロックの読み取り：パーサーのイベントから、入れ子のあるブロックの下書きを作る。
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 use pulldown_cmark::{
-    BlockQuoteKind, BrokenLink, CodeBlockKind, Event, LinkType, Options, Parser, RefDefs, Tag,
-    TagEnd,
+    BlockQuoteKind, BrokenLink, CodeBlockKind, CowStr, Event, LinkType, Options, Parser, RefDefs,
+    Tag, TagEnd,
 };
 
 use super::{Draft, DraftBlock, DraftId, DraftText};
@@ -32,6 +33,8 @@ pub(super) struct InlineEvents<'a> {
 pub(super) fn read<'a>(source: &'a str, start: usize, draft: &mut Draft) -> Vec<InlineEvents<'a>> {
     let mut reader = Reader {
         source,
+        start,
+        lf_codes: None,
         draft,
         open: Vec::new(),
         texts: Vec::new(),
@@ -78,6 +81,10 @@ pub(super) fn read<'a>(source: &'a str, start: usize, draft: &mut Draft) -> Vec<
 
 struct Reader<'a, 'd> {
     source: &'a str,
+    /// 読み始めの位置。
+    start: usize,
+    /// [`codes_across_lines`] の結果。要るときに1回だけ作る。
+    lf_codes: Option<BTreeMap<usize, String>>,
     draft: &'d mut Draft,
     /// 読んでいる途中のブロック。外側から。
     open: Vec<OpenBlock<'a>>,
@@ -149,8 +156,23 @@ impl<'a> Reader<'a, '_> {
                     *task = Some(done);
                 }
             }
+            Event::Code(content) => {
+                let content = self.code_with_line_feeds(content, span);
+                self.inline(Event::Code(content), span);
+            }
             _ => self.inline(event, span),
         }
+    }
+
+    /// パーサーは、コードの中の CRLF を2つの空白にする。LF のときと同じ1つの空白にする。
+    fn code_with_line_feeds(&mut self, content: CowStr<'a>, span: SourceSpan) -> CowStr<'a> {
+        if !self.source[span.start..span.end].contains("\r\n") {
+            return content;
+        }
+        self.lf_codes
+            .get_or_insert_with(|| codes_across_lines(self.source, self.start))
+            .remove(&span.start)
+            .map_or(content, CowStr::from)
     }
 
     fn before_block(&mut self, span: SourceSpan) {
@@ -421,6 +443,32 @@ fn holds_text(kind: &BlockKind) -> bool {
         kind,
         BlockKind::Paragraph | BlockKind::Heading { .. } | BlockKind::TableCell
     )
+}
+
+/// 改行を LF にそろえて読んだときの、行をまたぐコードの中身。鍵は、元のソースでのコードの始まり。
+///
+/// 続く行の頭のどこまでが `> ` や字下げなのかは、パーサーだけが知っている。
+fn codes_across_lines(source: &str, start: usize) -> BTreeMap<usize, String> {
+    let source = &source[start..];
+    let lf_source = source.replace("\r\n", "\n");
+    let mut removed = 0;
+    let mut line_ends = source
+        .match_indices("\r\n")
+        .enumerate()
+        .map(|(before, (at, _))| at - before)
+        .peekable();
+    Parser::new_ext(&lf_source, OPTIONS)
+        .into_offset_iter()
+        .filter_map(|(event, range)| match event {
+            Event::Code(content) if lf_source[range.clone()].contains('\n') => {
+                while line_ends.next_if(|at| *at < range.start).is_some() {
+                    removed += 1;
+                }
+                Some((start + range.start + removed, content.into_string()))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// 参照リンクの定義。同じ名前の定義は、パーサーが最初の1つだけを残す。

@@ -155,7 +155,7 @@ pub struct Image {
 /// 画像のパス。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImagePath {
-    /// ソースに書いたとおりの文字列。
+    /// ソースに書いたとおりの文字列。Markdown のエスケープと文字参照は展開し、`%XX` は復号しない。
     pub raw: String,
     /// 解決した結果。
     pub resolved: ResolvedImagePath,
