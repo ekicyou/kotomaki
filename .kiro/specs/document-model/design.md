@@ -52,7 +52,7 @@
 
 ### Allowed Dependencies
 
-- 外部の crate は、`pulldown-cmark`（既定の機能を切る）と `saphyr`（既定の機能を切る）の2つを足す。使うのは `markdown/` だけとし、公開の API にこれらの型を出さない。
+- 外部の crate は、`pulldown-cmark`（既定の機能を切る）と `saphyr`・`saphyr-parser`（どちらも既定の機能を切る）を足す。`saphyr-parser` は `saphyr` が使っている crate で、直接にも使う。使うのは `markdown/` だけとし、公開の API にこれらの型を出さない。
 - `kotomaki-core` の中の依存の向きは、`report` → `model` → `markdown` → `lint` とする。前のモジュールは、後ろのモジュールを参照しない。`project` を参照するのは、`kotomaki` の `check/body` だけとする。
 - `kotomaki` → `kotomaki-core` の向きだけを許す。
 - `kotomaki-core` はネットワークに接続しない。この spec がファイルシステムに触るのは、画像があるかどうかを確かめる `FsAssetLookup` だけとし、読むだけにする。
@@ -128,7 +128,7 @@ graph TB
 | 小説の設定 | 技術文書の設定と同じパーサーで読み、段落を行で分け、場面転換を置く | 段落と場面転換のほかの要素が、技術文書の設定と同じ規則になる（6.6、6.10）ことを、作りで保証できる |
 | 木の持ち方 | ファイルごとに、ブロックを書かれた順に並べた1本の配列で持ち、番号（`BlockId`）で親と子を引く | 文書の順にたどる処理（照合）と、木をたどる処理（出力）の両方に使える。種類を知らなくても共通の項目を読める |
 | 位置の単位 | 論理テキストの位置は、そのブロックの論理テキストの頭からの UTF-8 のバイト数。ソースの位置は、ファイルの頭からのバイト数で持ち、行と桁は `report` の処理で求める | Rust の文字列と `regex` にそのまま使える。領域を「段落の頭からの相対位置」で持つ案（設計メモ）に合う |
-| YAML | `saphyr` 0.4.1 で読み、言巻の値の型（`MetaValue`）に写す | `serde` で型に写す必要がない。誤りの位置を返す。保守が続いている |
+| YAML | `saphyr-parser` 0.4.1 のイベントを1つずつ読み、言巻の値の型（`MetaValue`）を作る。文字列を数や真偽の値に直すところだけ `saphyr` 0.4.1 を使う | `serde` で型に写す必要がない。誤りの位置を返す。保守が続いている。`saphyr` の読み込みは再帰するので、2KB ほどの入力でもスタックがあふれる。イベントを読めば、入れ子の深さを正しく数えて止められる |
 | 脚注と属性の形 | どちらも `Inline`（論理テキストの範囲＋ソースの範囲＋種類）で表す。1つの型にはまとめない | 「脚注と属性のモデル」の節 |
 
 ### Technology Stack
@@ -138,7 +138,7 @@ graph TB
 | CLI | `kotomaki`（土台は `project-layout`） | 検査のコマンドから本文のリンターを呼ぶ | 土台の API は「`project-layout` に求めること」の節 |
 | エンジン | `kotomaki-core`、Rust edition 2024 | 共通モデル、読み込み、位置の対応、リンター | この spec が足す外部への依存は下の2つ |
 | Markdown のパーサー | `pulldown-cmark` 0.13.6（`default-features = false`） | CommonMark と GFM の構文を読む | MIT。依存は `bitflags`・`memchr`・`unicase`。使うオプションは `ENABLE_TABLES`・`ENABLE_FOOTNOTES`・`ENABLE_STRIKETHROUGH`・`ENABLE_TASKLISTS`・`ENABLE_GFM` |
-| YAML | `saphyr` 0.4.1（`default-features = false`） | front matter を読む | MIT OR Apache-2.0。最低の Rust の版は 1.85。`encoding` の機能を切り、`encoding_rs` への依存を外す |
+| YAML | `saphyr`・`saphyr-parser` 0.4.1（どちらも `default-features = false`） | front matter を読む | MIT OR Apache-2.0。最低の Rust の版は 1.85。`encoding` の機能を切り、`encoding_rs` への依存を外す |
 | テスト | 標準のテストだけ。外部の crate を足さない | ゴールデンテストの比べる処理を自作する | `insta` は使わない |
 
 ## File Structure Plan
@@ -327,7 +327,7 @@ sequenceDiagram
 | Component | Domain/Layer | Intent | Req Coverage | Key Dependencies (P0/P1) | Contracts |
 |-----------|--------------|--------|--------------|--------------------------|-----------|
 | model | 共通モデル | ブロックの木、論理テキストと位置の表、文書の組み立て | 1, 3, 7.5〜7.9, 10.4, 11.3 | report (P0) | Service、State |
-| markdown | 読み込み | Markdown から `ParsedFile` を作る | 2, 4, 5, 6, 7.1〜7.4, 8, 9.1〜9.6, 10, 11, 13, 15.4, 15.5 | pulldown-cmark (P0)、saphyr (P1)、model (P0) | Service |
+| markdown | 読み込み | Markdown から `ParsedFile` を作る | 2, 4, 5, 6, 7.1〜7.4, 8, 9.1〜9.6, 10, 11, 13, 15.4, 15.5 | pulldown-cmark (P0)、saphyr・saphyr-parser (P1)、model (P0) | Service |
 | lint | 検査 | 本文のリンター | 4.5, 9.7〜9.9, 11.8, 12 | model (P0)、report (P0) | Service |
 | kotomaki::check::body | CLI | 本文のリンターを検査のコマンドにつなぐ | 15.1〜15.4 | kotomaki-core (P0)、検査のコマンドの土台 (P0) | Service |
 
@@ -702,7 +702,8 @@ pub fn read_file(input: FileInput<'_>, options: &ReadOptions) -> ParsedFile;
 **front_matter**
 
 - BOM を除いた先頭の行が `---` だけで、後ろに `---` か `...` だけの行があるとき、そのあいだを YAML として読む。閉じる行がなければ front matter にしない。
-- 一番外側がキーと値の表でないとき、キーが重複しているとき、YAML として読めないときは、メタデータを空にして `FrontMatterInvalid` の所見を残す。位置は、YAML のパーサーが返す行と桁（文字の数）から、バイト位置に直して求める。
+- 一番外側がキーと値の表でないとき、キーが重複しているとき、YAML として読めないときは、メタデータを空にして `FrontMatterInvalid` の所見を残す。位置は、YAML のパーサーが返す文字の番号から、バイト位置に直して求める（行と桁は、BOM とファイルの終わりで実際とずれるので使わない）。
+- 入れ子が 32 段を超えるとき、エイリアスを展開した要素が 10,000 個を超えるとき、エイリアスで増えた文字が 1MiB を超えるとき、キーがリストか表のときも、`FrontMatterInvalid` とする。スタックとメモリを使い切らないためである。
 - front matter があったときは、範囲の全体を `BlockKind::Metadata` のブロックにする。論理テキストは作らない。
 
 **blocks**
