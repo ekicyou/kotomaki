@@ -6,7 +6,7 @@ use pulldown_cmark::{Event, LinkType, Tag, TagEnd};
 
 use super::blocks::InlineEvents;
 use super::figure::resolve_path;
-use super::japanese::needs_space;
+use super::japanese::{is_variation_selector, needs_space};
 use super::{Container, Draft, DraftText, Fragment, FragmentKind};
 use crate::model::{
     CODE_PLACEHOLDER, Image, ImagePath, Inline, InlineKind, LogicalText, Segment, SegmentKind,
@@ -408,7 +408,11 @@ impl Builder {
     fn join_lines(&mut self, after: Option<char>, line_end: SourceSpan) {
         let joined =
             matches!(self.segments.last(), Some(last) if last.kind == SegmentKind::Inserted);
-        let before = self.text.chars().next_back().filter(|&c| c != '\n');
+        let before = self
+            .text
+            .chars()
+            .rfind(|&c| !is_variation_selector(c))
+            .filter(|&c| c != '\n');
         if !joined && needs_space(before, after.filter(|&c| c != '\n')) {
             self.push(" ", line_end, SegmentKind::Inserted);
         }
@@ -724,6 +728,18 @@ mod tests {
                 ("b", "b", Verbatim),
             ],
         );
+    }
+
+    #[test]
+    fn a_variation_selector_at_the_line_end_follows_the_character_before_it() {
+        for (source, expected) in [
+            ("葛\u{E0100}\nabc", "葛\u{E0100}abc"),
+            ("神\u{FE00}\nabc", "神\u{FE00}abc"),
+            ("a\u{FE0F}\nabc", "a\u{FE0F} abc"),
+            ("甲\\\n\u{FE00}\nabc", "甲\n\u{FE00}abc"),
+        ] {
+            assert_eq!(texts(&parse(source))[0].as_str(), expected, "{source:?}");
+        }
     }
 
     #[test]

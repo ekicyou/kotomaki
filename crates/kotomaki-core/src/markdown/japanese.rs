@@ -35,6 +35,11 @@ pub(super) fn is_japanese_char(c: char) -> bool {
     RANGES.get(after).is_some_and(|&(first, _)| first <= c)
 }
 
+/// 異体字セレクタかどうかを返す。前の文字の字形を選ぶだけなので、和文かどうかは前の文字で決まる。
+pub(super) fn is_variation_selector(c: char) -> bool {
+    matches!(c, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
+}
+
 /// 改行でつなぐ2つの文字のあいだに、半角の空白を入れるかどうかを返す。
 ///
 /// `None` は、そちら側に文字がないことを表す。
