@@ -1,6 +1,7 @@
 //! 検査：本文のリンター。依存は 報告 → モデル → 読み込み → 検査 の向きの終わりで、前の3つはここを参照しない。
 
 mod asset;
+mod document_rules;
 mod file_rules;
 
 pub use asset::{AssetLookup, AssetStatus, FsAssetLookup};
@@ -93,10 +94,13 @@ pub const RULES: &[Rule] = &[
 /// 文書のファイルの順、ソースの範囲の始め、終わり、種類の名前の順に並べ、範囲のない報告をそのファイルの先頭に置く。
 pub fn lint_document(document: &Document, assets: &dyn AssetLookup) -> Vec<Report> {
     let targets: Vec<_> = document.files().iter().map(Target::new).collect();
-    let found = targets
+    let mut found: Vec<_> = targets
         .iter()
         .map(|target| file_rules::check(target, assets))
         .collect();
+    for (file, report) in document_rules::check(document, &targets) {
+        found[file.0 as usize].push(report);
+    }
     in_order(found)
 }
 

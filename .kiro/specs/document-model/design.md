@@ -915,6 +915,8 @@ impl FsAssetLookup { pub fn new(root: impl Into<std::path::PathBuf>) -> Self; }
 - 同じ名前の脚注の本文が1つのファイルに2つあるときは、参照は最初の本文に結びつき、2つ目は `body/footnote-unused` になる。
 - `body/duplicate-id` の2つ目以降の箇所には、代わりの ID の候補を付ける。候補は、ID ごとに `IdTable::unused_ids` を1つ作り、箇所の順に取り出す。こうすると、ほかの箇所に出した候補と重ならず、箇所が多くても2乗の時間がかからない。候補は、説明の文と `data` の `suggestion` に入れる。本文は書き換えない。
 - 状態が `Ambiguous` の参照は報告しない（12.6）。
+- `body/duplicate-id` と `body/attribute-conflict` の `related` には、ほかの箇所を文書の順に 20 件まで入れる。箇所ごとに必ず1件の報告があるので、位置が抜けることはない。件数を限らないと、箇所の数の2乗の大きさになる。
+- `body/attribute-conflict` は、語が空のものと、語に U+FFFC（コードを置き換えた記号）を含むものを比べない。中身の違うコードが同じ語に見えるためである。
 - `lint_file` は、判定する範囲が「ファイル」の種類だけを返す。`lint_document` は、すべてのファイルの「ファイル」の種類と、「文書」の種類を返す。
 
 **Implementation Notes**

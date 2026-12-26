@@ -7,7 +7,7 @@ use kotomaki_core::lint::{
 };
 use kotomaki_core::markdown::{FileInput, ReadOptions, read_file};
 use kotomaki_core::model::{Document, ParsedFile};
-use kotomaki_core::report::{LineIndex, ProjectPath, Report, Severity};
+use kotomaki_core::report::{LineIndex, ProjectPath, Report, Severity, TextRange};
 use serde_json::json;
 
 /// 決めたパスの画像だけがある、メモリの上の AssetLookup。
@@ -640,4 +640,316 @@ fn a_name_in_a_real_folder_has_to_match_in_case() {
             Some("本文/a.PNG".to_owned())
         )]
     );
+}
+
+const DUPLICATE: &str = "body/duplicate-id";
+const UNRESOLVED: &str = "body/unresolved-reference";
+const CONFLICT: &str = "body/attribute-conflict";
+
+fn lint_texts(files: &[(&str, &str)]) -> Vec<Report> {
+    let files: Vec<_> = files
+        .iter()
+        .map(|(path, source)| (*path, source.as_bytes()))
+        .collect();
+    lint_all(&files)
+}
+
+/// 報告の種類と、`パス:行 ソースの切り出し` の形の場所と、関係する場所の列。
+fn places_of(files: &[(&str, &str)]) -> Vec<(&'static str, String, Vec<String>)> {
+    let place = |path: &ProjectPath, range: Option<TextRange>| {
+        let (_, source) = files
+            .iter()
+            .find(|(name, _)| *name == path.as_str())
+            .unwrap();
+        let range = range.unwrap();
+        assert_eq!(
+            range,
+            LineIndex::new(source).range(range.start.offset..range.end.offset)
+        );
+        let written = &source[range.start.offset..range.end.offset];
+        format!("{}:{} {written}", path.as_str(), range.start.line)
+    };
+    lint_texts(files)
+        .iter()
+        .map(|report| {
+            let rule = RULES.iter().find(|rule| rule.code == report.code).unwrap();
+            assert_eq!(report.severity, rule.severity);
+            let related = report.related.iter();
+            (
+                rule.code.as_str(),
+                place(&report.path, report.range),
+                related
+                    .map(|related| place(&related.path, related.range))
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+#[track_caller]
+fn assert_places(files: &[(&str, &str)], expected: &[(&str, &str, &[&str])]) {
+    let found = places_of(files);
+    let found: Vec<_> = found
+        .iter()
+        .map(|(code, place, related)| {
+            let related: Vec<_> = related.iter().map(String::as_str).collect();
+            (*code, place.as_str(), related)
+        })
+        .collect();
+    let expected: Vec<_> = expected
+        .iter()
+        .map(|(code, place, related)| (*code, *place, related.to_vec()))
+        .collect();
+    assert_eq!(found, expected, "{files:?}");
+}
+
+fn suggestions(reports: &[Report]) -> Vec<Option<&str>> {
+    reports
+        .iter()
+        .map(|report| report.data.get("suggestion")?.as_str())
+        .collect()
+}
+
+#[test]
+fn reports_every_place_of_a_duplicated_id_with_the_other_places() {
+    let files = [
+        ("b.md", "# 題 {#a}\n\n[語]{#a}と[](#a)\n"),
+        ("a.md", "前\n\n![図](https://a.b/c){#a}\n\n段落{#b}\n"),
+    ];
+    let (first, second, third) = ("b.md:1 a", "b.md:3 {#a}", "a.md:3 a");
+    assert_places(
+        &files,
+        &[
+            (DUPLICATE, first, &[second, third]),
+            (DUPLICATE, second, &[first, third]),
+            (DUPLICATE, third, &[first, second]),
+        ],
+    );
+    let reports = lint_texts(&files);
+    assert_eq!(suggestions(&reports), [None, Some("a-2"), Some("a-3")]);
+    let messages: Vec<_> = reports.iter().map(|report| &report.message).collect();
+    assert_eq!(
+        messages,
+        [
+            "固定ID「a」が、文書の中で重なっています",
+            "固定ID「a」が、文書の中で重なっています。代わりに「a-2」を使えます",
+            "固定ID「a」が、文書の中で重なっています。代わりに「a-3」を使えます",
+        ]
+    );
+    assert_eq!(
+        serde_json::to_value(&reports[1].related[1]).unwrap()["message"],
+        "同じ固定ID を書いた箇所"
+    );
+}
+
+#[test]
+fn suggested_ids_are_unused_and_differ_from_each_other() {
+    let source = "{#a}\n\n{#a}\n\n{#a-2}\n\n{#a}\n\n{#a-2}\n\n{#a-4}\n\n{#A}\n";
+    assert_eq!(
+        suggestions(&lint_texts(&[("a.md", source)])),
+        [None, Some("a-3"), None, Some("a-5"), Some("a-2-2")]
+    );
+}
+
+#[test]
+fn ids_that_differ_are_not_duplicates() {
+    assert_places(&[("a.md", "{#a}\n\n{#A}\n"), ("b.md", "{#a-2}\n")], &[]);
+}
+
+#[test]
+fn reports_a_reference_to_an_id_that_no_file_has() {
+    let files = [
+        ("a.md", "[甲](#b)と[](#無い)\n"),
+        ("b.md", "# 題 {#b}\n\n[乙](#B)と[丙](#)と`[](#x)`\n"),
+    ];
+    assert_places(
+        &files,
+        &[
+            (UNRESOLVED, "a.md:1 [](#無い)", &[]),
+            (UNRESOLVED, "b.md:3 [乙](#B)", &[]),
+        ],
+    );
+    let reports = lint_texts(&files);
+    assert_eq!(
+        reports[0].message,
+        "参照が指す固定ID「無い」が、文書の中にありません"
+    );
+    assert!(reports[0].data.is_empty());
+}
+
+#[test]
+fn reports_every_declaration_of_a_word_whose_values_differ() {
+    let files = [
+        (
+            "b.md",
+            "[岡本]{@ 読み=おかもと 分類=人物}と[岡本]{@ 読み=おかほん}\n",
+        ),
+        (
+            "a.md",
+            "> [岡本]{@ 読み=おかもと}\n\n[岡本]{@ 分類=人物}と[岡本]{読み=x}と[岡田]{@ 読み=y}\n",
+        ),
+    ];
+    let first = "b.md:1 [岡本]{@ 読み=おかもと 分類=人物}";
+    let second = "b.md:1 [岡本]{@ 読み=おかほん}";
+    let third = "a.md:1 [岡本]{@ 読み=おかもと}";
+    assert_places(
+        &files,
+        &[
+            (CONFLICT, first, &[second, third]),
+            (CONFLICT, second, &[first, third]),
+            (CONFLICT, third, &[first, second]),
+        ],
+    );
+    let reports = lint_texts(&files);
+    for report in &reports {
+        assert_eq!(
+            report.message,
+            "語「岡本」の属性「読み」の値が、宣言によって違います"
+        );
+        assert_eq!(report.related[0].message, "同じ語の宣言");
+        assert!(report.data.is_empty());
+    }
+}
+
+#[test]
+fn a_declaration_with_two_conflicting_attributes_has_one_report() {
+    let files = [(
+        "a.md",
+        "[語]{@ 分類=a 読み=b}\n\n[語]{@ 読み=c}\n\n[語]{@ 読み=b 分類=d}\n",
+    )];
+    let first = "a.md:1 [語]{@ 分類=a 読み=b}";
+    let second = "a.md:3 [語]{@ 読み=c}";
+    let third = "a.md:5 [語]{@ 読み=b 分類=d}";
+    assert_places(
+        &files,
+        &[
+            (CONFLICT, first, &[second, third]),
+            (CONFLICT, second, &[first, third]),
+            (CONFLICT, third, &[first, second]),
+        ],
+    );
+    let reports = lint_texts(&files);
+    let messages: Vec<_> = reports.iter().map(|report| &report.message).collect();
+    assert_eq!(
+        messages,
+        [
+            "語「語」の属性「分類」「読み」の値が、宣言によって違います",
+            "語「語」の属性「読み」の値が、宣言によって違います",
+            "語「語」の属性「読み」「分類」の値が、宣言によって違います",
+        ]
+    );
+}
+
+#[test]
+fn declarations_that_do_not_contradict_have_no_report() {
+    for source in [
+        "[語]{@ 読み=a}と[語]{@ 読み=a}\n",
+        "[語]{@ 読み=a}と[語]{@ 分類=b}\n",
+        "[語]{読み=a}と[語]{読み=b}と[語]{@ 読み=c}\n",
+        "[甲乙]{@ 読み=a}と[乙甲]{@ 読み=b}と[甲]{@ 読み=c}\n",
+        "[]{@ 読み=a}と[]{@ 読み=b}\n",
+        "[`a`]{@ 読み=a}と[`b`]{@ 読み=b}\n",
+        "[甲`a`乙]{@ 読み=a}と[甲`b`乙]{@ 読み=b}\n",
+    ] {
+        assert_places(&[("a.md", source)], &[]);
+    }
+}
+
+#[test]
+fn a_code_beside_a_word_does_not_hide_a_conflict() {
+    assert_places(
+        &[("a.md", "`a`[語]{@ 読み=a}`b`\n\n[語]{@ 読み=b}`c`\n")],
+        &[
+            (
+                CONFLICT,
+                "a.md:1 [語]{@ 読み=a}",
+                &["a.md:3 [語]{@ 読み=b}"],
+            ),
+            (
+                CONFLICT,
+                "a.md:3 [語]{@ 読み=b}",
+                &["a.md:1 [語]{@ 読み=a}"],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_long_word_is_cut_in_the_message() {
+    let twenty = "𠮟る".repeat(10);
+    for (word, shown) in [
+        (twenty.clone(), twenty.clone()),
+        (format!("{twenty}x"), format!("{twenty}…")),
+        ("甲\\\n乙".to_owned(), "甲 乙".to_owned()),
+    ] {
+        let source = format!("[{word}]{{@ 読み=a}}\n\n[{word}]{{@ 読み=b}}\n");
+        let reports = lint_texts(&[("a.md", &source)]);
+        let message = format!("語「{shown}」の属性「読み」の値が、宣言によって違います");
+        assert_eq!(reports.len(), 2, "{source:?}");
+        assert_eq!(reports[0].message, message);
+        assert_eq!(reports[1].message, message);
+    }
+}
+
+#[test]
+fn related_places_are_the_first_twenty_others_in_the_order_of_the_document() {
+    let ids = "{#a}\n\n".repeat(22);
+    let words: String = (0..22)
+        .map(|n| format!("[語]{{@ 読み={n} 分類={n}}}\n\n"))
+        .collect();
+    for source in [ids, words] {
+        let reports = lint_texts(&[("a.md", &source)]);
+        assert_eq!(reports.len(), 22);
+        for (at, report) in reports.iter().enumerate() {
+            let lines: Vec<_> = report
+                .related
+                .iter()
+                .map(|related| related.range.unwrap().start.line)
+                .collect();
+            let others = (0..22).filter(|other| *other != at).take(20);
+            let expected: Vec<_> = others.map(|other| 2 * other + 1).collect();
+            assert_eq!(lines, expected);
+        }
+    }
+}
+
+#[test]
+fn a_single_file_is_not_checked_for_problems_of_the_document() {
+    let source = "{#a}\n\n{#a}\n\n[](#x)\n\n[語]{@ 読み=a}と[語]{@ 読み=b}\n";
+    assert_eq!(lint_one("a.md", source.as_bytes()), []);
+    let reports = lint_texts(&[("a.md", source)]);
+    let codes: Vec<_> = reports.iter().map(|report| report.code.as_str()).collect();
+    assert_eq!(
+        codes,
+        [DUPLICATE, DUPLICATE, UNRESOLVED, CONFLICT, CONFLICT]
+    );
+    assert_eq!(reports, lint_texts(&[("a.md", source)]));
+}
+
+#[test]
+fn handles_many_duplicated_ids() {
+    let count = 5_000;
+    let reports = lint_texts(&[("a.md", &"{#a}\n\n".repeat(count))]);
+    assert_eq!(reports.len(), count);
+    let last = format!("a-{count}");
+    assert_eq!(suggestions(&reports).last().unwrap(), &Some(last.as_str()));
+}
+
+/// 同じ長さの長い語が、段落ごとに深さの数だけ入れ子になる。
+#[test]
+fn handles_deeply_nested_words_of_equal_length() {
+    let depth = 20_000;
+    let nested = |value: &str| {
+        let close = format!("x]{{@ a={value}}}\n");
+        let (open, filler) = ("[".repeat(depth), "x".repeat(12 * depth));
+        format!("{open}{filler}{}\n", close.repeat(depth))
+    };
+    let source = nested("b") + &nested("c");
+    let reports = lint_texts(&[("a.md", &source)]);
+    assert_eq!(reports.len(), 2 * depth);
+    for report in &reports {
+        assert_eq!(report.code.as_str(), CONFLICT);
+        assert_eq!(report.related.len(), 1);
+        assert!(report.message.len() < 200);
+    }
 }
