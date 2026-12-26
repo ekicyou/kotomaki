@@ -1,9 +1,14 @@
 //! ブロックの読み取り：パーサーのイベントから、入れ子のあるブロックの下書きを作る。
 
-use pulldown_cmark::{BlockQuoteKind, Event, Options, Parser, Tag, TagEnd};
+use std::cell::RefCell;
+
+use pulldown_cmark::{
+    BlockQuoteKind, BrokenLink, CodeBlockKind, Event, LinkType, Options, Parser, RefDefs, Tag,
+    TagEnd,
+};
 
 use super::{Draft, DraftBlock, DraftId, DraftText};
-use crate::model::{AlertKind, BlockKind, SourceSpan, SyntaxNote, SyntaxNoteKind};
+use crate::model::{AlertKind, BlockKind, LinkDefinition, SourceSpan, SyntaxNote, SyntaxNoteKind};
 
 const OPTIONS: Options = Options::ENABLE_TABLES
     .union(Options::ENABLE_FOOTNOTES)
@@ -22,21 +27,51 @@ pub(super) struct InlineEvents<'a> {
 
 /// ソースの start から後ろを読み、ブロックと参照リンクの定義を下書きに足す。文字を持つブロックごとのイベントの列を返す。
 ///
-/// ブロックの範囲は、最後の行の改行と、後ろの空行を含まない。行末の空白は含む。
+/// ブロックと定義の範囲は、最後の行の改行と、後ろの空行を含まない。行末の空白は含む。
+/// コードと HTML の中身は、行の頭の `> ` と字下げを除き、行の終わりを CRLF でも `\n` にした文字列とする。
 pub(super) fn read<'a>(source: &'a str, start: usize, draft: &mut Draft) -> Vec<InlineEvents<'a>> {
     let mut reader = Reader {
         source,
         draft,
         open: Vec::new(),
-        skipping: 0,
         texts: Vec::new(),
     };
-    for (event, range) in Parser::new_ext(&source[start..], OPTIONS).into_offset_iter() {
+    let undefined = RefCell::new(Vec::new());
+    let on_undefined = |link: BrokenLink<'_>| {
+        let end = start
+            + match link.link_type {
+                LinkType::Reference => link.span.end,
+                // パーサーの範囲は、後ろの `[]` を含まない。
+                LinkType::Collapsed if source[start + link.span.end..].starts_with("[]") => {
+                    link.span.end + "[]".len()
+                }
+                _ => return None,
+            };
+        undefined.borrow_mut().push(SyntaxNote {
+            kind: SyntaxNoteKind::UndefinedLinkReference {
+                label: link.reference.into_string(),
+            },
+            source: SourceSpan {
+                start: start + link.span.start,
+                end,
+            },
+        });
+        None
+    };
+    let events =
+        Parser::new_with_broken_link_callback(&source[start..], OPTIONS, Some(on_undefined))
+            .into_offset_iter();
+    reader.draft.link_definitions = link_definitions(source, start, events.reference_definitions());
+    for (event, range) in events {
         let span = SourceSpan {
             start: start + range.start,
             end: start + range.end,
         };
         reader.event(event, span);
+        // パーサーは、ブロックの中の文字の最初のイベントを返す前に、そのブロックの分をまとめて知らせる。
+        if let Some(block) = reader.open.last_mut() {
+            block.undefined.append(&mut undefined.borrow_mut());
+        }
     }
     reader.texts
 }
@@ -46,8 +81,6 @@ struct Reader<'a, 'd> {
     draft: &'d mut Draft,
     /// 読んでいる途中のブロック。外側から。
     open: Vec<OpenBlock<'a>>,
-    /// 読み飛ばしている要素の入れ子の深さ。0 なら読み飛ばしていない。
-    skipping: usize,
     texts: Vec<InlineEvents<'a>>,
 }
 
@@ -57,9 +90,13 @@ struct OpenBlock<'a> {
     parsed: SourceSpan,
     /// リスト項目に直に書いた文字を包む段落。パーサーのイベントには始めも終わりもない。
     implicit: bool,
+    /// 字下げだけで書いたコードブロック。
+    indented: bool,
     children: Vec<DraftId>,
     last_child: Option<ChildEnd>,
     events: Vec<(Event<'a>, SourceSpan)>,
+    /// パーサーが知らせた、定義のない参照リンク。
+    undefined: Vec<SyntaxNote>,
 }
 
 #[derive(Clone, Copy)]
@@ -70,25 +107,11 @@ struct ChildEnd {
     trimmed: usize,
 }
 
-enum Role {
-    Block(BlockKind),
-    Skipped,
-    Inline,
-}
-
 impl<'a> Reader<'a, '_> {
     fn event(&mut self, event: Event<'a>, mut span: SourceSpan) {
-        if self.skipping > 0 {
-            match event {
-                Event::Start(_) => self.skipping += 1,
-                Event::End(_) => self.skipping -= 1,
-                _ => {}
-            }
-            return;
-        }
         match event {
-            Event::Start(tag) => match role(&tag) {
-                Role::Block(kind) => {
+            Event::Start(tag) => match block_kind(&tag) {
+                Some(kind) => {
                     if matches!(kind, BlockKind::List { .. } | BlockKind::ListItem { .. }) {
                         span.start = marker_start(self.source, span);
                     }
@@ -98,18 +121,11 @@ impl<'a> Reader<'a, '_> {
                         self.loosen_list();
                     }
                     self.open(kind, span, false);
+                    if let Some(block) = self.open.last_mut() {
+                        block.indented = matches!(tag, Tag::CodeBlock(CodeBlockKind::Indented));
+                    }
                 }
-                Role::Skipped => {
-                    self.before_block(span);
-                    self.skipping = 1;
-                    let trimmed = if tag.to_end() == TagEnd::FootnoteDefinition {
-                        trim_blank_lines(self.source, span).unwrap_or(span.start)
-                    } else {
-                        trim_last_newline(self.source, span)
-                    };
-                    self.child_ended(span.end, trimmed);
-                }
-                Role::Inline => self.inline(Event::Start(tag), span),
+                None => self.inline(Event::Start(tag), span),
             },
             Event::End(tag) if is_inline(tag) => self.inline(Event::End(tag), span),
             Event::End(_) => {
@@ -152,19 +168,38 @@ impl<'a> Reader<'a, '_> {
                     span.start = span.start.min(span.end);
                 }
             }
+            // パーサーの範囲は、後ろの空行の字下げを含むことがある。中身の行を読むたびに広げる。
+            BlockKind::HtmlBlock { .. } => span.end = span.start,
             _ => {}
         }
         self.open.push(OpenBlock {
             kind,
             parsed: span,
             implicit,
+            indented: false,
             children: Vec::new(),
             last_child: None,
             events: Vec::new(),
+            undefined: Vec::new(),
         });
     }
 
     fn inline(&mut self, event: Event<'a>, span: SourceSpan) {
+        if let (Some(block), Event::Text(line) | Event::Html(line)) = (self.open.last_mut(), &event)
+        {
+            match &mut block.kind {
+                BlockKind::CodeBlock { content, .. } => {
+                    content.push_str(line);
+                    return;
+                }
+                BlockKind::HtmlBlock { content } => {
+                    content.push_str(line);
+                    block.parsed.end = span.end;
+                    return;
+                }
+                _ => {}
+            }
+        }
         if !self
             .open
             .last()
@@ -203,7 +238,7 @@ impl<'a> Reader<'a, '_> {
             end: self.trimmed_end(&block),
         };
         let written = &self.source[source.start..source.end];
-        let mut notes = Vec::new();
+        let mut notes = undefined_references(self.source, &block.events, block.undefined);
         let mut content_start = 0;
         match block.kind {
             BlockKind::Heading { .. } => match atx_content_start(written) {
@@ -217,6 +252,10 @@ impl<'a> Reader<'a, '_> {
                 content_start = written.len() - written.trim_start_matches([' ', '\t']).len();
             }
             BlockKind::BlockQuote => notes.extend(self.unknown_alert(&block.children)),
+            BlockKind::CodeBlock { .. } if block.indented => notes.push(SyntaxNote {
+                kind: SyntaxNoteKind::IndentedCode,
+                source,
+            }),
             _ => {}
         }
         let text = holds_text(&block.kind).then(|| DraftText {
@@ -252,7 +291,7 @@ impl<'a> Reader<'a, '_> {
 
     fn trimmed_end(&self, block: &OpenBlock<'_>) -> usize {
         match block.kind {
-            BlockKind::List { .. } | BlockKind::ListItem { .. } => {
+            BlockKind::List { .. } | BlockKind::ListItem { .. } | BlockKind::Footnote { .. } => {
                 // 子の範囲を読み直さない。深い入れ子の後ろに長い空行が続いても、時間が入れ子の深さに比例して増えない。
                 let from = block
                     .last_child
@@ -263,6 +302,9 @@ impl<'a> Reader<'a, '_> {
                 };
                 trim_blank_lines(self.source, rest)
                     .unwrap_or_else(|| block.last_child.map_or(from, |child| child.trimmed))
+            }
+            BlockKind::CodeBlock { .. } | BlockKind::HtmlBlock { .. } => {
+                trim_last_newline(self.source, block.parsed)
             }
             _ => trim_newlines(self.source, block.parsed),
         }
@@ -316,8 +358,8 @@ impl<'a> Reader<'a, '_> {
     }
 }
 
-fn role(tag: &Tag<'_>) -> Role {
-    Role::Block(match tag {
+fn block_kind(tag: &Tag<'_>) -> Option<BlockKind> {
+    Some(match tag {
         Tag::Paragraph => BlockKind::Paragraph,
         Tag::Heading { level, .. } => BlockKind::Heading {
             level: *level as u8,
@@ -342,8 +384,22 @@ fn role(tag: &Tag<'_>) -> Role {
         Tag::TableHead => BlockKind::TableRow { header: true },
         Tag::TableRow => BlockKind::TableRow { header: false },
         Tag::TableCell => BlockKind::TableCell,
-        tag if is_inline(tag.to_end()) => return Role::Inline,
-        _ => return Role::Skipped,
+        Tag::CodeBlock(kind) => BlockKind::CodeBlock {
+            language: match kind {
+                CodeBlockKind::Fenced(info) => {
+                    info.split_ascii_whitespace().next().map(str::to_owned)
+                }
+                CodeBlockKind::Indented => None,
+            },
+            content: String::new(),
+        },
+        Tag::HtmlBlock => BlockKind::HtmlBlock {
+            content: String::new(),
+        },
+        Tag::FootnoteDefinition(label) => BlockKind::Footnote {
+            label: label.to_string(),
+        },
+        _ => return None,
     })
 }
 
@@ -365,6 +421,77 @@ fn holds_text(kind: &BlockKind) -> bool {
         kind,
         BlockKind::Paragraph | BlockKind::Heading { .. } | BlockKind::TableCell
     )
+}
+
+/// 参照リンクの定義。同じ名前の定義は、パーサーが最初の1つだけを残す。
+fn link_definitions(source: &str, start: usize, definitions: &RefDefs<'_>) -> Vec<LinkDefinition> {
+    let mut definitions: Vec<_> = definitions
+        .iter()
+        .map(|(label, definition)| {
+            let end = start + definition.span.end;
+            let rest = &source[end..];
+            LinkDefinition {
+                label: label.to_owned(),
+                destination: definition.dest.to_string(),
+                title: definition.title.as_ref().map(|title| title.to_string()),
+                source: SourceSpan {
+                    start: start + definition.span.start,
+                    end: end + rest.find(['\n', '\r']).unwrap_or(rest.len()),
+                },
+            }
+        })
+        .collect();
+    definitions.sort_by_key(|definition| definition.source);
+    definitions
+}
+
+/// 定義のない参照リンクの所見。パーサーは `[甲][乙](url)` の `[甲][乙]` と `[甲]\[乙]` も知らせるので、
+/// 2つ目の角括弧をリンク・画像・コード・HTML のタグが使ったものと、エスケープしたものを除く。
+fn undefined_references(
+    source: &str,
+    events: &[(Event<'_>, SourceSpan)],
+    mut undefined: Vec<SyntaxNote>,
+) -> Vec<SyntaxNote> {
+    if undefined.is_empty() {
+        return undefined;
+    }
+    let elements: Vec<_> = events
+        .iter()
+        .filter(|(event, _)| {
+            matches!(
+                event,
+                Event::Start(Tag::Link { .. } | Tag::Image { .. })
+                    | Event::Code(_)
+                    | Event::InlineHtml(_)
+            )
+        })
+        .map(|(_, span)| *span)
+        .collect();
+    undefined.retain(|note| {
+        let bracket = last_bracket(source, note.source);
+        if !source[note.source.start..bracket].ends_with(']') {
+            return false;
+        }
+        let first = elements.partition_point(|element| element.start < bracket);
+        !elements[first..]
+            .iter()
+            .take_while(|element| element.start < note.source.end)
+            .any(|element| element.end > note.source.end)
+    });
+    undefined
+}
+
+/// 範囲の中の、エスケープしていない最後の `[` の位置。
+fn last_bracket(source: &str, span: SourceSpan) -> usize {
+    let written = &source[span.start..span.end];
+    written
+        .rmatch_indices('[')
+        .map(|(at, _)| at)
+        .find(|&at| {
+            let before = &written[..at];
+            (before.len() - before.trim_end_matches('\\').len()).is_multiple_of(2)
+        })
+        .map_or(span.start, |at| span.start + at)
 }
 
 /// リストや項目の記号の始まり。パーサーは、記号の位置から字下げの桁数を引いた位置を返す。
@@ -828,12 +955,12 @@ mod tests {
             let found: Vec<_> = file
                 .notes()
                 .iter()
-                .map(|note| {
+                .filter_map(|note| {
                     let SyntaxNoteKind::UnknownAlert { name } = &note.kind else {
-                        panic!("{:?}", note.kind);
+                        return None;
                     };
                     let written = &source[note.source.start..note.source.end];
-                    (name.as_str(), written.to_owned())
+                    Some((name.as_str(), written.to_owned()))
                 })
                 .collect();
             assert_eq!(found, expected, "{source:?}");
@@ -920,14 +1047,14 @@ mod tests {
     }
 
     #[test]
-    fn text_around_code_html_and_footnotes_is_still_read() {
+    fn blocks_that_hold_no_text_do_not_hide_the_text_around_them() {
         for (source, expected) in [
             ("前\n\n```\nx\n```\n\n後\n", vec!["前", "後"]),
             ("- 前\n  ```\n  x\n  ```\n  後\n", vec!["前", "後"]),
             ("- <div>\n  x\n  </div>\n\n  後\n", vec!["後"]),
             (
                 "前[^1]\n\n[^1]: 注 *x*\n\n    - 項\n\n後\n",
-                vec!["前[^1]", "後"],
+                vec!["前[^1]", "注 *x*", "項", "後"],
             ),
         ] {
             let paragraphs: Vec<_> = outline(source)
@@ -936,6 +1063,323 @@ mod tests {
                 .collect();
             assert_eq!(paragraphs, expected, "{source:?}");
         }
+    }
+
+    #[test]
+    fn a_code_block_has_its_language_and_content() {
+        for (source, language, content) in [
+            ("```rust\nfn a() {}\n```\n", Some("rust"), "fn a() {}\n"),
+            ("~~~ \trust,ignore  題\n~~~", Some("rust,ignore"), ""),
+            ("```\nx\n```\n", None, "x\n"),
+            ("```  \n\nx\n\n", None, "\nx\n\n"),
+            ("```\nx", None, "x"),
+            ("  ```\n   x\n  ```\n", None, " x\n"),
+            ("> - ```\n>   a\n>\n>     b\n>   ```\n", None, "a\n\n  b\n"),
+            ("- 甲\n\n\t```\n\tx\n\t\ty\n\t```\n", None, "x\n\ty\n"),
+            (
+                "```\n*a* [b][c] \\* &amp;\n```\n",
+                None,
+                "*a* [b][c] \\* &amp;\n",
+            ),
+            ("    a\n\n      b\n\n後\n", None, "a\n\n  b\n"),
+            ("-\t\ta\n", None, "  a\n"),
+        ] {
+            for newline in ["\n", "\r\n"] {
+                let source = source.replace('\n', newline);
+                let file = parse(&source);
+                let found = file.blocks().iter().find(|b| b.kind.name() == "code-block");
+                let expected = BlockKind::CodeBlock {
+                    language: language.map(str::to_owned),
+                    content: content.to_owned(),
+                };
+                let found = found.expect(&source);
+                assert_eq!(found.kind, expected, "{source:?}");
+                assert_eq!(found.text, None);
+            }
+        }
+    }
+
+    #[test]
+    fn an_html_block_keeps_the_written_string() {
+        for (source, content) in [
+            (
+                "<div class=\"a\">\n*x* &amp;\n</div>\n\n後\n",
+                "<div class=\"a\">\n*x* &amp;\n</div>\n",
+            ),
+            ("<!-- 甲\n\n乙 -->\n後\n", "<!-- 甲\n\n乙 -->\n"),
+            ("> <div>\n>   x\n> </div>\n", "<div>\n  x\n</div>\n"),
+            ("- <div>\n  x\n  </div>", "<div>\nx\n</div>"),
+        ] {
+            for newline in ["\n", "\r\n"] {
+                let source = source.replace('\n', newline);
+                let file = parse(&source);
+                let found = file.blocks().iter().find(|b| b.kind.name() == "html-block");
+                let expected = BlockKind::HtmlBlock {
+                    content: content.to_owned(),
+                };
+                let found = found.expect(&source);
+                assert_eq!(found.kind, expected, "{source:?}");
+                assert_eq!(found.text, None);
+            }
+        }
+    }
+
+    #[test]
+    fn ranges_of_code_and_html_end_with_their_last_line() {
+        assert_outline(
+            "```\nx\n```  \n\n    a\n\n    b  \n\n\n<div>\n\n<!--\n\n",
+            &[
+                (0, "code-block", "```\nx\n```  "),
+                (0, "code-block", "a\n\n    b  "),
+                (0, "html-block", "<div>"),
+                (0, "html-block", "<!--\n"),
+            ],
+        );
+        assert_outline("```\nx\n\n\n", &[(0, "code-block", "```\nx\n\n")]);
+        for newline in ["\n", "\r\n"] {
+            let source = format!("- <div>{newline}   {newline}- 甲{newline}");
+            assert_eq!(outline(&source)[2].2, "<div>", "{source:?}");
+            assert_eq!(lists_are_tight(&source), [false], "{source:?}");
+        }
+    }
+
+    #[test]
+    fn notes_only_code_written_with_indentation() {
+        for (source, expected) in [
+            ("```\nx\n```\n", None),
+            ("- ```\n  x\n  ```\n", None),
+            ("    a\n    b\n", Some("a\n    b")),
+            ("- 甲\n\n\t\tx\n", Some("x")),
+        ] {
+            let file = parse(source);
+            let found: Vec<_> = file
+                .notes()
+                .iter()
+                .map(|note| {
+                    assert_eq!(note.kind, SyntaxNoteKind::IndentedCode);
+                    &source[note.source.start..note.source.end]
+                })
+                .collect();
+            assert_eq!(found, Vec::from_iter(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn a_footnote_holds_the_blocks_of_its_body() {
+        assert_outline(
+            "甲[^注]\n\n[^注]: 一\n二\n\n    三\n\n    - 四\n\n\n後\n",
+            &[
+                (0, "paragraph", "甲[^注]"),
+                (0, "footnote", "[^注]: 一\n二\n\n    三\n\n    - 四"),
+                (1, "paragraph", "一\n二"),
+                (1, "paragraph", "三"),
+                (1, "list", "- 四"),
+                (2, "list-item", "- 四"),
+                (3, "paragraph", "四"),
+                (0, "paragraph", "後"),
+            ],
+        );
+        assert_outline(
+            "> [^a]: 一\n>\n>     ```\n>     x\n>     ```\n>\n> 後\n",
+            &[
+                (
+                    0,
+                    "block-quote",
+                    "> [^a]: 一\n>\n>     ```\n>     x\n>     ```\n>\n> 後",
+                ),
+                (1, "footnote", "[^a]: 一\n>\n>     ```\n>     x\n>     ```"),
+                (2, "paragraph", "一"),
+                (2, "code-block", "```\n>     x\n>     ```"),
+                (1, "paragraph", "後"),
+            ],
+        );
+        assert_outline(
+            "[^a]:\n\n[^b]: [r]: x\n\n[^c]: ```\n\n\n",
+            &[
+                (0, "footnote", "[^a]:"),
+                (0, "footnote", "[^b]: [r]: x"),
+                (0, "footnote", "[^c]: ```\n\n"),
+                (1, "code-block", "```\n\n"),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_footnote_has_the_label_written_in_the_source() {
+        let labels: Vec<_> = parse("[^Note 1]: 一\n[^注]: 二\n[^注]: 三\n")
+            .blocks()
+            .iter()
+            .filter_map(|block| match &block.kind {
+                BlockKind::Footnote { label } => Some(label.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(labels, ["Note 1", "注", "注"]);
+    }
+
+    fn definitions(source: &str) -> Vec<(String, String, Option<String>, String)> {
+        parse(source)
+            .link_definitions()
+            .iter()
+            .map(|definition| {
+                let SourceSpan { start, end } = definition.source;
+                (
+                    definition.label.clone(),
+                    definition.destination.clone(),
+                    definition.title.clone(),
+                    source[start..end].to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn keeps_link_definitions_in_written_order() {
+        for newline in ["\n", "\r\n"] {
+            let written = |text: &str| -> String { text.replace('\n', newline) };
+            let source = written(
+                "  [Zeta]: z.md  \n[甲]: <a b> \"題\"\n\n> - [m]: m '一\n>   二' \n\n[^1]: [注]: &amp;\\*\n\n[b]:\n  b",
+            );
+            let expected = [
+                ("Zeta", "z.md", None, "[Zeta]: z.md  "),
+                ("甲", "a b", Some("題"), "[甲]: <a b> \"題\""),
+                ("m", "m", Some("一\n二"), "[m]: m '一\n>   二' "),
+                ("注", "&*", None, "[注]: &amp;\\*"),
+                ("b", "b", None, "[b]:\n  b"),
+            ];
+            let expected: Vec<_> = expected
+                .into_iter()
+                .map(|(label, destination, title, text)| {
+                    let title = title.map(str::to_owned);
+                    (
+                        label.to_owned(),
+                        destination.to_owned(),
+                        title,
+                        written(text),
+                    )
+                })
+                .collect();
+            assert_eq!(definitions(&source), expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn keeps_only_the_first_of_definitions_with_the_same_label() {
+        let found = definitions("[Foo]: 1\n[foo]: 2\n[bar]: 3\n[FOO]: 4\n");
+        let found: Vec<_> = found.iter().map(|d| (&*d.0, &*d.1)).collect();
+        assert_eq!(found, [("Foo", "1"), ("bar", "3")]);
+    }
+
+    #[test]
+    fn positions_of_definitions_and_notes_count_from_the_head_of_the_file() {
+        let source = "\u{FEFF}[a][b]\n\n[c]: d\n";
+        let mut draft = Draft::default();
+        read(source, 3, &mut draft);
+        assert_eq!(
+            draft.link_definitions[0].source,
+            SourceSpan { start: 11, end: 17 }
+        );
+        assert_eq!(
+            draft.blocks[0].notes[0].source,
+            SourceSpan { start: 3, end: 9 }
+        );
+    }
+
+    /// 定義のない参照リンクの名前と、ソースの切り出し。
+    fn undefined(source: &str) -> Vec<(String, String)> {
+        parse(source)
+            .notes()
+            .iter()
+            .filter_map(|note| match &note.kind {
+                SyntaxNoteKind::UndefinedLinkReference { label } => {
+                    let written = &source[note.source.start..note.source.end];
+                    Some((label.clone(), written.to_owned()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn notes_references_without_a_definition_only_when_they_have_a_second_bracket() {
+        for (source, expected) in [
+            ("[文字][名前]\n", vec![("名前", "[文字][名前]")]),
+            ("[文字][]\n", vec![("文字", "[文字][]")]),
+            (
+                "[a\n b][] [a][c  d]\n",
+                vec![("a b", "[a\n b][]"), ("c d", "[a][c  d]")],
+            ),
+            ("![図][名前]\n", vec![("名前", "![図][名前]")]),
+            ("[x [a][b]](u)\n", vec![("b", "[a][b]")]),
+            ("[a][b][c]\n", vec![("b", "[a][b]"), ("c", "[b][c]")]),
+            ("|a|\n|-|\n|[a][b\\|c]|\n", vec![("b|c", "[a][b\\|c]")]),
+            ("[文字]\n", vec![]),
+            ("[a] [b] [a](u)[]\n", vec![]),
+            ("[a][r] [r][] [r]\n\n[R]: x\n", vec![]),
+            ("\\[a][b] [a\\][b]\n", vec![]),
+            ("[a]\\[b] [a]\\[] [c][a]\\[b]\n", vec![("a", "[c][a]")]),
+            (
+                "`[a][b]` <!-- [a][b] -->\n\n```\n[a][b]\n```\n\n    [a][b]\n",
+                vec![],
+            ),
+            ("<div>\n[a][b]\n</div>\n", vec![]),
+        ] {
+            let found = undefined(source);
+            let found: Vec<_> = found.iter().map(|(l, w)| (&**l, &**w)).collect();
+            assert_eq!(found, expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn a_bracket_followed_by_a_footnote_reference_is_not_a_link_reference() {
+        for source in [
+            "[a][^b]\n\n[^b]: 注\n",
+            "[a][^b]\n",
+            "[^a]\n",
+            "[^a][]\n",
+            "[^a][^b]\n\n[^a]: 注\n",
+        ] {
+            assert!(undefined(source).is_empty(), "{source:?}");
+        }
+        assert_eq!(
+            undefined("[^a][b]\n\n[^a]: 注\n"),
+            [("b".to_owned(), "[^a][b]".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_second_bracket_that_belongs_to_a_link_or_code_is_not_an_undefined_reference() {
+        for source in [
+            "[1][文字](u)\n",
+            "[1][`文字`](u)\n",
+            "[1][\\[文字\\]](u)\n",
+            "[1][](u)\n",
+            "[1][文字][r]\n\n[r]: x\n",
+            "[1][a`]`\n",
+            "[1][a<b c=\"]\">\n",
+        ] {
+            assert_eq!(undefined(source), [], "{source:?}");
+        }
+    }
+
+    #[test]
+    fn an_undefined_reference_belongs_to_the_block_that_holds_it() {
+        let source = "# [a][1]\n\n- [ ] [a][2]\n  - [a][3]\n\n> [a][4]\n\n[^x]: [a][5]\n\n[a][6]\n===\n\n|[a][7]|b|\n|-|-|\n|b|[a][8]|\n";
+        let mut draft = Draft::default();
+        read(source, 0, &mut draft);
+        let mut found = Vec::new();
+        for block in &draft.blocks {
+            for note in &block.notes {
+                if let SyntaxNoteKind::UndefinedLinkReference { label } = &note.kind {
+                    assert!(block.text.is_some());
+                    assert!(block.source.start <= note.source.start);
+                    assert!(note.source.end <= block.source.end);
+                    found.push(label.as_str());
+                }
+            }
+        }
+        found.sort_unstable();
+        assert_eq!(found, ["1", "2", "3", "4", "5", "6", "7", "8"]);
     }
 
     #[test]

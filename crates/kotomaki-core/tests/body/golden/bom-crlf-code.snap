@@ -1,0 +1,63 @@
+profile: technical
+path: "golden/bom-crlf-code.md"
+utf8-failure: none
+source-text: 145 bytes
+  0: "\u{FEFF}- 甲\r\n"
+  10: "\r\n"
+  12: "  ```txt\r\n"
+  22: "  x\r\n"
+  27: "\r\n"
+  29: "    y\r\n"
+  36: "  ```\r\n"
+  43: "\r\n"
+  45: "> <div>\r\n"
+  54: ">   z\r\n"
+  61: "> </div>\r\n"
+  71: "\r\n"
+  73: "[^a]: 一\r\n"
+  84: "\r\n"
+  86: "    二\r\n"
+  95: "\r\n"
+  97: "        三\r\n"
+  110: "\r\n"
+  112: "[b]: c.md \"題\" \r\n"
+  130: "\r\n"
+  132: "[文字][d]\r\n"
+metadata: none
+link-definitions:
+  "b" 112..128 "[b]: c.md \"題\" "
+    destination: "c.md"
+    title: "題"
+notes:
+  indented-code 105..108 "三"
+  undefined-link-reference 132..143 "[文字][d]"
+    label: "d"
+blocks:
+  #0 list 3..41 "- 甲\r\n\r\n  ```txt\r\n  x\r\n\r\n    y\r\n  ```"
+    ordered: false
+    tight: false
+    #1 list-item 3..41 "- 甲\r\n\r\n  ```txt\r\n  x\r\n\r\n    y\r\n  ```"
+      task: none
+      #2 paragraph 5..8 "甲"
+        text: ""
+        origin: 5
+      #3 code-block 14..41 "```txt\r\n  x\r\n\r\n    y\r\n  ```"
+        language: "txt"
+        content: "x\n\n  y\n"
+  #4 block-quote 45..69 "> <div>\r\n>   z\r\n> </div>"
+    #5 html-block 47..69 "<div>\r\n>   z\r\n> </div>"
+      content: "<div>\n  z\n</div>\n"
+  #6 footnote 73..108 "[^a]: 一\r\n\r\n    二\r\n\r\n        三"
+    label: "a"
+    #7 paragraph 79..82 "一"
+      text: ""
+      origin: 79
+    #8 paragraph 90..93 "二"
+      text: ""
+      origin: 90
+    #9 code-block 105..108 "三"
+      language: none
+      content: "三\n"
+  #10 paragraph 132..143 "[文字][d]"
+    text: ""
+    origin: 132
