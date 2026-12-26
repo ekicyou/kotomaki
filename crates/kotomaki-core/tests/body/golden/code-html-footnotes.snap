@@ -76,6 +76,9 @@ blocks:
   #0 paragraph 0..27 "手順の説明。[^手順]"
     text: "手順の説明。"
     segment: verbatim 0..18 "手順の説明。" <- 0..18 "手順の説明。"
+    inline: footnote-ref 18..18 "" <- 18..27 "[^手順]"
+      label: "手順"
+      target: #12
   #1 list 29..184 "- 項目の中のコード\n\n  ```rust,ignore 例" … "cargo build\n\n        --release"
     ordered: false
     tight: false
@@ -152,6 +155,9 @@ blocks:
     inline: link 18..24 "公式" <- 626..634 "[公式]"
       destination: "https://example.com/a?b=1&c=2"
       title: "公式の\nサイト"
+    inline: footnote-ref 99..99 "" <- 711..718 "[^note]"
+      label: "note"
+      target: #19
     inline: link 103..112 "リンク" <- 722..739 "[リンク](a.md)"
       destination: "a.md"
       title: none

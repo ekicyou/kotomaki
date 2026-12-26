@@ -2,10 +2,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Container, Draft, Fragment, FragmentKind};
+use pulldown_cmark::{Options, Parser};
+
+use super::{Container, Draft, DraftBlock, Fragment, FragmentKind};
 use crate::model::{
-    Attribute, AttributeScope, Block, BlockKind, FixedId, InlineKind, SourceSpan, SyntaxNote,
-    SyntaxNoteKind,
+    Attribute, AttributeScope, Block, BlockId, BlockKind, FixedId, InlineKind, SourceSpan,
+    SyntaxNote, SyntaxNoteKind,
 };
 
 /// 波括弧の中の項目を区切る空白。
@@ -14,20 +16,34 @@ const BLANKS: [char; 2] = [' ', '\t'];
 /// 「指示」に当たる属性の名前。本文には書けない。
 const INSTRUCTIONS: [&str; 7] = ["class", "ruby", "kenten", "tcy", "nobreak", "index", "abbr"];
 
-/// 下書きの断片の列の上で、拡張の記法を読む。
+/// 裸の URL の始まり。
+const SCHEMES: [&str; 2] = ["http://", "https://"];
+
+/// 下書きの断片の列の上で、拡張の記法を読む。URL は、波括弧の記法と脚注の参照を読んで残った文字から読む。
 pub(super) fn read(source: &str, draft: &mut Draft) {
     for block in &mut draft.blocks {
-        let Some(text) = &mut block.text else {
-            continue;
-        };
-        if !source[block.source.start..block.source.end].contains('{') {
+        if block.text.is_none() {
             continue;
         }
+        let written = &source[block.source.start..block.source.end];
+        if written.contains('{') || written.contains("[^") {
+            read_symbols(source, block);
+        }
+        if SCHEMES.iter().any(|scheme| written.contains(scheme)) {
+            read_urls(source, block);
+        }
+    }
+}
+
+/// 波括弧の記法と、対応する本文のない脚注の参照を読む。
+fn read_symbols(source: &str, block: &mut DraftBlock) {
+    if let Some(text) = &mut block.text {
         let mut reader = Reader {
             source,
             fragments: &text.fragments,
             places: places(&text.fragments),
             grammar: Grammar::new(source, block.source),
+            in_table: block.kind == BlockKind::TableCell,
             slots: Vec::new(),
             containers: Vec::new(),
             links: Vec::new(),
@@ -56,7 +72,7 @@ pub(super) fn read(source: &str, draft: &mut Draft) {
             ..
         } = reader;
         let malformed = malformed(grammar.source, &slips, &braces);
-        text.fragments = joined(slots);
+        text.fragments = joined(slots.into_iter().flatten());
         drop_notes(&mut block.notes, &braces);
         block.notes.extend(malformed);
         block
@@ -364,6 +380,7 @@ struct Reader<'a> {
     fragments: &'a [Fragment],
     places: Vec<Place>,
     grammar: Grammar<'a>,
+    in_table: bool,
     /// 読んだ断片。`None` は、捨てたものと、アンカーや属性の始めを置くかもしれない場所。
     slots: Vec<Option<Fragment>>,
     /// 開いている入れ物。外側から。
@@ -446,6 +463,15 @@ impl Reader<'_> {
                 index = last;
                 continue;
             }
+            if self.source.as_bytes()[at] == b'['
+                && let Some((reference, last)) = self.footnote_reference(at)
+            {
+                from = reference.source.end;
+                self.drop_inside(&fragments[index..=last]);
+                self.slots.push(Some(reference));
+                index = last;
+                continue;
+            }
             match self.source.as_bytes()[at] {
                 b'[' => {
                     self.brackets.push(OpenBracket {
@@ -492,9 +518,43 @@ impl Reader<'_> {
         None
     }
 
-    /// 波括弧の `}` がある断片の番号。
+    /// 脚注の参照と、その `]` がある断片の番号。start は `[` の位置。
     ///
-    /// `}` がコードなどの要素の途中にあるときと、波括弧の片方の端だけがリンクの中にあるときは `None`。
+    /// 本文があればパーサーが参照として読むものだけを、参照とする。
+    fn footnote_reference(&self, start: usize) -> Option<(Fragment, usize)> {
+        let rest = self.grammar.source[start..].strip_prefix("[^")?;
+        let (label, length) = scan_label(rest, self.in_table, false)?;
+        let source = SourceSpan {
+            start,
+            end: start + "[^".len() + length,
+        };
+        if self.starts_with_link_label(source.end) {
+            return None;
+        }
+        let last = self.last_fragment(source)?;
+        let kind = FragmentKind::Atom(InlineKind::FootnoteRef {
+            label,
+            target: None,
+        });
+        Some((Fragment { source, kind }, last))
+    }
+
+    /// `[^名前]` の後ろが `[名前]` かどうか。パーサーは、このときの `[^名前]` を参照リンクの文字列として読む。
+    fn starts_with_link_label(&self, at: usize) -> bool {
+        let rest = &self.grammar.source[at..];
+        // パーサーは、`\[` の `\` を読み飛ばして `[` から読む。
+        let Some(inside) = rest.strip_prefix('\\').unwrap_or(rest).strip_prefix('[') else {
+            return false;
+        };
+        let is_footnote = inside
+            .strip_prefix('^')
+            .is_some_and(|label| scan_label(label, self.in_table, false).is_some());
+        !is_footnote && scan_label(inside, self.in_table, true).is_some()
+    }
+
+    /// 波括弧の `}` か脚注の参照の `]` がある断片の番号。
+    ///
+    /// 終わりの記号がコードなどの要素の途中にあるときと、片方の端だけがリンクの中にあるときは `None`。
     /// 残りの文字に対応する断片を作れないためである。
     fn last_fragment(&self, brace: SourceSpan) -> Option<usize> {
         let place = |at: usize| {
@@ -508,15 +568,15 @@ impl Reader<'_> {
         (written && first.link == last.link).then_some(last.index)
     }
 
-    /// 波括弧を記法として読み、中の断片を捨てる。
+    /// 記法として読んだ範囲の中の断片を捨てる。
     ///
-    /// 強調などの片方の記号だけが波括弧の中にあるときは、強調として読まず、外にある記号を文字に戻す。
-    fn accept(&mut self, mut brace: Brace, inside: &[Fragment]) {
+    /// 強調などの片方の記号だけが範囲の中にあるときは、強調として読まず、外にある記号を文字に戻す。
+    fn drop_inside(&mut self, inside: &[Fragment]) {
         for fragment in inside {
             match &fragment.kind {
                 FragmentKind::Open(container) => self.containers.push(OpenContainer {
                     slot: None,
-                    symbol: self.symbol(container, fragment.source),
+                    symbol: symbol(self.source, container, fragment.source),
                 }),
                 FragmentKind::Close => {
                     if let Some(open) = self.containers.pop()
@@ -530,6 +590,11 @@ impl Reader<'_> {
                 _ => {}
             }
         }
+    }
+
+    /// 波括弧を記法として読み、中の断片を捨てる。
+    fn accept(&mut self, mut brace: Brace, inside: &[Fragment]) {
+        self.drop_inside(inside);
         let head = match self.word.take() {
             Some(word) if word.source.end == brace.source.start => {
                 self.slots[word.head + 1] = None;
@@ -586,7 +651,7 @@ impl Reader<'_> {
                 }
                 self.containers.push(OpenContainer {
                     slot: Some(self.slots.len()),
-                    symbol: self.symbol(container, fragment.source),
+                    symbol: symbol(self.source, container, fragment.source),
                 });
             }
             FragmentKind::Close => {
@@ -618,29 +683,14 @@ impl Reader<'_> {
         let Some(open) = self.brackets.pop() else {
             return;
         };
-        if !is_footnote_reference(&self.source[open.at + 1..at]) {
-            self.word = Some(Word {
-                source: SourceSpan {
-                    start: open.at,
-                    end: at + 1,
-                },
-                head: open.head,
-                closing: Some(self.slots.len()),
-            });
-        }
-    }
-
-    fn symbol(&self, container: &Container, span: SourceSpan) -> usize {
-        match container {
-            Container::Inline(_) => 0,
-            Container::Mark(SyntaxNoteKind::Strong) => 2,
-            Container::Mark(SyntaxNoteKind::Strikethrough)
-                if self.source[span.start..].starts_with("~~") =>
-            {
-                2
-            }
-            Container::Mark(_) => 1,
-        }
+        self.word = Some(Word {
+            source: SourceSpan {
+                start: open.at,
+                end: at + 1,
+            },
+            head: open.head,
+            closing: Some(self.slots.len()),
+        });
     }
 
     fn push_verbatim(&mut self, start: usize, end: usize) {
@@ -680,24 +730,88 @@ impl Reader<'_> {
     }
 }
 
-/// 角括弧の中身が、脚注の参照の `^名前` かどうか。
-fn is_footnote_reference(inside: &str) -> bool {
-    let Some(label) = inside.strip_prefix('^') else {
-        return false;
-    };
-    let mut escaped = false;
-    !label.trim_ascii().is_empty()
-        && label.bytes().all(|byte| {
-            let ends = matches!(byte, b'\r' | b'\n') || !escaped && matches!(byte, b'[' | b']');
-            escaped = !escaped && byte == b'\\';
-            !ends
-        })
+/// 入れ物の始めと終わりの、それぞれの記号のバイト数。
+fn symbol(source: &str, container: &Container, span: SourceSpan) -> usize {
+    match container {
+        Container::Inline(_) => 0,
+        Container::Mark(SyntaxNoteKind::Strong) => 2,
+        Container::Mark(SyntaxNoteKind::Strikethrough)
+            if source[span.start..].starts_with("~~") =>
+        {
+            2
+        }
+        Container::Mark(_) => 1,
+    }
+}
+
+/// 脚注か参照リンクの名前を、始まりから読む。空白を1つにまとめた名前と、`]` までの長さを返す。
+///
+/// パーサーと同じ規則で読む。パーサーは、長さの上限を超える名前を読まない。
+/// multi_line は、名前の中に改行を書けるかどうか。脚注の名前には書けない。
+fn scan_label(text: &str, in_table: bool, multi_line: bool) -> Option<(String, usize)> {
+    const LIMIT: usize = 1000;
+    let bytes = text.as_bytes();
+    let is_blank = |byte: &u8| matches!(byte, b'\t'..=b'\r' | b' ');
+    let mut label = String::new();
+    let mut copied = 0;
+    let mut at = 0;
+    let mut length = 0;
+    loop {
+        if length >= LIMIT {
+            return None;
+        }
+        match *bytes.get(at)? {
+            b'[' => return None,
+            b']' => break,
+            b'|' if in_table && text[..at].ends_with('\\') => {
+                label.push_str(&text[copied..at - 1]);
+                label.push('|');
+                at += 1;
+                copied = at;
+            }
+            b'\\' if in_table && bytes.get(at + 1) == Some(&b'|') => {
+                label.push_str(&text[copied..at]);
+                label.push('|');
+                at += 2;
+                length += 1;
+                copied = at;
+            }
+            b'\\' if bytes.get(at + 1)?.is_ascii_punctuation() => {
+                at += 2;
+                length += 2;
+            }
+            byte if is_blank(&byte) => {
+                let start = at;
+                let mut line_start = false;
+                while let Some(byte) = bytes.get(at)
+                    && (is_blank(byte) || line_start && *byte == b'>')
+                {
+                    line_start |= matches!(byte, b'\r' | b'\n');
+                    at += 1;
+                }
+                if line_start && !multi_line {
+                    return None;
+                }
+                length += at - start;
+                label.push_str(&text[copied..start]);
+                label.push(' ');
+                copied = at;
+            }
+            byte => {
+                at += 1;
+                length += usize::from(!byte.is_ascii());
+            }
+        }
+    }
+    label.push_str(&text[copied..at]);
+    let label = label.trim_matches(' ');
+    (!label.is_empty()).then(|| (label.to_owned(), at + 1))
 }
 
 /// 残った断片の列。ソースで続いている文字は1つの断片にする。
-fn joined(slots: Vec<Option<Fragment>>) -> Vec<Fragment> {
+fn joined(rest: impl IntoIterator<Item = Fragment>) -> Vec<Fragment> {
     let mut fragments: Vec<Fragment> = Vec::new();
-    for fragment in slots.into_iter().flatten() {
+    for fragment in rest {
         match fragments.last_mut() {
             Some(last)
                 if last.kind == FragmentKind::Verbatim
@@ -712,6 +826,295 @@ fn joined(slots: Vec<Option<Fragment>>) -> Vec<Fragment> {
     fragments
 }
 
+/// 裸の URL を読んでリンクにする。
+fn read_urls(source: &str, block: &mut DraftBlock) {
+    let Some(text) = &mut block.text else {
+        return;
+    };
+    let fragments = std::mem::take(&mut text.fragments);
+    let urls = Urls::new(source, &fragments);
+    let mut read = Vec::new();
+    let mut found = Vec::new();
+    let mut index = 0;
+    let mut from = 0;
+    while let Some(fragment) = fragments.get(index) {
+        let SourceSpan { start, end } = fragment.source;
+        if fragment.kind != FragmentKind::Verbatim || urls.in_link[index] {
+            read.push(fragment.clone());
+            index += 1;
+            continue;
+        }
+        let start = start.max(from);
+        let url = scheme(source, SourceSpan { start, end })
+            .map(|(at, after)| (at, after, urls.read(index, at)));
+        let Some((at, after, url)) = url else {
+            read.extend(verbatim(start, end));
+            index += 1;
+            continue;
+        };
+        read.extend(verbatim(start, at));
+        from = after;
+        // `http://` だけのものは、リンク先にならない。
+        if url.end <= after {
+            read.extend(verbatim(at, after));
+            continue;
+        }
+        let span = SourceSpan {
+            start: at,
+            end: url.end,
+        };
+        read.push(Fragment {
+            source: span,
+            kind: FragmentKind::Open(Container::Inline(InlineKind::Link {
+                destination: url.text,
+                title: None,
+            })),
+        });
+        read.extend(url.fragments);
+        read.push(Fragment {
+            source: span,
+            kind: FragmentKind::Close,
+        });
+        found.push(span);
+        index = url.next;
+        from = url.end;
+    }
+    text.fragments = joined(read);
+    let inside = |at: usize| {
+        let after = found.partition_point(|url| url.end <= at);
+        found.get(after).is_some_and(|url| url.start < at)
+    };
+    block.notes.retain(|note| {
+        !(matches!(note.kind, SyntaxNoteKind::UndefinedLinkReference { .. })
+            && inside(note.source.start))
+    });
+}
+
+/// span の中の最初の `http://` か `https://` の範囲。英字の直後にあるものは、別の語の途中とみなす。
+fn scheme(source: &str, span: SourceSpan) -> Option<(usize, usize)> {
+    source[span.start..span.end]
+        .match_indices("http")
+        .map(|(at, _)| span.start + at)
+        .find_map(|at| {
+            let written = &source[at..span.end];
+            let scheme = SCHEMES
+                .iter()
+                .find(|scheme| written.starts_with(**scheme))?;
+            (!source[..at].ends_with(|c: char| c.is_ascii_alphabetic()))
+                .then_some((at, at + scheme.len()))
+        })
+}
+
+fn verbatim(start: usize, end: usize) -> Option<Fragment> {
+    (start < end).then_some(Fragment {
+        source: SourceSpan { start, end },
+        kind: FragmentKind::Verbatim,
+    })
+}
+
+/// URL に使う文字かどうか。半角の片仮名は、和文の文字なので使わない。
+fn is_url_char(c: char) -> bool {
+    c.is_ascii_graphic() && c != '<'
+}
+
+/// URL の終わりを探すための、断片ごとの情報。
+struct Urls<'a> {
+    source: &'a str,
+    fragments: &'a [Fragment],
+    /// リンクの中にあるかどうか。
+    in_link: Vec<bool>,
+    /// 組になる `Open` か `Close` の断片の番号。入れ物でなければ、自分の番号。
+    pairs: Vec<usize>,
+    /// 記号を除いた、入れ物の中身の側の端。入れ物でなければ使わない。
+    edges: Vec<usize>,
+    /// この断片から後ろへ、全体が URL の文字でソースの上で続いているあいだを読んだときの、次の断片の番号。
+    stops: Vec<usize>,
+}
+
+/// 読んだ URL。
+struct Url {
+    text: String,
+    /// 論理テキストに入れる断片。
+    fragments: Vec<Fragment>,
+    /// ソースの終わり。
+    end: usize,
+    /// 続きを読む断片の番号。
+    next: usize,
+}
+
+impl<'a> Urls<'a> {
+    fn new(source: &'a str, fragments: &'a [Fragment]) -> Self {
+        let mut in_link = Vec::with_capacity(fragments.len());
+        let mut pairs: Vec<_> = (0..fragments.len()).collect();
+        let mut edges = vec![0; fragments.len()];
+        let mut open: BTreeMap<SourceSpan, usize> = BTreeMap::new();
+        let mut links = 0;
+        for (index, Fragment { source: span, kind }) in fragments.iter().enumerate() {
+            match kind {
+                FragmentKind::Open(container) => {
+                    open.insert(*span, index);
+                    edges[index] = span.start + symbol(source, container, *span);
+                    links += usize::from(is_link(container));
+                }
+                FragmentKind::Close => {
+                    if let Some(opening) = open.remove(span)
+                        && let FragmentKind::Open(container) = &fragments[opening].kind
+                    {
+                        pairs[opening] = index;
+                        pairs[index] = opening;
+                        edges[index] = span.end - symbol(source, container, *span);
+                        links -= usize::from(is_link(container));
+                    }
+                }
+                _ => {}
+            }
+            in_link.push(links > 0);
+        }
+        let mut urls = Self {
+            source,
+            fragments,
+            in_link,
+            pairs,
+            edges,
+            stops: vec![0; fragments.len()],
+        };
+        for index in (0..fragments.len()).rev() {
+            let runs_on =
+                index + 1 < fragments.len() && urls.span(index).end == urls.span(index + 1).start;
+            urls.stops[index] = match (urls.is_url(index), runs_on) {
+                (false, _) => index,
+                (true, false) => index + 1,
+                (true, true) => urls.stops[index + 1],
+            };
+        }
+        urls
+    }
+
+    /// 論理テキストになる文字か、入れ物の記号の範囲。
+    fn span(&self, index: usize) -> SourceSpan {
+        let source = self.fragments[index].source;
+        match self.fragments[index].kind {
+            FragmentKind::Open(_) => SourceSpan {
+                end: self.edges[index],
+                ..source
+            },
+            FragmentKind::Close => SourceSpan {
+                start: self.edges[index],
+                ..source
+            },
+            _ => source,
+        }
+    }
+
+    /// 断片の全体が URL の文字かどうか。
+    fn is_url(&self, index: usize) -> bool {
+        match &self.fragments[index].kind {
+            FragmentKind::Verbatim | FragmentKind::Open(Container::Mark(_)) => {
+                let SourceSpan { start, end } = self.span(index);
+                self.source[start..end].chars().all(is_url_char)
+            }
+            FragmentKind::Replaced(value) => value.chars().all(is_url_char),
+            FragmentKind::Close => matches!(
+                self.fragments[self.pairs[index]].kind,
+                FragmentKind::Open(Container::Mark(_))
+            ),
+            _ => false,
+        }
+    }
+
+    /// index 番目の断片の start から始まる URL を読む。
+    ///
+    /// 両方の記号が URL の中にある強調などは、強調として読まずに文字に戻す。片方だけが中にあるものは強調のままにし、その記号の前で終える。
+    fn read(&self, index: usize, start: usize) -> Url {
+        let mut text = String::new();
+        // 断片の番号、text の中の始まり、ソースの範囲。
+        let mut pieces: Vec<(usize, usize, SourceSpan)> = Vec::new();
+        let mut end = start;
+        for at in index..self.fragments.len() {
+            let mut span = self.span(at);
+            span.start = span.start.max(start);
+            if span.start != end {
+                break;
+            }
+            let written = &self.source[span.start..span.end];
+            let value = match &self.fragments[at].kind {
+                FragmentKind::Verbatim => {
+                    let length = written.find(|c| !is_url_char(c)).unwrap_or(written.len());
+                    span.end = span.start + length;
+                    &written[..length]
+                }
+                FragmentKind::Replaced(value) if self.is_url(at) => value,
+                FragmentKind::Open(Container::Mark(_)) if self.pairs[at] < self.stops[at] => {
+                    written
+                }
+                FragmentKind::Close if self.is_url(at) && self.pairs[at] > index => written,
+                _ => break,
+            };
+            pieces.push((at, text.len(), span));
+            text.push_str(value);
+            end = span.end;
+        }
+        text.truncate(url_length(&text));
+        while pieces.pop_if(|(_, at, _)| *at >= text.len()).is_some() {}
+        if let Some((at, from, span)) = pieces.last_mut()
+            && matches!(self.fragments[*at].kind, FragmentKind::Verbatim)
+        {
+            span.end = span.start + text.len() - *from;
+        }
+        let (last, _, SourceSpan { end, .. }) = pieces[pieces.len() - 1];
+        let fragments = pieces
+            .into_iter()
+            .map(|(at, _, source)| Fragment {
+                source,
+                kind: match &self.fragments[at].kind {
+                    FragmentKind::Replaced(value) => FragmentKind::Replaced(value.clone()),
+                    _ => FragmentKind::Verbatim,
+                },
+            })
+            .collect();
+        let next = match self.fragments[last].kind {
+            FragmentKind::Verbatim => last,
+            _ => last + 1,
+        };
+        Url {
+            text,
+            fragments,
+            end,
+            next,
+        }
+    }
+}
+
+fn is_link(container: &Container) -> bool {
+    matches!(
+        container,
+        Container::Inline(InlineKind::Link { .. } | InlineKind::Reference { .. })
+    )
+}
+
+/// 末尾の句読点と、対になる `(` のない `)` を除いた長さ。
+fn url_length(url: &str) -> usize {
+    let mut open = Vec::new();
+    let mut paired = BTreeSet::new();
+    for (at, byte) in url.bytes().enumerate() {
+        match byte {
+            b'(' => open.push(at),
+            b')' if open.pop().is_some() => {
+                paired.insert(at);
+            }
+            _ => {}
+        }
+    }
+    url.bytes()
+        .enumerate()
+        .rposition(|(at, byte)| match byte {
+            b'.' | b',' | b':' | b';' | b'!' | b'?' | b'"' | b'\'' => false,
+            b')' => paired.contains(&at),
+            _ => true,
+        })
+        .map_or(0, |last| last + 1)
+}
+
 /// 端が波括弧の中にある所見を除く。波括弧の全体を含む所見は残す。braces は書かれた順。
 fn drop_notes(notes: &mut Vec<SyntaxNote>, braces: &[Brace]) {
     let inside = |at: usize| {
@@ -723,15 +1126,48 @@ fn drop_notes(notes: &mut Vec<SyntaxNote>, braces: &[Brace]) {
     notes.retain(|note| !inside(note.source.start) && !inside(note.source.end));
 }
 
-/// 脚注の参照を、同じファイルの脚注のブロックに結びつける。
-pub(super) fn bind_footnotes(_blocks: &mut [Block]) {}
+/// 脚注の参照を、同じファイルの脚注のブロックに結びつける。同じ名前の本文が2つ以上あれば、最初のものを使う。
+///
+/// パーサーは、大文字と小文字を Unicode の規則で同じとみなして名前を比べる。その規則は外から使えない。
+/// 参照リンクの定義の名前も同じ規則で比べ、最初の定義を使うので、脚注を定義に置き換えて読ませる。リンク先は、ブロックの番号とする。
+pub(super) fn bind_footnotes(blocks: &mut [Block]) {
+    let definitions: String = blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(index, block)| match &block.kind {
+            // `[^甲\ ]` の名前は `甲\` なので、空白がないと `]` がエスケープになる。
+            BlockKind::Footnote { label } if label.ends_with('\\') => {
+                Some(format!("[^{label} ]: {index}\n"))
+            }
+            BlockKind::Footnote { label } => Some(format!("[^{label}]: {index}\n")),
+            _ => None,
+        })
+        .collect();
+    if definitions.is_empty() {
+        return;
+    }
+    let parser = Parser::new_ext(&definitions, Options::empty());
+    let bodies = parser.reference_definitions();
+    let references = blocks
+        .iter_mut()
+        .filter_map(|block| block.text.as_mut())
+        .flat_map(|text| &mut text.inlines);
+    for inline in references {
+        if let InlineKind::FootnoteRef { label, target } = &mut inline.kind {
+            *target = bodies
+                .get(&format!("^{label}"))
+                .and_then(|body| body.dest.parse().ok())
+                .map(BlockId);
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::markdown::{BodyProfile, FileInput, ReadOptions, read_file};
     use crate::model::AttributeScope;
-    use crate::model::{LogicalText, ParsedFile, SyntaxNoteKind, TextHit};
+    use crate::model::{BlockId, LogicalText, ParsedFile, SyntaxNoteKind, TextHit, TextSpan};
     use AttributeScope::{Place, Word};
     use SyntaxNoteKind::{ClassSpec, Emphasis, MalformedAttributes, Strong};
 
@@ -1062,9 +1498,9 @@ mod tests {
     #[test]
     fn a_footnote_reference_is_not_a_word() {
         assert_marked(&[
-            ("前[^a]{#b}後", "前[^a]<b>後"),
-            ("前[^a b]{#b}後", "前[^a b]<b>後"),
-            ("前[^a\\[]{#b}後", "前[^a[]<b>後"),
+            ("前[^a]{#b}後", "前<b>後"),
+            ("前[^a b]{#b}後", "前<b>後"),
+            ("前[^a\\[]{#b}後", "前<b>後"),
             ("前[^]{#b}後", "前<b>^後"),
             ("前[^a[x]]{#b}後", "前<b>^a[x]後"),
             ("前[a^b]{#b}後", "前<b>a^b後"),
@@ -1747,6 +2183,528 @@ mod tests {
                 format!("{run}{blanks}z=1 {pairs}`}}`\n"),
                 format!("{run} {pairs}#a #b}}\n"),
                 format!("| {} |\n|-|\n", run.replace("}", "} | ")),
+            ] {
+                assert!(!parse(&source).blocks().is_empty());
+            }
+        }
+    }
+
+    /// 脚注の参照の位置に `<名前>` を入れた論理テキスト。本文と結びついた参照は `<名前=本文のソースの行の番号>`。
+    fn referenced(source: &str) -> Vec<String> {
+        let file = parse(source);
+        texts(&file)
+            .into_iter()
+            .map(|text| {
+                let mut marked = text.as_str().to_owned();
+                for inline in text.inlines().iter().rev() {
+                    if let InlineKind::FootnoteRef { label, target } = &inline.kind {
+                        assert_eq!(inline.range.start, inline.range.end);
+                        let written = &source[inline.source.start..inline.source.end];
+                        assert!(written.starts_with("[^") && written.ends_with(']'));
+                        let target = target.map_or(String::new(), |id| {
+                            let body = &file.blocks()[id.0 as usize];
+                            assert!(matches!(body.kind, BlockKind::Footnote { .. }));
+                            let line = source[..body.source.start].matches('\n').count();
+                            format!("={line}")
+                        });
+                        marked.insert_str(inline.range.start, &format!("<{label}{target}>"));
+                    }
+                }
+                marked
+            })
+            .collect()
+    }
+
+    fn assert_referenced(cases: &[(&str, &str)]) {
+        for (source, expected) in cases {
+            assert_eq!(referenced(source)[0], *expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn every_reference_points_to_the_first_body_of_its_name_in_the_file() {
+        for (source, expected) in [
+            ("甲[^a]乙[^a]。\n\n[^a]: 注\n", "甲<a=2>乙<a=2>。"),
+            ("甲[^a]\n\n[^a]: 一\n\n[^a]: 二\n", "甲<a=2>"),
+            ("甲[^b][^a]\n\n[^a]: 一\n[^b]: 二\n", "甲<b=3><a=2>"),
+            ("甲[^a]\n\n> - [^a]: 一\n\n[^a]: 二\n", "甲<a=2>"),
+            ("甲[^a]\n\n[^b]: 外\n\n    [^a]: 内\n", "甲<a=4>"),
+            ("# 甲[^a]\n\n[^a]: 注\n", "甲<a=2>"),
+            ("*甲[^a]*\n\n[^a]: 注\n", "甲<a=2>"),
+            ("|甲[^a]|\n|-|\n\n[^a]: 注\n", "甲<a=3>"),
+            ("甲![^a]\n\n[^a]: 注\n", "甲!<a=2>"),
+        ] {
+            assert_referenced(&[(source, expected)]);
+        }
+        assert_eq!(
+            referenced("[^a]: 注[^a][^b]\n\n甲[^a]\n"),
+            ["注<a=0><b>", "甲<a=0>"]
+        );
+    }
+
+    #[test]
+    fn names_are_compared_as_the_parser_compares_them() {
+        for (reference, body) in [
+            ("Note", "nOTE"),
+            ("Ä", "ä"),
+            ("Σς", "σσ"),
+            ("Straße", "STRASSE"),
+            ("ẞ", "ss"),
+            ("a  b", "A b"),
+            (" a ", "a"),
+            ("a\\]", "a\\]"),
+            ("a: b", "a: b"),
+            ("a\\ ", "a\\ "),
+            ("a\\\\", "a\\\\"),
+        ] {
+            let source = format!("甲[^{reference}]\n\n[^{body}]: 注\n");
+            let [Some(target)] = targets(&source)[..] else {
+                panic!("{source}");
+            };
+            assert_eq!(target, BlockId(1), "{source}");
+        }
+        for (reference, body) in [
+            ("Ａ", "A"),
+            ("が", "か\u{3099}"),
+            ("ı", "i"),
+            ("a\\_", "a_"),
+        ] {
+            let source = format!("甲[^{reference}]\n\n[^{body}]: 注\n");
+            assert_eq!(targets(&source), [None], "{source}");
+        }
+        assert_eq!(
+            referenced("|甲[^a\\|b]|\n|-|\n\n[^a|b]: 注\n")[0],
+            "甲<a|b=3>"
+        );
+    }
+
+    fn targets(source: &str) -> Vec<Option<BlockId>> {
+        texts(&parse(source))
+            .into_iter()
+            .flat_map(LogicalText::inlines)
+            .filter_map(|inline| match &inline.kind {
+                InlineKind::FootnoteRef { target, .. } => Some(*target),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_reference_without_a_body_has_no_target() {
+        assert_referenced(&[
+            ("前[^a]後", "前<a>後"),
+            ("前[^a][^b]後", "前<a><b>後"),
+            ("前![^a]後", "前!<a>後"),
+            ("前[^a b]後", "前<a b>後"),
+            ("前[^ a \t b ]後", "前<a b>後"),
+            ("前[^a\\]b]後", "前<a\\]b>後"),
+            ("前[^a`]後", "前<a`>後"),
+            ("前[^a`b`]後", "前<a`b`>後"),
+            ("前[^*a*]後", "前<*a*>後"),
+            ("前[^a&amp;b]後", "前<a&amp;b>後"),
+            ("前[^a<b>]後", "前<a<b>>後"),
+            ("前[^a{#b}]後", "前<a{#b}>後"),
+            ("前[^a(b)]後", "前<a(b)>後"),
+            ("前[^a](後", "前<a>(後"),
+            ("前[^a][]後", "前<a>[]後"),
+            ("前[^a][ ]後", "前<a>[ ]後"),
+            ("前[^a]: 後", "前<a>: 後"),
+            ("[[^a]]", "[<a>]"),
+            ("[甲[^a]](u)", "甲<a>"),
+            ("*甲[^a]*", "甲<a>"),
+            ("前*甲[^a*b]後", "前*甲<a*b>後"),
+            ("前[^a*b]後*", "前<a*b>後*"),
+            ("# 甲[^a]", "甲<a>"),
+            ("|甲[^a\\|b]|\n|-|\n", "甲<a|b>"),
+            ("a[^a]\nb", "a<a> b"),
+            ("甲[^a]\nb", "甲<a>b"),
+            ("a\n[^a]b", "a <a>b"),
+        ]);
+        assert_eq!(
+            inlines("前[^ a ]後"),
+            [("footnote-ref", String::new(), "[^ a ]".to_owned())]
+        );
+        assert_eq!(notes("*甲[^a]*"), [note(Emphasis, "*甲[^a]*")]);
+        assert!(notes("前[^*a*]後").is_empty());
+    }
+
+    #[test]
+    fn what_the_parser_never_reads_as_a_reference_stays_as_it_is() {
+        assert_referenced(&[
+            ("前\\[^a]後", "前[^a]後"),
+            ("前[^a\\]後", "前[^a]後"),
+            ("前[\\^a]後", "前[^a]後"),
+            ("前`[^a]`後", "前\u{FFFC}後"),
+            ("前[^a`]`後", "前[^a\u{FFFC}後"),
+            ("前[^a](u)後", "前^a後"),
+            ("前[^a][b]後", "前[^a][b]後"),
+            ("前[^a][b\nc]後", "前[^a][b c]後"),
+            ("前[^]後", "前[^]後"),
+            ("前[^ ]後", "前[^ ]後"),
+            ("前[^a\nb]後", "前[^a b]後"),
+            ("前[^a[b]]後", "前[^a[b]]後"),
+            ("前[^a", "前[^a"),
+            ("前［^a］後", "前［^a］後"),
+            ("前[＾a]後", "前[＾a]後"),
+            ("<https://a.b/[^a]>", "https://a.b/[^a]"),
+            ("前<b title=\"[^a]\">後", "前後"),
+        ]);
+        let long = format!("前[^{}]後", "注".repeat(334));
+        assert_eq!(referenced(&long), [long]);
+        let file = parse("![甲[^a]](u)");
+        let [inline] = texts(&file)[0].inlines() else {
+            panic!("{file:?}");
+        };
+        assert!(matches!(&inline.kind, InlineKind::Image(image) if image.alt == "甲[^a]"));
+    }
+
+    #[test]
+    fn a_reference_without_a_body_is_where_the_parser_reads_one_with_a_body() {
+        for written in [
+            "[^a]",
+            "[^a][b]",
+            "[^a][]",
+            "[^a][^]",
+            "[^a][^ ]",
+            "[^a][^b]",
+            "[^a]\\[b]",
+            "[^a]\\[]",
+            "[^a] [b]",
+            "[^a][\n]",
+            "[^a][b\\]",
+            "[^a][b`]`]",
+            "[b][^a]",
+            "[^a]](u)",
+            "[^a*b]*",
+            "~[^a~]",
+            "[^a]{#x}",
+            "{#x}[^a]",
+            "[^\\a]",
+            "[^a\\\\]",
+            "[^a\\\\\\]]",
+            "[^\u{B}]",
+            "![^a]![b]",
+        ] {
+            let source = format!("前{written}後\n");
+            let label = source
+                .split("[^")
+                .nth(1)
+                .unwrap()
+                .split(']')
+                .next()
+                .unwrap();
+            let with_body = format!("{source}\n[^a]: 注\n[^b]: 注\n[^{label}]: 注\n");
+            assert_eq!(strings(&source)[0], strings(&with_body)[0], "{source}");
+            let found = |source: &str| {
+                let found = inlines(source).into_iter();
+                found.filter(|(name, ..)| *name == "footnote-ref").count()
+            };
+            assert_eq!(found(&source), found(&with_body), "{source}");
+        }
+    }
+
+    #[test]
+    fn a_reference_after_the_last_braces_of_a_heading_makes_an_anchor() {
+        for body in ["", "\n\n[^1]: 注\n"] {
+            assert_eq!(marked(&format!("# 題 {{#a}}[^1]{body}"))[0], "題 <a>");
+            assert_eq!(marked(&format!("# 題 [^1] {{#a}}{body}"))[0], "a: 題");
+            assert_eq!(marked(&format!("# 題[^1]{{#a}}{body}"))[0], "a: 題");
+        }
+    }
+
+    #[test]
+    fn braces_after_a_reference_stay_as_text() {
+        for body in ["", "\n\n[^1]: 注\n"] {
+            for (written, text) in [
+                ("前[^1]{読み=x}後", "前{読み=x}後"),
+                ("前[語][^1]{読み=x}後", "前[語]{読み=x}後"),
+                ("前[^1]{@読み=x}後", "前{@読み=x}後"),
+            ] {
+                let source = format!("{written}{body}");
+                assert_eq!(strings(&source)[0], text, "{source}");
+                assert!(attributes(&source).is_empty(), "{source}");
+                assert!(notes(&source).is_empty(), "{source}");
+            }
+            let word = format!("[語[^1]]{{読み=x}}{body}");
+            assert_eq!(
+                attributes(&word),
+                [attribute("語", Place, &[("読み", "x")])]
+            );
+            let value = format!("[語]{{読み=[^1]}}{body}");
+            assert_eq!(inlines(&value).len(), 1, "{value}");
+        }
+    }
+
+    #[test]
+    fn braces_inside_the_value_of_unreadable_braces_are_read() {
+        let source = "[a]{#b y=[c]{x=1 #d}";
+        assert_eq!(marked(source), ["[a]{#b y=<d>c"]);
+        assert_eq!(attributes(source), [attribute("c", Place, &[("x", "1")])]);
+        assert!(notes(source).is_empty());
+    }
+
+    /// 裸の URL の範囲を `<` と `>` で囲んだ論理テキスト。リンク先が文字列と違えば止める。
+    fn linked(source: &str) -> Vec<String> {
+        texts(&parse(source))
+            .into_iter()
+            .map(|text| {
+                let mut marked = text.as_str().to_owned();
+                for inline in text.inlines().iter().rev() {
+                    if let InlineKind::Link { destination, title } = &inline.kind {
+                        let TextSpan { start, end } = inline.range;
+                        assert_eq!(text.as_str()[start..end], *destination, "{source:?}");
+                        assert_eq!(*title, None);
+                        assert!(source[inline.source.start..].starts_with("http"));
+                        marked.insert(end, '>');
+                        marked.insert(start, '<');
+                    }
+                }
+                marked
+            })
+            .collect()
+    }
+
+    fn assert_linked(cases: &[(&str, &str)]) {
+        for (source, expected) in cases {
+            assert_eq!(linked(source)[0], *expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn a_bare_url_is_a_link_to_itself() {
+        assert_linked(&[
+            ("https://a.b/c", "<https://a.b/c>"),
+            (
+                "前http://a.b/c?d=e&f=%20#g後",
+                "前<http://a.b/c?d=e&f=%20#g>後",
+            ),
+            ("https://a https://b", "<https://a> <https://b>"),
+            ("# https://a.b", "<https://a.b>"),
+            ("|https://a.b|\n|-|\n", "<https://a.b>"),
+            ("git+https://a.b", "git+<https://a.b>"),
+            ("https://a.b/?u=http://c", "<https://a.b/?u=http://c>"),
+            ("https://a.b/c_d_e~f", "<https://a.b/c_d_e~f>"),
+        ]);
+        assert_eq!(
+            inlines("前https://a.b。"),
+            [("link", "https://a.b".to_owned(), "https://a.b".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_url_ends_before_a_blank_a_full_width_character_or_a_tag() {
+        for after in [
+            " 後",
+            "\t後",
+            "\u{3000}後",
+            "後",
+            "。",
+            "、",
+            "）",
+            "」",
+            "］",
+            "，",
+            "　",
+            "ｱ",
+            "ａ",
+            "é",
+            "…",
+            "\u{A0}",
+            "→",
+            "\u{200B}",
+        ] {
+            let source = format!("前https://a.b/c{after}d");
+            assert_eq!(linked(&source), [format!("前<https://a.b/c>{after}d")]);
+        }
+        assert_linked(&[
+            ("https://a.b<br>c", "<https://a.b>c"),
+            ("https://a.b<c", "<https://a.b><c"),
+            ("https://a.b\nc", "<https://a.b> c"),
+            ("https://a.b/\\\nc", "<https://a.b/>\nc"),
+            ("https://a.b`c`", "<https://a.b>\u{FFFC}"),
+            ("https://a.b![c](d)", "<https://a.b>"),
+            ("https://a.b/>c", "<https://a.b/>c>"),
+        ]);
+    }
+
+    #[test]
+    fn a_url_does_not_take_the_punctuation_at_its_end() {
+        for mark in [
+            ".", ",", ":", ";", "!", "?", "\"", "'", ")", "...", ").", "\")", "'),",
+        ] {
+            for after in ["", " d", "後"] {
+                let source = format!("https://a.b/c{mark}{after}");
+                assert_eq!(linked(&source), [format!("<https://a.b/c>{mark}{after}")]);
+            }
+        }
+        assert_linked(&[
+            (
+                "https://a.b/c.d,e:f;g!h?i\"j'k)l",
+                "<https://a.b/c.d,e:f;g!h?i\"j'k)l>",
+            ),
+            ("https://a.b/c_(d)", "<https://a.b/c_(d)>"),
+            ("(https://a.b/c_(d))", "(<https://a.b/c_(d)>)"),
+            ("https://a.b/(c))).", "<https://a.b/(c)>))."),
+            ("https://a.b/)c(d)", "<https://a.b/)c(d)>"),
+            ("https://a.b/(c.)", "<https://a.b/(c.)>"),
+            ("https://a.b/(", "<https://a.b/(>"),
+            ("[x https://a.b/]", "[x <https://a.b/]>"),
+        ]);
+    }
+
+    #[test]
+    fn a_scheme_without_a_host_or_inside_a_word_is_not_a_url() {
+        for source in [
+            "https://",
+            "「https://」で始まる",
+            "https://...",
+            "https://)",
+            "https:/a.b",
+            "https:a.b",
+            "HTTPS://a.b",
+            "ftp://a.b",
+            "xhttps://a.b",
+            "https：//a.b",
+        ] {
+            assert_eq!(linked(source), [source]);
+        }
+        assert_linked(&[
+            ("https\\://a.b", "https://a.b"),
+            ("https:&#47;/a.b", "https://a.b"),
+            ("\\https://a.b", "\\<https://a.b>"),
+        ]);
+    }
+
+    #[test]
+    fn a_url_is_not_read_inside_other_elements() {
+        for source in [
+            "[https://a.b](https://a.b)",
+            "[x https://a.b](#y)",
+            "<https://a.b>",
+            "[*https://a.b*][r]\n\n[r]: u\n",
+        ] {
+            assert_eq!(inlines(source).len(), 1, "{source}");
+        }
+        for source in [
+            "`https://a.b`",
+            "<b title=\"https://a.b\">",
+            "![https://a.b](u)",
+            "[語]{出典=https://a.b}",
+            "{#https://a.b}",
+        ] {
+            let found = inlines(source);
+            assert!(found.iter().all(|(name, ..)| *name != "link"), "{source}");
+        }
+        assert!(texts(&parse("```\nhttps://a.b\n```\n")).is_empty());
+    }
+
+    #[test]
+    fn a_url_keeps_escapes_and_marks_written_inside_it() {
+        assert_linked(&[
+            ("https://a.b/c\\_d", "<https://a.b/c_d>"),
+            ("https://a.b/?c&amp;d", "<https://a.b/?c&d>"),
+            ("https://a.b/\\.", "<https://a.b/>."),
+            ("https://a.b/\\<c", "<https://a.b/><c"),
+            ("https://a.b/&#x3042;", "<https://a.b/>あ"),
+            ("https://a.b/_c_/d", "<https://a.b/_c_/d>"),
+            ("https://a.b/**c*d*e**", "<https://a.b/**c*d*e**>"),
+            ("https://a.b/~c~/~~d~~", "<https://a.b/~c~/~~d~~>"),
+            ("*https://a.b*", "<https://a.b>"),
+            ("**前https://a.b**後", "前<https://a.b>後"),
+            ("https://a.b/*c d*", "<https://a.b/>c d"),
+            ("https://a.b/*c後*", "<https://a.b/>c後"),
+            ("https://a.b/*c<br>*", "<https://a.b/>c"),
+        ]);
+        assert!(notes("https://a.b/_c_/d").is_empty());
+        assert!(notes("https://a.b/[c][d]/e").is_empty());
+        assert_eq!(notes("*https://a.b*"), [note(Emphasis, "*https://a.b*")]);
+        assert_eq!(notes("https://a.b/*c d*"), [note(Emphasis, "*c d*")]);
+        let source = "https://a.b/_c\\__";
+        let file = parse(source);
+        let text = texts(&file)[0];
+        let written: Vec<_> = text
+            .segments()
+            .iter()
+            .map(|segment| &source[segment.source.start..segment.source.end])
+            .collect();
+        assert_eq!(written, ["https://a.b/_c", "\\_", "_"]);
+    }
+
+    #[test]
+    fn a_url_ends_where_braces_or_a_reference_is_read() {
+        for body in ["", "\n\n[^a]: 注\n"] {
+            for (written, text) in [
+                ("https://a.b/{#c}d", "<https://a.b/>d"),
+                ("https://a.b/{.c}d", "<https://a.b/>d"),
+                ("https://a.b[^a]d", "<https://a.b>d"),
+                ("https://a.b[^a](後", "<https://a.b>(後"),
+                ("https://a.b/{c}/{d=e}", "<https://a.b/{c}/{d=e}>"),
+                ("[https://a.b]{読み=c}", "<https://a.b>"),
+                ("[https://a.b]{#c}", "<https://a.b>"),
+                ("[*https://a.b*]{読み=c}", "<https://a.b>"),
+                ("[https://a.b 甲]{読み=c}", "<https://a.b> 甲"),
+                ("# https://a.b/ {#c}", "<https://a.b/>"),
+            ] {
+                let source = format!("{written}{body}");
+                assert_eq!(linked(&source)[0], text, "{source}");
+            }
+        }
+        assert_eq!(
+            inlines("[https://a.b]{読み=c}"),
+            [
+                (
+                    "attributes",
+                    "https://a.b".to_owned(),
+                    "[https://a.b]{読み=c}".to_owned()
+                ),
+                ("link", "https://a.b".to_owned(), "https://a.b".to_owned()),
+            ]
+        );
+        assert_eq!(
+            notes("[https://a.b]{c=d e}"),
+            [note(MalformedAttributes, "{c=d e}")]
+        );
+    }
+
+    #[test]
+    fn line_ends_do_not_change_references_and_urls() {
+        let source = "甲[^a]\n乙https://a.b\nc[^無]\nhttps://d/*e*\\\n[^a\nb]\n\n> [^x][y\n> z] https://a\n\n[^a]: 一\n    二\n";
+        let crlf = source.replace('\n', "\r\n");
+        assert_eq!(referenced(source), referenced(&crlf));
+        assert_eq!(linked(source), linked(&crlf));
+        assert_eq!(notes(source).len(), notes(&crlf).len());
+    }
+
+    #[test]
+    fn reads_long_runs_of_references_and_urls() {
+        let bodies = "[^a]: 注\n".repeat(20_000);
+        for unit in [
+            "[^a]",
+            "[^b]",
+            "[^b",
+            "[^b\\[",
+            "[^b][",
+            "[^b][c",
+            "[^b*]*",
+            "*a[^b*]",
+            "https://",
+            "https://a",
+            "https://a ",
+            "https://a.) ",
+            "https://a/*",
+            "https://a/(",
+            "https://a/)",
+            "https://a/*b*",
+            "https://a/{#b}",
+            "https://a\\_",
+            "https://...",
+            "*https://a/ b*",
+        ] {
+            let run = unit.repeat(200_000 / unit.len());
+            for source in [
+                format!("{run}\n\n{bodies}"),
+                format!("{run} {}\n", "b*".repeat(20_000)),
+                format!("{run}{}\n", "b*".repeat(20_000)),
             ] {
                 assert!(!parse(&source).blocks().is_empty());
             }

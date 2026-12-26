@@ -98,11 +98,18 @@ blocks:
       destination: "https://a.example"
       title: none
   #3 paragraph 358..471 "脚注[^注]{読み=x}と[^無い]{読み=x}と![図](a.png){読み=x}と語{読み=x}は、属性にしない。"
-    text: "脚注{読み=x}と[^無い]{読み=x}と{読み=x}と語{読み=x}は、属性にしない。"
+    text: "脚注{読み=x}と{読み=x}と{読み=x}と語{読み=x}は、属性にしない。"
     segment: verbatim 0..6 "脚注" <- 358..364 "脚注"
-    segment: verbatim 6..41 "{読み=x}と[^無い]{読み=x}と" <- 370..405 "{読み=x}と[^無い]{読み=x}と"
-    segment: verbatim 41..94 "{読み=x}と語{読み=x}は、属性にしない。" <- 418..471 "{読み=x}と語{読み=x}は、属性にしない。"
-    inline: image 41..41 "" <- 405..418 "![図](a.png)"
+    segment: verbatim 6..19 "{読み=x}と" <- 370..383 "{読み=x}と"
+    segment: verbatim 19..32 "{読み=x}と" <- 392..405 "{読み=x}と"
+    segment: verbatim 32..85 "{読み=x}と語{読み=x}は、属性にしない。" <- 418..471 "{読み=x}と語{読み=x}は、属性にしない。"
+    inline: footnote-ref 6..6 "" <- 364..370 "[^注]"
+      label: "注"
+      target: #17
+    inline: footnote-ref 19..19 "" <- 383..392 "[^無い]"
+      label: "無い"
+      target: none
+    inline: image 32..32 "" <- 405..418 "![図](a.png)"
       path: "a.png" -> relative "golden/a.png"
       alt: "図"
       title: none

@@ -90,6 +90,12 @@ impl Reader<'_> {
             Event::Code(content) => Some(FragmentKind::Atom(InlineKind::Code {
                 content: content.into_string(),
             })),
+            Event::FootnoteReference(label) if !in_alt => {
+                Some(FragmentKind::Atom(InlineKind::FootnoteRef {
+                    label: label.into_string(),
+                    target: None,
+                }))
+            }
             Event::InlineHtml(content) if !in_alt => {
                 Some(FragmentKind::Atom(InlineKind::RawHtml {
                     content: with_line_feeds(&content),
