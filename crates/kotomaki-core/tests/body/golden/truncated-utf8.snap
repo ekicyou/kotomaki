@@ -1,0 +1,8 @@
+profile: technical
+path: "golden/truncated-utf8.md"
+utf8-failure: valid-up-to 9
+source-text: 0 bytes
+metadata: none
+link-definitions: none
+notes: none
+blocks: none

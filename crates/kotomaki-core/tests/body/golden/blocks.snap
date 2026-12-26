@@ -1,0 +1,167 @@
+profile: technical
+path: "golden/blocks.md"
+utf8-failure: none
+source-text: 507 bytes
+  0: "# 言巻の*書き方*\n"
+  23: "\n"
+  24: "一つ目の段落。\n"
+  46: "同じ段落の2行目。\n"
+  72: "\n"
+  73: "\n"
+  74: "二つ目の段落。\n"
+  96: "\n"
+  97: "###\n"
+  101: "\n"
+  102: "題を下線で書く\n"
+  124: "--------------\n"
+  139: "\n"
+  140: "> 引用の1行目\n"
+  159: "> 2行目\n"
+  169: "\n"
+  170: "> [!WARNING]\n"
+  183: "> 気をつけること。\n"
+  210: "\n"
+  211: "> [!注意]\n"
+  223: "> 決まった種類でない注記。\n"
+  262: "\n"
+  263: "- 甲\n"
+  269: "- 乙\n"
+  275: "\n"
+  276: "7. 番号つき\n"
+  292: "\n"
+  293: "8. 間を空けた項目\n"
+  318: "\n"
+  319: "- [x] 済んだこと\n"
+  341: "- [ ] まだのこと\n"
+  363: "\n"
+  364: "| 名前 | 読み |\n"
+  384: "|:-----|-----:|\n"
+  400: "| 岡本 | おかもと |\n"
+  426: "| 空   |      |\n"
+  443: "| 不足 |\n"
+  454: "\n"
+  455: "***\n"
+  459: "\n"
+  460: "$x$ と {{include a.md}} は文字のまま。\n"
+metadata: none
+link-definitions: none
+notes:
+  emphasis 11..22 "*書き方*"
+  setext-heading 102..138 "題を下線で書く\n--------------"
+  unknown-alert 213..222 "[!注意]"
+    name: "注意"
+blocks:
+  #0 heading 0..22 "# 言巻の*書き方*"
+    level: 1
+    id: none
+    text: "言巻の書き方"
+    segment: verbatim 0..9 "言巻の" <- 2..11 "言巻の"
+    segment: verbatim 9..18 "書き方" <- 12..21 "書き方"
+  #1 paragraph 24..71 "一つ目の段落。\n同じ段落の2行目。"
+    text: "一つ目の段落。同じ段落の2行目。"
+    segment: verbatim 0..21 "一つ目の段落。" <- 24..45 "一つ目の段落。"
+    segment: verbatim 21..46 "同じ段落の2行目。" <- 46..71 "同じ段落の2行目。"
+  #2 paragraph 74..95 "二つ目の段落。"
+    text: "二つ目の段落。"
+    segment: verbatim 0..21 "二つ目の段落。" <- 74..95 "二つ目の段落。"
+  #3 heading 97..100 "###"
+    level: 3
+    id: none
+    text: ""
+    origin: 100
+  #4 heading 102..138 "題を下線で書く\n--------------"
+    level: 2
+    id: none
+    text: "題を下線で書く"
+    segment: verbatim 0..21 "題を下線で書く" <- 102..123 "題を下線で書く"
+  #5 block-quote 140..168 "> 引用の1行目\n> 2行目"
+    #6 paragraph 142..168 "引用の1行目\n> 2行目"
+      text: "引用の1行目2行目"
+      segment: verbatim 0..16 "引用の1行目" <- 142..158 "引用の1行目"
+      segment: verbatim 16..23 "2行目" <- 161..168 "2行目"
+  #7 alert 170..209 "> [!WARNING]\n> 気をつけること。"
+    kind: warning
+    #8 paragraph 185..209 "気をつけること。"
+      text: "気をつけること。"
+      segment: verbatim 0..24 "気をつけること。" <- 185..209 "気をつけること。"
+  #9 block-quote 211..261 "> [!注意]\n> 決まった種類でない注記。"
+    #10 paragraph 213..261 "[!注意]\n> 決まった種類でない注記。"
+      text: "[!注意]決まった種類でない注記。"
+      segment: verbatim 0..9 "[!注意]" <- 213..222 "[!注意]"
+      segment: verbatim 9..45 "決まった種類でない注記。" <- 225..261 "決まった種類でない注記。"
+  #11 list 263..274 "- 甲\n- 乙"
+    ordered: false
+    tight: true
+    #12 list-item 263..268 "- 甲"
+      task: none
+      #13 paragraph 265..268 "甲"
+        text: "甲"
+        segment: verbatim 0..3 "甲" <- 265..268 "甲"
+    #14 list-item 269..274 "- 乙"
+      task: none
+      #15 paragraph 271..274 "乙"
+        text: "乙"
+        segment: verbatim 0..3 "乙" <- 271..274 "乙"
+  #16 list 276..317 "7. 番号つき\n\n8. 間を空けた項目"
+    ordered: true
+    tight: false
+    #17 list-item 276..291 "7. 番号つき"
+      task: none
+      #18 paragraph 279..291 "番号つき"
+        text: "番号つき"
+        segment: verbatim 0..12 "番号つき" <- 279..291 "番号つき"
+    #19 list-item 293..317 "8. 間を空けた項目"
+      task: none
+      #20 paragraph 296..317 "間を空けた項目"
+        text: "間を空けた項目"
+        segment: verbatim 0..21 "間を空けた項目" <- 296..317 "間を空けた項目"
+  #21 list 319..362 "- [x] 済んだこと\n- [ ] まだのこと"
+    ordered: false
+    tight: true
+    #22 list-item 319..340 "- [x] 済んだこと"
+      task: true
+      #23 paragraph 325..340 "済んだこと"
+        text: "済んだこと"
+        segment: verbatim 0..15 "済んだこと" <- 325..340 "済んだこと"
+    #24 list-item 341..362 "- [ ] まだのこと"
+      task: false
+      #25 paragraph 347..362 "まだのこと"
+        text: "まだのこと"
+        segment: verbatim 0..15 "まだのこと" <- 347..362 "まだのこと"
+  #26 table 364..453 "| 名前 | 読み |\n|:-----|-----:|\n| " … "| おかもと |\n| 空   |      |\n| 不足 |"
+    #27 table-row 364..383 "| 名前 | 読み |"
+      header: true
+      #28 table-cell 365..373 " 名前 "
+        text: "名前"
+        segment: verbatim 0..6 "名前" <- 366..372 "名前"
+      #29 table-cell 374..382 " 読み "
+        text: "読み"
+        segment: verbatim 0..6 "読み" <- 375..381 "読み"
+    #30 table-row 400..425 "| 岡本 | おかもと |"
+      header: false
+      #31 table-cell 401..409 " 岡本 "
+        text: "岡本"
+        segment: verbatim 0..6 "岡本" <- 402..408 "岡本"
+      #32 table-cell 410..424 " おかもと "
+        text: "おかもと"
+        segment: verbatim 0..12 "おかもと" <- 411..423 "おかもと"
+    #33 table-row 426..442 "| 空   |      |"
+      header: false
+      #34 table-cell 427..434 " 空   "
+        text: "空"
+        segment: verbatim 0..3 "空" <- 428..431 "空"
+      #35 table-cell 435..441 "      "
+        text: ""
+        origin: 441
+    #36 table-row 443..453 "| 不足 |"
+      header: false
+      #37 table-cell 444..452 " 不足 "
+        text: "不足"
+        segment: verbatim 0..6 "不足" <- 445..451 "不足"
+      #38 table-cell 453..453 ""
+        text: ""
+        origin: 453
+  #39 thematic-break 455..458 "***"
+  #40 paragraph 460..506 "$x$ と {{include a.md}} は文字のまま。"
+    text: "$x$ と {{include a.md}} は文字のまま。"
+    segment: verbatim 0..46 "$x$ と {{include a.md}} は文字のまま。" <- 460..506 "$x$ と {{include a.md}} は文字のまま。"

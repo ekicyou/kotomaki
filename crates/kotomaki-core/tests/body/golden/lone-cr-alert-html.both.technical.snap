@@ -1,0 +1,14 @@
+profile: technical
+path: "golden/lone-cr-alert-html.both.md"
+utf8-failure: none
+source-text: 14 bytes
+  0: ">[!NOTE]\n"
+  9: "<b>\r\r"
+metadata: none
+link-definitions: none
+notes: none
+blocks:
+  #0 alert 0..13 ">[!NOTE]\n<b>\r"
+    kind: note
+    #1 html-block 9..13 "<b>\r"
+      content: "<b>\r"

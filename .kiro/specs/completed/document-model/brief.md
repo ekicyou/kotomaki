@@ -64,6 +64,17 @@
 - 見つけた穴: 本文のリンターは、`project-layout` が決める報告の形式を使う。文書づくりは並行できるが、実装は `project-layout` が `main` に入った後に始める
 - 30 タスクに近い。超えるときは、本文のリンターを別の spec に分ける
 
+## 2026-12-25 要件ディスカッションの後の変更
+
+`project-layout` との分担を見直し、開発者が承認した。
+
+- 分担は crate ではなくサブフォルダで決める（名前は設計で決める）。この spec が受け持つのは、`crates/kotomaki-core/src/` の `model/`・`markdown/`・`lint/` と、`crates/kotomaki/src/` の本文の検査をつなぐ部分（`check/body`）
+- 報告の型、位置と範囲の型、`kotomaki.toml` の読み込み（読み方の設定を含む）、検査のコマンドは `project-layout` が作る。この spec は使うだけにする
+- この spec の実装は、`project-layout` が `main` に入った後に始める。`Cargo.lock` は、後から `main` に入るこの spec が作り直す
+- 文書の範囲は、`kotomaki.toml` のあるフォルダの全体
+- 本文の属性は許すと決まった。結論は `requirements.md` の末尾にある。`roadmap.md` の「相談事項（未決）：本文の属性」は、実装で「本文の属性（2026-12-25 決定）」に書き直した。発言の原文と論点は git の履歴に残る
+- `roadmap.md` のウェーブ C1 の「触らない」の書き方は、どちらのブランチでも直さず、次の棚卸で直す
+
 ## 申し送り（`project-layout` より、2026-12-25）
 
 - 報告の形式が決まり、`kotomaki_core::report` にある。型と関数は`.kiro/specs/completed/project-layout/design.md` の「ほかの spec に渡す契約」に書いた。本文の種別の区分は `body` とし、`Code::new` で定数を作る。

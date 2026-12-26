@@ -1,0 +1,124 @@
+profile: novel
+path: "golden/novel-figures.both.md"
+utf8-failure: none
+source-text: 407 bytes
+  0: "\u{3000}一行目。\n"
+  16: "二行目。{#a}\n"
+  33: "![挿絵](a.png){#f}\n"
+  54: "挿絵の説明{.b}\n"
+  74: "![説明の中の絵](b.png)\n"
+  103: "説明の続き\n"
+  119: "\n"
+  120: "\u{3000}次の段落。  \n"
+  141: "![改行の後の挿絵](c.png)\n"
+  173: "---\n"
+  177: "> 引用の行\n"
+  192: ">  ![引用の中](d.png)\n"
+  218: "> 引用の説明\n"
+  236: "\n"
+  237: "- 項目\n"
+  246: "  ![項目の中](e.png)\n"
+  271: "- 次の項目[^注]\n"
+  292: "\n"
+  293: "文と![文中の画像](f.png)\n"
+  325: "*強調\n"
+  333: "![強調の中](g.png)\n"
+  356: "の中*\n"
+  364: "\n"
+  365: "[^注]: 注の行\n"
+  383: "    ![注の中](h.png)\n"
+metadata: none
+link-definitions: none
+notes:
+  class-spec 70..72 ".b"
+  trailing-space-break 138..140 "  "
+  emphasis 325..363 "*強調\n![強調の中](g.png)\nの中*"
+blocks:
+  #0 paragraph 0..15 "\u{3000}一行目。"
+    text: "\u{3000}一行目。"
+    segment: verbatim 0..15 "\u{3000}一行目。" <- 0..15 "\u{3000}一行目。"
+  #1 paragraph 16..32 "二行目。{#a}"
+    text: "二行目。"
+    segment: verbatim 0..12 "二行目。" <- 16..28 "二行目。"
+    inline: anchor 12..12 "" <- 28..32 "{#a}"
+      id: "a"
+  #2 figure 33..118 "![挿絵](a.png){#f}\n挿絵の説明{.b}\n![説明の中の絵](b.png)\n説明の続き"
+    path: "a.png" -> relative "golden/a.png"
+    alt: "挿絵"
+    title: none
+    id: "f" 51..52 "f"
+    #3 figure-caption 54..118 "挿絵の説明{.b}\n![説明の中の絵](b.png)\n説明の続き"
+      text: "挿絵の説明説明の続き"
+      segment: verbatim 0..15 "挿絵の説明" <- 54..69 "挿絵の説明"
+      segment: verbatim 15..30 "説明の続き" <- 103..118 "説明の続き"
+      inline: image 15..15 "" <- 74..102 "![説明の中の絵](b.png)"
+        path: "b.png" -> relative "golden/b.png"
+        alt: "説明の中の絵"
+        title: none
+  #4 paragraph 120..140 "\u{3000}次の段落。  "
+    text: "\u{3000}次の段落。"
+    segment: verbatim 0..18 "\u{3000}次の段落。" <- 120..138 "\u{3000}次の段落。"
+  #5 figure 141..172 "![改行の後の挿絵](c.png)"
+    path: "c.png" -> relative "golden/c.png"
+    alt: "改行の後の挿絵"
+    title: none
+    id: none
+  #6 scene-break 173..176 "---"
+  #7 block-quote 177..235 "> 引用の行\n>  ![引用の中](d.png)\n> 引用の説明"
+    #8 paragraph 179..191 "引用の行"
+      text: "引用の行"
+      segment: verbatim 0..12 "引用の行" <- 179..191 "引用の行"
+    #9 figure 195..235 "![引用の中](d.png)\n> 引用の説明"
+      path: "d.png" -> relative "golden/d.png"
+      alt: "引用の中"
+      title: none
+      id: none
+      #10 figure-caption 220..235 "引用の説明"
+        text: "引用の説明"
+        segment: verbatim 0..15 "引用の説明" <- 220..235 "引用の説明"
+  #11 list 237..291 "- 項目\n  ![項目の中](e.png)\n- 次の項目[^注]"
+    ordered: false
+    tight: true
+    #12 list-item 237..270 "- 項目\n  ![項目の中](e.png)"
+      task: none
+      #13 paragraph 239..245 "項目"
+        text: "項目"
+        segment: verbatim 0..6 "項目" <- 239..245 "項目"
+      #14 figure 248..270 "![項目の中](e.png)"
+        path: "e.png" -> relative "golden/e.png"
+        alt: "項目の中"
+        title: none
+        id: none
+    #15 list-item 271..291 "- 次の項目[^注]"
+      task: none
+      #16 paragraph 273..291 "次の項目[^注]"
+        text: "次の項目"
+        segment: verbatim 0..12 "次の項目" <- 273..285 "次の項目"
+        inline: footnote-ref 12..12 "" <- 285..291 "[^注]"
+          label: "注"
+          target: #19
+  #17 paragraph 293..324 "文と![文中の画像](f.png)"
+    text: "文と"
+    segment: verbatim 0..6 "文と" <- 293..299 "文と"
+    inline: image 6..6 "" <- 299..324 "![文中の画像](f.png)"
+      path: "f.png" -> relative "golden/f.png"
+      alt: "文中の画像"
+      title: none
+  #18 paragraph 325..363 "*強調\n![強調の中](g.png)\nの中*"
+    text: "強調の中"
+    segment: verbatim 0..6 "強調" <- 326..332 "強調"
+    segment: verbatim 6..12 "の中" <- 356..362 "の中"
+    inline: image 6..6 "" <- 333..355 "![強調の中](g.png)"
+      path: "g.png" -> relative "golden/g.png"
+      alt: "強調の中"
+      title: none
+  #19 footnote 365..406 "[^注]: 注の行\n    ![注の中](h.png)"
+    label: "注"
+    #20 paragraph 373..382 "注の行"
+      text: "注の行"
+      segment: verbatim 0..9 "注の行" <- 373..382 "注の行"
+    #21 figure 387..406 "![注の中](h.png)"
+      path: "h.png" -> relative "golden/h.png"
+      alt: "注の中"
+      title: none
+      id: none

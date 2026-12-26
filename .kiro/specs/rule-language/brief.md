@@ -64,3 +64,9 @@ GATE の JAPE、UIMA Ruta、spaCy、Semgrep、Vale、textlint と prh、Sudachi 
 - 今の `kotomaki list` は、空の `stops` を渡している。継承しない指定と、include で取り込んだファイルを一覧に反映する処理は、`crates/kotomaki/src/list.rs` に足す。
 - 注釈の検査は `check/mod.rs` の `CHECKS` に1つ足す。種別の区分は `rules` とする。
 - `doc/プロジェクトの構成とCLI.md` は、継承を打ち切る指定と取り込みを「まだ読み取らない」と書いている。作ったら直す。
+
+## 申し送り（`document-model` より、2026-12-26）
+
+- ブロックの種類は `BlockKind`、固定ID とアンカーは `Document::ids`、本文の属性は `InlineKind::Attributes`、語の宣言は `Document::word_declarations` で得る。型と関数は`.kiro/specs/completed/document-model/design.md` の「Service Interface」に書いた。
+- 本文に書くと警告する「指示」の名前は、`crates/kotomaki-core/src/markdown/extensions.rs` の `INSTRUCTIONS` にある英語の7つ（`class`・`ruby`・`kenten`・`tcy`・`nobreak`・`index`・`abbr`）だけである。`縦中横` や `ルビ` のような日本語の名前は、情報として共通モデルに載る。指示の名前を決めるときに、この表をどうそろえるかを論点にする。
+- `kotomaki` の `check/body` は、本文のファイルをすべて読んで検査した後に `Document` を捨てる。注釈の検査も本文を読むなら、2回読むか、読んだ結果を共有するかを決める。

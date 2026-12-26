@@ -47,3 +47,8 @@
 - 優先度の区分: A（開発者が要件文書で求めた）
 - 要件定義のモデル: Opus
 - クラウド: 可
+
+## 申し送り（`document-model` より、2026-12-26）
+
+- ファイルを1つずつ読み直す入口は `read_file`、組み立て直す入口は `Document::assemble`、段落の同一性の手がかりは `Document::identity_hints` にある。型と関数は`.kiro/specs/completed/document-model/design.md` の「Service Interface」に書いた。
+- 段落を単位に読み直す仕組みはない。約 2MB（1000 ページ相当）の原稿全体を読んで検査する時間は、クラウドの環境で約 0.1 秒だった。50ms の目標に対する出発点として使える。測った条件は `.kiro/specs/completed/document-model/research.md` に書いた。

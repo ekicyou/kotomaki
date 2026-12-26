@@ -1,5 +1,6 @@
 //! 検査の登録と実行。
 
+mod body;
 mod layout;
 
 use kotomaki_core::project::Project;
@@ -13,7 +14,7 @@ use crate::target::{Failure, open, scoped};
 pub(crate) type Check = fn(&Project) -> Vec<Report>;
 
 /// 検査の一覧。検査を足すときは、ここに1行足す。
-const CHECKS: &[Check] = &[layout::check];
+const CHECKS: &[Check] = &[layout::check, body::check];
 
 /// すべての検査を動かし、結果をまとめる。処理を実行できなければ、日本語の理由を返す。
 pub(crate) fn run(args: &CheckArgs) -> Result<Outcome, String> {

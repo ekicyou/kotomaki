@@ -1,0 +1,117 @@
+profile: technical
+path: "golden/novel-figures.both.md"
+utf8-failure: none
+source-text: 407 bytes
+  0: "\u{3000}一行目。\n"
+  16: "二行目。{#a}\n"
+  33: "![挿絵](a.png){#f}\n"
+  54: "挿絵の説明{.b}\n"
+  74: "![説明の中の絵](b.png)\n"
+  103: "説明の続き\n"
+  119: "\n"
+  120: "\u{3000}次の段落。  \n"
+  141: "![改行の後の挿絵](c.png)\n"
+  173: "---\n"
+  177: "> 引用の行\n"
+  192: ">  ![引用の中](d.png)\n"
+  218: "> 引用の説明\n"
+  236: "\n"
+  237: "- 項目\n"
+  246: "  ![項目の中](e.png)\n"
+  271: "- 次の項目[^注]\n"
+  292: "\n"
+  293: "文と![文中の画像](f.png)\n"
+  325: "*強調\n"
+  333: "![強調の中](g.png)\n"
+  356: "の中*\n"
+  364: "\n"
+  365: "[^注]: 注の行\n"
+  383: "    ![注の中](h.png)\n"
+metadata: none
+link-definitions: none
+notes:
+  class-spec 70..72 ".b"
+  setext-heading 120..176 "\u{3000}次の段落。  \n![改行の後の挿絵](c.png)\n---"
+  trailing-space-break 138..140 "  "
+  emphasis 325..363 "*強調\n![強調の中](g.png)\nの中*"
+blocks:
+  #0 paragraph 0..118 "\u{3000}一行目。\n二行目。{#a}\n![挿絵](a.png){#f" … "の説明{.b}\n![説明の中の絵](b.png)\n説明の続き"
+    text: "\u{3000}一行目。二行目。挿絵の説明説明の続き"
+    segment: verbatim 0..15 "\u{3000}一行目。" <- 0..15 "\u{3000}一行目。"
+    segment: verbatim 15..27 "二行目。" <- 16..28 "二行目。"
+    segment: verbatim 27..42 "挿絵の説明" <- 54..69 "挿絵の説明"
+    segment: verbatim 42..57 "説明の続き" <- 103..118 "説明の続き"
+    inline: anchor 27..27 "" <- 28..32 "{#a}"
+      id: "a"
+    inline: image 27..27 "" <- 33..49 "![挿絵](a.png)"
+      path: "a.png" -> relative "golden/a.png"
+      alt: "挿絵"
+      title: none
+    inline: anchor 27..27 "" <- 49..53 "{#f}"
+      id: "f"
+    inline: image 42..42 "" <- 74..102 "![説明の中の絵](b.png)"
+      path: "b.png" -> relative "golden/b.png"
+      alt: "説明の中の絵"
+      title: none
+  #1 heading 120..176 "\u{3000}次の段落。  \n![改行の後の挿絵](c.png)\n---"
+    level: 2
+    id: none
+    text: "\u{3000}次の段落。\n"
+    segment: verbatim 0..18 "\u{3000}次の段落。" <- 120..138 "\u{3000}次の段落。"
+    segment: replaced 18..19 "\n" <- 138..141 "  \n"
+    inline: line-break 18..19 "\n" <- 138..141 "  \n"
+    inline: image 19..19 "" <- 141..172 "![改行の後の挿絵](c.png)"
+      path: "c.png" -> relative "golden/c.png"
+      alt: "改行の後の挿絵"
+      title: none
+  #2 block-quote 177..235 "> 引用の行\n>  ![引用の中](d.png)\n> 引用の説明"
+    #3 paragraph 179..235 "引用の行\n>  ![引用の中](d.png)\n> 引用の説明"
+      text: "引用の行引用の説明"
+      segment: verbatim 0..12 "引用の行" <- 179..191 "引用の行"
+      segment: verbatim 12..27 "引用の説明" <- 220..235 "引用の説明"
+      inline: image 12..12 "" <- 195..217 "![引用の中](d.png)"
+        path: "d.png" -> relative "golden/d.png"
+        alt: "引用の中"
+        title: none
+  #4 list 237..291 "- 項目\n  ![項目の中](e.png)\n- 次の項目[^注]"
+    ordered: false
+    tight: true
+    #5 list-item 237..270 "- 項目\n  ![項目の中](e.png)"
+      task: none
+      #6 paragraph 239..270 "項目\n  ![項目の中](e.png)"
+        text: "項目"
+        segment: verbatim 0..6 "項目" <- 239..245 "項目"
+        inline: image 6..6 "" <- 248..270 "![項目の中](e.png)"
+          path: "e.png" -> relative "golden/e.png"
+          alt: "項目の中"
+          title: none
+    #7 list-item 271..291 "- 次の項目[^注]"
+      task: none
+      #8 paragraph 273..291 "次の項目[^注]"
+        text: "次の項目"
+        segment: verbatim 0..12 "次の項目" <- 273..285 "次の項目"
+        inline: footnote-ref 12..12 "" <- 285..291 "[^注]"
+          label: "注"
+          target: #10
+  #9 paragraph 293..363 "文と![文中の画像](f.png)\n*強調\n![強調の中](g.png)\nの中*"
+    text: "文と強調の中"
+    segment: verbatim 0..6 "文と" <- 293..299 "文と"
+    segment: verbatim 6..12 "強調" <- 326..332 "強調"
+    segment: verbatim 12..18 "の中" <- 356..362 "の中"
+    inline: image 6..6 "" <- 299..324 "![文中の画像](f.png)"
+      path: "f.png" -> relative "golden/f.png"
+      alt: "文中の画像"
+      title: none
+    inline: image 12..12 "" <- 333..355 "![強調の中](g.png)"
+      path: "g.png" -> relative "golden/g.png"
+      alt: "強調の中"
+      title: none
+  #10 footnote 365..406 "[^注]: 注の行\n    ![注の中](h.png)"
+    label: "注"
+    #11 paragraph 373..406 "注の行\n    ![注の中](h.png)"
+      text: "注の行"
+      segment: verbatim 0..9 "注の行" <- 373..382 "注の行"
+      inline: image 9..9 "" <- 387..406 "![注の中](h.png)"
+        path: "h.png" -> relative "golden/h.png"
+        alt: "注の中"
+        title: none

@@ -1,0 +1,12 @@
+profile: technical
+path: "golden/lone-cr-quote-html.both.md"
+utf8-failure: none
+source-text: 6 bytes
+  0: "><b>\r\r"
+metadata: none
+link-definitions: none
+notes: none
+blocks:
+  #0 block-quote 0..5 "><b>\r"
+    #1 html-block 1..5 "<b>\r"
+      content: "<b>\r"

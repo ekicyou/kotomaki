@@ -1,0 +1,133 @@
+profile: technical
+path: "golden/novel-underlines.both.md"
+utf8-failure: none
+source-text: 177 bytes
+  0: "一\n"
+  4: "二 \n"
+  9: "--- \n"
+  14: "三\n"
+  18: "---\n"
+  22: "\n"
+  23: "四\n"
+  27: "--\n"
+  30: "五\n"
+  34: "-\n"
+  36: "\n"
+  37: "六\n"
+  41: "--\n"
+  44: "\n"
+  45: "七 {#a}\n"
+  54: "===\n"
+  58: "\n"
+  59: "題 {#b}\n"
+  68: "---\n"
+  72: "![図](a.png){#f}\n"
+  90: "説明\n"
+  97: "---\n"
+  101: "![図](a.png)\n"
+  115: "--\n"
+  118: "\n"
+  119: "> 引用\n"
+  128: "> の行\n"
+  137: "> ---\n"
+  143: "> 引用\n"
+  152: "> --\n"
+  157: "\n"
+  158: "- 項目\n"
+  167: "  ---\n"
+  173: "***\n"
+metadata: none
+link-definitions: none
+notes:
+  setext-heading 0..13 "一\n二 \n--- "
+  setext-heading 14..21 "三\n---"
+  setext-heading 23..29 "四\n--"
+  setext-heading 30..35 "五\n-"
+  setext-heading 37..43 "六\n--"
+  setext-heading 45..57 "七 {#a}\n==="
+  setext-heading 59..71 "題 {#b}\n---"
+  setext-heading 72..100 "![図](a.png){#f}\n説明\n---"
+  setext-heading 101..117 "![図](a.png)\n--"
+  setext-heading 121..142 "引用\n> の行\n> ---"
+  setext-heading 145..156 "引用\n> --"
+  setext-heading 160..172 "項目\n  ---"
+blocks:
+  #0 heading 0..13 "一\n二 \n--- "
+    level: 2
+    id: none
+    text: "一二"
+    segment: verbatim 0..3 "一" <- 0..3 "一"
+    segment: verbatim 3..6 "二" <- 4..7 "二"
+  #1 heading 14..21 "三\n---"
+    level: 2
+    id: none
+    text: "三"
+    segment: verbatim 0..3 "三" <- 14..17 "三"
+  #2 heading 23..29 "四\n--"
+    level: 2
+    id: none
+    text: "四"
+    segment: verbatim 0..3 "四" <- 23..26 "四"
+  #3 heading 30..35 "五\n-"
+    level: 2
+    id: none
+    text: "五"
+    segment: verbatim 0..3 "五" <- 30..33 "五"
+  #4 heading 37..43 "六\n--"
+    level: 2
+    id: none
+    text: "六"
+    segment: verbatim 0..3 "六" <- 37..40 "六"
+  #5 heading 45..57 "七 {#a}\n==="
+    level: 1
+    id: "a" 51..52 "a"
+    text: "七"
+    segment: verbatim 0..3 "七" <- 45..48 "七"
+  #6 heading 59..71 "題 {#b}\n---"
+    level: 2
+    id: "b" 65..66 "b"
+    text: "題"
+    segment: verbatim 0..3 "題" <- 59..62 "題"
+  #7 heading 72..100 "![図](a.png){#f}\n説明\n---"
+    level: 2
+    id: none
+    text: "説明"
+    segment: verbatim 0..6 "説明" <- 90..96 "説明"
+    inline: image 0..0 "" <- 72..85 "![図](a.png)"
+      path: "a.png" -> relative "golden/a.png"
+      alt: "図"
+      title: none
+    inline: anchor 0..0 "" <- 85..89 "{#f}"
+      id: "f"
+  #8 heading 101..117 "![図](a.png)\n--"
+    level: 2
+    id: none
+    text: ""
+    inline: image 0..0 "" <- 101..114 "![図](a.png)"
+      path: "a.png" -> relative "golden/a.png"
+      alt: "図"
+      title: none
+    origin: 101
+  #9 block-quote 119..156 "> 引用\n> の行\n> ---\n> 引用\n> --"
+    #10 heading 121..142 "引用\n> の行\n> ---"
+      level: 2
+      id: none
+      text: "引用の行"
+      segment: verbatim 0..6 "引用" <- 121..127 "引用"
+      segment: verbatim 6..12 "の行" <- 130..136 "の行"
+    #11 heading 145..156 "引用\n> --"
+      level: 2
+      id: none
+      text: "引用"
+      segment: verbatim 0..6 "引用" <- 145..151 "引用"
+  #12 list 158..172 "- 項目\n  ---"
+    ordered: false
+    tight: true
+    #13 list-item 158..172 "- 項目\n  ---"
+      task: none
+      #14 heading 160..172 "項目\n  ---"
+        level: 2
+        id: none
+        text: "項目"
+        segment: verbatim 0..6 "項目" <- 160..166 "項目"
+  #15 thematic-break 173..176 "***"
