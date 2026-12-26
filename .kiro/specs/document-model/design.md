@@ -628,6 +628,7 @@ impl Document {
     pub fn ids(&self) -> &IdTable;
     pub fn references(&self) -> &[Reference];
     pub fn word_declarations(&self) -> &[WordDeclaration];
+    pub fn declared_word(&self, declaration: &WordDeclaration) -> &str;
     pub fn identity_hints(&self, at: BlockRef) -> Option<IdentityHints>;
     /// 論理テキストの範囲を、ファイルと行・桁つきのソースの範囲の列にする。
     pub fn locate(&self, at: BlockRef, range: TextSpan) -> Vec<SourceLocation>;
@@ -644,6 +645,8 @@ impl IdTable {
     /// その ID を書いた箇所を文書の順に返す。無ければ空。
     pub fn get(&self, id: &str) -> &[IdSite];
     pub fn iter(&self) -> impl Iterator<Item = (&str, &[IdSite])> + '_;
+    /// 末尾に `-2` から順に番号を付け、文書で使われていないものを順に返す。終わりはない。
+    pub fn unused_ids<'a>(&'a self, id: &'a str) -> impl Iterator<Item = String> + 'a;
 }
 
 pub struct IdSite { pub at: BlockRef, pub owner: IdOwner, pub source: SourceSpan }
@@ -653,7 +656,8 @@ pub struct Reference { pub at: BlockRef, pub inline: usize, pub id: String, pub 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ReferenceState { Resolved, Missing, Ambiguous }
 
-pub struct WordDeclaration { pub word: String, pub at: BlockRef, pub inline: usize }
+/// 語の文字は `Document::declared_word` で借りる。宣言は入れ子にできるので、複製して持つと、メモリがファイルの長さの2乗になる。
+pub struct WordDeclaration { pub at: BlockRef, pub inline: usize }
 
 pub struct IdentityHints { pub ordinal: usize, pub previous_id: Option<String>, pub next_id: Option<String> }
 
@@ -904,7 +908,7 @@ impl FsAssetLookup { pub fn new(root: impl Into<std::path::PathBuf>) -> Self; }
 
 - URL で書いた画像は確かめない（9.7）。絶対パスの画像は、`body/image-absolute-path` だけを報告し、あるかどうかは確かめない。
 - 同じ名前の脚注の本文が1つのファイルに2つあるときは、参照は最初の本文に結びつき、2つ目は `body/footnote-unused` になる。
-- `body/duplicate-id` の2つ目以降の箇所には、代わりの ID の候補を付ける。候補は `suggest_unused_id` で求め、同じ検査の中でほかの箇所に出した候補も使われているものとして数える。候補は、説明の文と `data` の `suggestion` に入れる。本文は書き換えない。
+- `body/duplicate-id` の2つ目以降の箇所には、代わりの ID の候補を付ける。候補は、ID ごとに `IdTable::unused_ids` を1つ作り、箇所の順に取り出す。こうすると、ほかの箇所に出した候補と重ならず、箇所が多くても2乗の時間がかからない。候補は、説明の文と `data` の `suggestion` に入れる。本文は書き換えない。
 - 状態が `Ambiguous` の参照は報告しない（12.6）。
 - `lint_file` は、判定する範囲が「ファイル」の種類だけを返す。`lint_document` は、すべてのファイルの「ファイル」の種類と、「文書」の種類を返す。
 

@@ -1,8 +1,9 @@
-//! 複数のファイルを1つの文書にまとめた結果の確認：ブロックの順、節、場面、メタデータ、脚注の結びつき。
+//! 複数のファイルを1つの文書にまとめた結果の確認：ブロックの順、節、場面、メタデータ、脚注の結びつき、固定ID、参照、語の宣言、段落の同一性の情報。
 
 use kotomaki_core::markdown::{BodyProfile, FileInput, ReadOptions, read_file};
 use kotomaki_core::model::{
-    BlockId, BlockKind, BlockRef, Document, FileId, InlineKind, MetaValue, ParsedFile,
+    BlockId, BlockKind, BlockRef, CODE_PLACEHOLDER, Document, FileId, IdOwner, InlineKind,
+    MetaValue, ParsedFile, ReferenceState, suggest_unused_id,
 };
 
 fn read(profile: BodyProfile, files: &[(&str, &str)]) -> Vec<ParsedFile> {
@@ -326,4 +327,349 @@ fn assembles_many_and_deeply_nested_blocks() {
     let last = document.blocks().last().unwrap();
     assert_eq!(document.context(last).headings.len(), 2);
     assert_eq!(document.context(last).scene, 1);
+}
+
+/// ID を書いた箇所を、`ファイル:ブロック 持つもの ソースの文字` の行にする。
+fn sites(document: &Document, id: &str) -> Vec<String> {
+    document
+        .ids()
+        .get(id)
+        .iter()
+        .map(|site| {
+            let source = document.file(site.at.file).source_text();
+            let written = &source[site.source.start..site.source.end];
+            let (file, block) = (site.at.file.0, site.at.block.0);
+            format!("{file}:{block} {:?} {written}", site.owner)
+        })
+        .collect()
+}
+
+fn reference_states(document: &Document) -> Vec<(&str, ReferenceState)> {
+    document
+        .references()
+        .iter()
+        .map(|reference| (reference.id.as_str(), reference.state))
+        .collect()
+}
+
+/// 文字を持つブロックを、`順番 文字 | 前の固定ID | 後の固定ID` の行にする。
+fn identities(document: &Document) -> Vec<String> {
+    document
+        .blocks()
+        .filter_map(|at| {
+            let hints = document.identity_hints(at)?;
+            Some(format!(
+                "{} {} | {} | {}",
+                hints.ordinal,
+                text(document, at),
+                hints.previous_id.as_deref().unwrap_or("なし"),
+                hints.next_id.as_deref().unwrap_or("なし"),
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn finds_every_owner_of_a_fixed_id() {
+    let document = technical(&[(
+        "a.md",
+        "# 題[語]{#mid}と{#head}\n\n段落{#here}\n\n![](a.png){#fig}\n図の題{#cap}\n\n\
+         > - 項{#deep}\n\n| 表{#cell} |\n|---|\n\n注[^n]\n\n[^n]: 脚注{#note}\n",
+    )]);
+    let found: Vec<_> = document.ids().iter().map(|(id, _)| id).collect();
+    assert_eq!(
+        found,
+        ["cap", "cell", "deep", "fig", "head", "here", "mid", "note"]
+    );
+    assert_eq!(sites(&document, "head"), ["0:0 Heading head"]);
+    assert_eq!(sites(&document, "mid"), ["0:0 Anchor {#mid}"]);
+    assert_eq!(sites(&document, "here"), ["0:1 Anchor {#here}"]);
+    assert_eq!(sites(&document, "fig"), ["0:2 Figure fig"]);
+    assert_eq!(sites(&document, "cap"), ["0:3 Anchor {#cap}"]);
+    for id in ["deep", "cell", "note"] {
+        let [site] = document.ids().get(id) else {
+            panic!("{id}");
+        };
+        assert_eq!(site.owner, IdOwner::Anchor);
+        assert!(document.block(site.at).parent.is_some());
+    }
+}
+
+#[test]
+fn compares_ids_exactly_as_written() {
+    let document = technical(&[(
+        "a.md",
+        "# 甲 {#Intro}\n\n# 乙 {#intro}\n\n\u{304C}{#\u{304C}}\n\n\u{304B}\u{3099}{#\u{304B}\u{3099}}\n\n\
+         [](#Intro)[](#intro)[](#INTRO)[](#\u{304B}\u{3099})\n",
+    )]);
+    assert_eq!(sites(&document, "Intro"), ["0:0 Heading Intro"]);
+    assert_eq!(sites(&document, "intro"), ["0:1 Heading intro"]);
+    assert_eq!(document.ids().get("\u{304C}").len(), 1);
+    assert_eq!(document.ids().get("\u{304B}\u{3099}").len(), 1);
+    assert!(document.ids().get("INTRO").is_empty());
+    assert!(document.ids().get("").is_empty());
+    assert_eq!(
+        reference_states(&document),
+        [
+            ("Intro", ReferenceState::Resolved),
+            ("intro", ReferenceState::Resolved),
+            ("INTRO", ReferenceState::Missing),
+            ("\u{304B}\u{3099}", ReferenceState::Resolved),
+        ]
+    );
+}
+
+#[test]
+fn returns_every_site_of_a_duplicated_id_in_document_order() {
+    let document = technical(&[
+        (
+            "b.md",
+            "# 前{#a}と[[内]{#a .in}外]{#a .out}と{#a}\n\n![](a.png){#a}\n題{#a .cap}\n",
+        ),
+        ("a.md", "> 引用{#a .quote}\n\n## 後 {#a}\n"),
+    ]);
+    assert_eq!(
+        sites(&document, "a"),
+        [
+            "0:0 Anchor {#a}",
+            "0:0 Anchor {#a .in}",
+            "0:0 Anchor {#a .out}",
+            "0:0 Heading a",
+            "0:1 Figure a",
+            "0:2 Anchor {#a .cap}",
+            "1:1 Anchor {#a .quote}",
+            "1:2 Heading a",
+        ]
+    );
+}
+
+#[test]
+fn resolves_references_over_files() {
+    let document = technical(&[
+        (
+            "a.md",
+            "[次へ](#later)と[](#none)と[](#twice)\n\n二{#twice}\n",
+        ),
+        (
+            "b.md",
+            "# 後 {#later}\n\n> [](#later)\n\n二{#twice}と[他](a.md#later)と[外](https://example.com/#later)\n",
+        ),
+    ]);
+    assert_eq!(
+        reference_states(&document),
+        [
+            ("later", ReferenceState::Resolved),
+            ("none", ReferenceState::Missing),
+            ("twice", ReferenceState::Ambiguous),
+            ("later", ReferenceState::Resolved),
+        ]
+    );
+    let written: Vec<_> = document
+        .references()
+        .iter()
+        .map(|reference| {
+            let inline = &document
+                .block(reference.at)
+                .text
+                .as_ref()
+                .unwrap()
+                .inlines()[reference.inline];
+            assert!(
+                matches!(&inline.kind, InlineKind::Reference { id, .. } if *id == reference.id)
+            );
+            let source = document.file(reference.at.file).source_text();
+            (
+                reference.at,
+                &source[inline.source.start..inline.source.end],
+            )
+        })
+        .collect();
+    assert_eq!(
+        written,
+        [
+            (at(0, 0), "[次へ](#later)"),
+            (at(0, 0), "[](#none)"),
+            (at(0, 0), "[](#twice)"),
+            (at(1, 2), "[](#later)"),
+        ]
+    );
+}
+
+#[test]
+fn suggests_the_first_unused_number() {
+    let used = |ids: &'static [&str]| move |id: &str| ids.contains(&id);
+    assert_eq!(suggest_unused_id("a", &used(&["a"])), "a-2");
+    assert_eq!(suggest_unused_id("a", &used(&["a", "a-2"])), "a-3");
+    assert_eq!(suggest_unused_id("a", &used(&["a", "a-3"])), "a-2");
+    assert_eq!(suggest_unused_id("a", &used(&["a", "A-2"])), "a-2");
+    assert_eq!(suggest_unused_id("a-2", &used(&["a", "a-2"])), "a-2-2");
+    assert_eq!(
+        suggest_unused_id("図", &used(&["図", "図-2", "図-3"])),
+        "図-4"
+    );
+}
+
+#[test]
+fn lists_unused_ids_that_never_collide() {
+    let document = technical(&[(
+        "a.md",
+        "{#a}\n\n{#a}\n\n{#a}\n\n{#a-3}\n\n{#a-3}\n\n{#a-3-2}\n",
+    )]);
+    let ids = document.ids();
+    let unused = |id| ids.unused_ids(id).take(3).collect::<Vec<_>>();
+    assert_eq!(unused("a"), ["a-2", "a-4", "a-5"]);
+    assert_eq!(unused("a-3"), ["a-3-3", "a-3-4", "a-3-5"]);
+    let used = |id: &str| !ids.get(id).is_empty();
+    assert_eq!(suggest_unused_id("a", &used), "a-2");
+    assert_eq!(suggest_unused_id("a-3", &used), "a-3-3");
+}
+
+#[test]
+fn lists_word_declarations_over_files() {
+    let document = technical(&[
+        (
+            "a.md",
+            "# [岡本]{@ 読み=おかもと 分類=人物}\n\n[甲]{読み=こう}と[[内]{@ 読み=うち}と*外*]{@ 読み=そと}\n",
+        ),
+        (
+            "b.md",
+            "> [岡本]{@ 読み=おかほん}\n\n[折り\n返し]{@ 分類=x}\n",
+        ),
+    ]);
+    let found: Vec<_> = document
+        .word_declarations()
+        .iter()
+        .map(|declaration| {
+            let logical = document.block(declaration.at).text.as_ref().unwrap();
+            let inline = &logical.inlines()[declaration.inline];
+            let InlineKind::Attributes { entries, .. } = &inline.kind else {
+                panic!("{inline:?}");
+            };
+            let entries: Vec<_> = entries
+                .iter()
+                .map(|entry| format!("{}={}", entry.name, entry.value))
+                .collect();
+            let source = document.file(declaration.at.file).source_text();
+            (
+                document.declared_word(declaration),
+                entries.join(" "),
+                declaration.at,
+                &source[inline.source.start..inline.source.end],
+            )
+        })
+        .collect();
+    let expected = [
+        (
+            "岡本",
+            "読み=おかもと 分類=人物",
+            at(0, 0),
+            "[岡本]{@ 読み=おかもと 分類=人物}",
+        ),
+        (
+            "内と外",
+            "読み=そと",
+            at(0, 1),
+            "[[内]{@ 読み=うち}と*外*]{@ 読み=そと}",
+        ),
+        ("内", "読み=うち", at(0, 1), "[内]{@ 読み=うち}"),
+        ("岡本", "読み=おかほん", at(1, 1), "[岡本]{@ 読み=おかほん}"),
+        ("折り返し", "分類=x", at(1, 2), "[折り\n返し]{@ 分類=x}"),
+    ];
+    assert_eq!(
+        found,
+        expected.map(|(word, entries, at, source)| (word, entries.to_owned(), at, source))
+    );
+}
+
+#[test]
+fn keeps_word_declarations_without_ordinary_characters() {
+    let document = technical(&[(
+        "a.md",
+        "[]{@ 読み=x}と[`code`]{@ 読み=y}と[a`b`]{@ 読み=z}と[語]{@}\n",
+    )]);
+    let words: Vec<_> = document
+        .word_declarations()
+        .iter()
+        .map(|declaration| document.declared_word(declaration))
+        .collect();
+    let code = CODE_PLACEHOLDER.to_string();
+    assert_eq!(words, ["", &code, &format!("a{code}")]);
+}
+
+#[test]
+fn returns_the_order_and_the_nearest_ids_of_blocks_with_text() {
+    let document = technical(&[
+        (
+            "a.md",
+            "---\ntitle: 題\n---\n\n頭\n\n# 章 {#ch}\n\n甲\n\n---\n\n> 乙{#b1}と{#b2}\n>\n> 丙\n",
+        ),
+        (
+            "b.md",
+            "丁\n\n```\nコード\n```\n\n![](a.png){#fig}\n図の題\n\n# 終章 {#end}\n\n尾\n",
+        ),
+    ]);
+    assert_eq!(
+        identities(&document),
+        [
+            "0 頭 | なし | ch",
+            "1 章 | なし | b1",
+            "2 甲 | ch | b1",
+            "3 乙と | ch | fig",
+            "4 丙 | b2 | fig",
+            "5 丁 | b2 | fig",
+            "6 図の題 | fig | end",
+            "7 終章 | fig | なし",
+            "8 尾 | end | なし",
+        ]
+    );
+    for at in document.blocks() {
+        assert_eq!(
+            document.identity_hints(at).is_some(),
+            document.block(at).text.is_some()
+        );
+    }
+}
+
+#[test]
+fn returns_no_ids_around_blocks_of_a_document_without_ids() {
+    let document = technical(&[("a.md", "甲\n"), ("b.md", ""), ("c.md", "- 乙\n")]);
+    assert_eq!(
+        identities(&document),
+        ["0 甲 | なし | なし", "1 乙 | なし | なし"]
+    );
+    assert_eq!(document.ids().iter().count(), 0);
+    assert!(document.references().is_empty());
+    assert!(document.word_declarations().is_empty());
+}
+
+#[test]
+fn handles_many_duplicated_ids_and_references() {
+    let count = 50_000;
+    let same = "甲{#a}[](#a)[乙]{@ 読み=x}\n\n".repeat(count);
+    let numbered: String = (2..count).map(|n| format!("{{#a-{n}}}\n\n")).collect();
+    let document = technical(&[("a.md", &same), ("b.md", &numbered)]);
+    assert_eq!(document.ids().get("a").len(), count);
+    assert_eq!(document.references().len(), count);
+    assert_eq!(document.word_declarations().len(), count);
+    let suggested = document.ids().unused_ids("a").take(count - 1);
+    assert_eq!(suggested.last().unwrap(), format!("a-{}", 2 * count - 2));
+    let last = document.blocks().last().unwrap();
+    let hints = document.identity_hints(last).unwrap();
+    assert_eq!(hints.ordinal, 2 * count - 3);
+    assert_eq!(hints.previous_id, Some(format!("a-{}", count - 2)));
+}
+
+#[test]
+fn handles_deeply_nested_word_declarations() {
+    let depth = 20_000;
+    let word = "x".repeat(12 * depth);
+    let source = format!("{}{word}{}\n", "[".repeat(depth), "]{@ a=b}".repeat(depth));
+    let document = technical(&[("a.md", &source)]);
+    let logical = document.block(at(0, 0)).text.as_ref().unwrap().as_str();
+    assert_eq!(logical, word);
+    let declarations = document.word_declarations();
+    assert_eq!(declarations.len(), depth);
+    for declaration in declarations {
+        assert!(std::ptr::eq(document.declared_word(declaration), logical));
+    }
 }

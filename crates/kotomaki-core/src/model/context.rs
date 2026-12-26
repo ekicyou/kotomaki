@@ -1,6 +1,7 @@
-//! 節と場面：文書の中で、ブロックがどの見出しの下の、何番目の場面にあるか。
+//! 節と場面、段落の同一性の情報：ブロックがどの見出しの下の何番目の場面にあり、前後にどの固定ID があるか。
 
-use super::{BlockId, BlockKind, BlockRef, FileId, ParsedFile};
+use super::document::blocks;
+use super::{BlockId, BlockKind, BlockRef, FileId, IdSite, ParsedFile};
 
 /// ブロックの文脈：ブロックを含む節の見出しと、場面の番号。
 ///
@@ -72,5 +73,52 @@ fn section(open: &[(u8, BlockRef)]) -> BlockContext {
     BlockContext {
         headings: open.iter().map(|&(_, heading)| heading).collect(),
         scene: 0,
+    }
+}
+
+/// 段落の同一性の推定に使う情報。論理テキストは、ブロックの `text` から読む。
+///
+/// 固定ID は、見出し・アンカー・図のものを数える。ブロックの中に書いた ID は、前にも後にも数えない。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdentityHints {
+    /// 文書の中の、文字を持つブロックだけを数えた順番。0 から数える。
+    pub ordinal: usize,
+    /// 前のブロックにある、最も近い固定ID。文書の頭まで無ければ `None`。
+    pub previous_id: Option<String>,
+    /// 後のブロックにある、最も近い固定ID。文書の末尾まで無ければ `None`。
+    pub next_id: Option<String>,
+}
+
+/// 段落の同一性の情報を引く表。どちらの列も文書の順に並ぶ。
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Identities {
+    texts: Vec<BlockRef>,
+    ids: Vec<(BlockRef, String)>,
+}
+
+impl Identities {
+    pub(super) fn new(files: &[ParsedFile], sites: &[(String, IdSite)]) -> Self {
+        Self {
+            texts: blocks(files)
+                .filter(|(_, block)| block.text.is_some())
+                .map(|(at, _)| at)
+                .collect(),
+            ids: sites
+                .iter()
+                .map(|(id, site)| (site.at, id.clone()))
+                .collect(),
+        }
+    }
+
+    pub(super) fn get(&self, at: BlockRef) -> Option<IdentityHints> {
+        let ordinal = self.texts.binary_search(&at).ok()?;
+        let before = self.ids.partition_point(|&(site, _)| site < at);
+        let after = self.ids.partition_point(|&(site, _)| site <= at);
+        let id = |index: usize| self.ids.get(index).map(|(_, id)| id.clone());
+        Some(IdentityHints {
+            ordinal,
+            previous_id: before.checked_sub(1).and_then(id),
+            next_id: id(after),
+        })
     }
 }

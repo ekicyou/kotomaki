@@ -1,15 +1,19 @@
 //! 共通モデル：本文の形式によらないブロックと論理テキスト。依存は 報告 → モデル の向きで、読み込みと検査は参照しない。
 
+mod attributes;
 mod block;
 mod context;
 mod document;
+mod ids;
 mod inline;
 mod meta;
 mod text;
 
+pub use attributes::WordDeclaration;
 pub use block::{AlertKind, Block, BlockKind, FixedId, Image, ImagePath, ResolvedImagePath};
-pub use context::BlockContext;
+pub use context::{BlockContext, IdentityHints};
 pub use document::{BlockRef, Document, FileId};
+pub use ids::{IdOwner, IdSite, IdTable, Reference, ReferenceState, suggest_unused_id};
 pub use inline::{Attribute, AttributeScope, Inline, InlineKind};
 pub use meta::{MetaValue, Metadata};
 pub use text::{CODE_PLACEHOLDER, LogicalText, Segment, SegmentKind, TextHit};
