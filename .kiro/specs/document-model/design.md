@@ -177,9 +177,12 @@ crates/kotomaki-core/
     ├── body_golden.rs            # body/golden/ の入力を読み、書き出した結果を比べる
     ├── body_position.rs          # 位置の対応の性質を、body/golden/ のすべての入力で確かめる
     ├── body_robustness.rs        # 記法の断片を決まった乱数で組み合わせた入力で、止まらないことを確かめる
+    ├── body_document.rs          # 文書の組み立て、固定ID・参照・語の宣言、位置を探す処理
     ├── body_lint.rs              # 報告の種類ごとの検査と、並び順
     └── body/
-        ├── support.rs            # 共通モデルを決まった文字列に書き出す処理と、期待するファイルと比べる処理
+        ├── support.rs            # 共通モデルを決まった文字列に書き出す処理
+        ├── snapshot.rs           # 書き出した文字列を、期待するファイルと比べる処理
+        ├── properties.rs         # 位置の対応の性質と、ブロックの範囲の入れ子の確認
         └── golden/               # 入力（*.md）と期待する結果（*.snap）
 
 crates/kotomaki/

@@ -1,0 +1,18 @@
+profile: technical
+path: "golden/lone-cr-quote-list-code.both.md"
+utf8-failure: none
+source-text: 8 bytes
+  0: ">- ~~~\r\r"
+metadata: none
+link-definitions: none
+notes: none
+blocks:
+  #0 block-quote 0..7 ">- ~~~\r"
+    #1 list 1..7 "- ~~~\r"
+      ordered: false
+      tight: true
+      #2 list-item 1..7 "- ~~~\r"
+        task: none
+        #3 code-block 3..7 "~~~\r"
+          language: none
+          content: ""

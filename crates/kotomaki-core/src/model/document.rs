@@ -157,7 +157,6 @@ impl Document {
         let blocks = self.file(file).blocks();
         let started = blocks.partition_point(|block| block.source.start <= offset);
         let mut index = started.checked_sub(1)?;
-        // 子の範囲は親からはみ出すことがあるので、根から降りずに、最後に始まったブロックから親へたどる。
         while blocks[index].source.end < offset {
             index = blocks[index].parent?.0 as usize;
         }

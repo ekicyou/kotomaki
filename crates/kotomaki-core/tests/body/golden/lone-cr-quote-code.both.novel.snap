@@ -1,0 +1,13 @@
+profile: novel
+path: "golden/lone-cr-quote-code.both.md"
+utf8-failure: none
+source-text: 7 bytes
+  0: "> ~~~\r\r"
+metadata: none
+link-definitions: none
+notes: none
+blocks:
+  #0 block-quote 0..6 "> ~~~\r"
+    #1 code-block 2..6 "~~~\r"
+      language: none
+      content: ""

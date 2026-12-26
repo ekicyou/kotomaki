@@ -1,0 +1,12 @@
+profile: novel
+path: "golden/lone-cr-quote-html-crlf.both.md"
+utf8-failure: none
+source-text: 11 bytes
+  0: ">  <!--\r\r\r\n"
+metadata: none
+link-definitions: none
+notes: none
+blocks:
+  #0 block-quote 0..9 ">  <!--\r\r"
+    #1 html-block 3..9 "<!--\r\r"
+      content: " <!--\r\r\n"

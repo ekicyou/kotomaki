@@ -1,0 +1,15 @@
+profile: technical
+path: "golden/lone-cr-quote-footnote-code.both.md"
+utf8-failure: none
+source-text: 11 bytes
+  0: ">[^x]:~~~\r\r"
+metadata: none
+link-definitions: none
+notes: none
+blocks:
+  #0 block-quote 0..10 ">[^x]:~~~\r"
+    #1 footnote 1..10 "[^x]:~~~\r"
+      label: "x"
+      #2 code-block 6..10 "~~~\r"
+        language: none
+        content: ""

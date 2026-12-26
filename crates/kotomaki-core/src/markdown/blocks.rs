@@ -257,7 +257,11 @@ impl<'a> Reader<'a, '_> {
         };
         let source = SourceSpan {
             start: block.parsed.start,
-            end: self.trimmed_end(&block),
+            // コードと HTML は末尾の改行を1つしか除かないので、単独の CR が続くと、引用や注記の終わりが子の終わりより前になることがある。
+            end: block
+                .last_child
+                .map_or(0, |child| child.trimmed)
+                .max(self.trimmed_end(&block)),
         };
         let written = &self.source[source.start..source.end];
         let mut notes = undefined_references(self.source, &block.events, block.undefined);

@@ -3,6 +3,9 @@
 #[path = "body/support.rs"]
 mod support;
 
+#[path = "body/snapshot.rs"]
+mod snapshot;
+
 use std::fs;
 use std::path::Path;
 
@@ -12,7 +15,8 @@ use kotomaki_core::model::{
     Inline, InlineKind, LinkDefinition, MetaValue, Metadata, ParsedFile, ResolvedImagePath,
     Segment, SegmentKind, SourceSpan, SyntaxNote, SyntaxNoteKind, TextSpan,
 };
-use support::{Dump, Mode, cases, check, golden_folder};
+use snapshot::{Mode, check, difference};
+use support::{Dump, cases, golden_folder};
 
 #[test]
 fn golden_inputs_match_their_snapshots() {
@@ -250,7 +254,7 @@ fn a_difference_is_shown_with_the_lines_around_it() {
     let expected = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n";
     let actual = "1\n2\n3\n4\n5\n6\n7\nx\n8\n9\n10\n11\n";
     assert_eq!(
-        support::difference(expected, actual),
+        difference(expected, actual),
         "\
 @@ 期待 5 行目、結果 5 行目
   5
