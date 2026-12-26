@@ -47,84 +47,85 @@ notes:
 blocks:
   #0 block-quote 0..111 "> 引用の中のリスト\n>\n> - 甲\n>   - 甲の一\n>" … ">\n> 1. 数\n>\n>    次の段落\n>\n> 後ろの段落"
     #1 paragraph 2..26 "引用の中のリスト"
-      text: ""
-      origin: 2
+      text: "引用の中のリスト"
+      segment: verbatim 0..24 "引用の中のリスト" <- 2..26 "引用の中のリスト"
     #2 list 31..60 "- 甲\n>   - 甲の一\n> - 乙"
       ordered: false
       tight: true
       #3 list-item 31..52 "- 甲\n>   - 甲の一"
         task: none
         #4 paragraph 33..36 "甲"
-          text: ""
-          origin: 33
+          text: "甲"
+          segment: verbatim 0..3 "甲" <- 33..36 "甲"
         #5 list 41..52 "- 甲の一"
           ordered: false
           tight: true
           #6 list-item 41..52 "- 甲の一"
             task: none
             #7 paragraph 43..52 "甲の一"
-              text: ""
-              origin: 43
+              text: "甲の一"
+              segment: verbatim 0..9 "甲の一" <- 43..52 "甲の一"
       #8 list-item 55..60 "- 乙"
         task: none
         #9 paragraph 57..60 "乙"
-          text: ""
-          origin: 57
+          text: "乙"
+          segment: verbatim 0..3 "乙" <- 57..60 "乙"
     #10 list 65..91 "1. 数\n>\n>    次の段落"
       ordered: true
       tight: false
       #11 list-item 65..91 "1. 数\n>\n>    次の段落"
         task: none
         #12 paragraph 68..71 "数"
-          text: ""
-          origin: 68
+          text: "数"
+          segment: verbatim 0..3 "数" <- 68..71 "数"
         #13 paragraph 79..91 "次の段落"
-          text: ""
-          origin: 79
+          text: "次の段落"
+          segment: verbatim 0..12 "次の段落" <- 79..91 "次の段落"
     #14 paragraph 96..111 "後ろの段落"
-      text: ""
-      origin: 96
+      text: "後ろの段落"
+      segment: verbatim 0..15 "後ろの段落" <- 96..111 "後ろの段落"
   #15 list 113..359 "- 項目の文字\n  折り返した行\n  > 項目の中の引用\n-" … " 乙 |\n  > |----|----|\n  > | 丙 |"
     ordered: false
     tight: false
     #16 list-item 113..177 "- 項目の文字\n  折り返した行\n  > 項目の中の引用"
       task: none
       #17 paragraph 115..151 "項目の文字\n  折り返した行"
-        text: ""
-        origin: 115
+        text: "項目の文字折り返した行"
+        segment: verbatim 0..15 "項目の文字" <- 115..130 "項目の文字"
+        segment: verbatim 15..33 "折り返した行" <- 133..151 "折り返した行"
       #18 block-quote 154..177 "> 項目の中の引用"
         #19 paragraph 156..177 "項目の中の引用"
-          text: ""
-          origin: 156
+          text: "項目の中の引用"
+          segment: verbatim 0..21 "項目の中の引用" <- 156..177 "項目の中の引用"
     #20 list-item 178..300 "- 前の文字\n  ### 項目の中の見出し\n  後ろの文字\n" … "済んだこと\n\n    その説明\n\n    題\n    ==="
       task: none
       #21 paragraph 180..192 "前の文字"
-        text: ""
-        origin: 180
+        text: "前の文字"
+        segment: verbatim 0..12 "前の文字" <- 180..192 "前の文字"
       #22 heading 195..223 "### 項目の中の見出し"
         level: 3
         id: none
-        text: ""
-        origin: 199
+        text: "項目の中の見出し"
+        segment: verbatim 0..24 "項目の中の見出し" <- 199..223 "項目の中の見出し"
       #23 paragraph 226..241 "後ろの文字"
-        text: ""
-        origin: 226
+        text: "後ろの文字"
+        segment: verbatim 0..15 "後ろの文字" <- 226..241 "後ろの文字"
       #24 list 244..300 "- [x] 済んだこと\n\n    その説明\n\n    題\n    ==="
         ordered: false
         tight: false
         #25 list-item 244..300 "- [x] 済んだこと\n\n    その説明\n\n    題\n    ==="
           task: true
           #26 paragraph 250..265 "済んだこと"
-            text: ""
-            origin: 250
+            text: "済んだこと"
+            segment: verbatim 0..15 "済んだこと" <- 250..265 "済んだこと"
           #27 paragraph 271..283 "その説明"
-            text: ""
-            origin: 271
+            text: "その説明"
+            segment: verbatim 0..12 "その説明" <- 271..283 "その説明"
           #28 heading 289..300 "題\n    ==="
             level: 1
             id: none
-            text: ""
-            origin: 289
+            text: "題"
+            segment: verbatim 0..3 "題" <- 289..292 "題"
     #29 list-item 302..359 "- > [!NOTE]\n  > | 甲 | 乙 |\n  > |----|----|\n  > | 丙 |"
       task: none
       #30 alert 304..359 "> [!NOTE]\n  > | 甲 | 乙 |\n  > |----|----|\n  > | 丙 |"
@@ -133,53 +134,53 @@ blocks:
           #32 table-row 318..331 "| 甲 | 乙 |"
             header: true
             #33 table-cell 319..324 " 甲 "
-              text: ""
-              origin: 320
+              text: "甲"
+              segment: verbatim 0..3 "甲" <- 320..323 "甲"
             #34 table-cell 325..330 " 乙 "
-              text: ""
-              origin: 326
+              text: "乙"
+              segment: verbatim 0..3 "乙" <- 326..329 "乙"
           #35 table-row 352..359 "| 丙 |"
             header: false
             #36 table-cell 353..358 " 丙 "
-              text: ""
-              origin: 354
+              text: "丙"
+              segment: verbatim 0..3 "丙" <- 354..357 "丙"
             #37 table-cell 359..359 ""
               text: ""
               origin: 359
   #38 paragraph 361..394 "タブで字下げしたリスト"
-    text: ""
-    origin: 361
+    text: "タブで字下げしたリスト"
+    segment: verbatim 0..33 "タブで字下げしたリスト" <- 361..394 "タブで字下げしたリスト"
   #39 list 396..461 "- 甲\n\t- 甲の一\n\t\t- 甲の一の一\n\t- 甲の二\n\n\t- 甲の三"
     ordered: false
     tight: true
     #40 list-item 396..461 "- 甲\n\t- 甲の一\n\t\t- 甲の一の一\n\t- 甲の二\n\n\t- 甲の三"
       task: none
       #41 paragraph 398..401 "甲"
-        text: ""
-        origin: 398
+        text: "甲"
+        segment: verbatim 0..3 "甲" <- 398..401 "甲"
       #42 list 403..461 "- 甲の一\n\t\t- 甲の一の一\n\t- 甲の二\n\n\t- 甲の三"
         ordered: false
         tight: false
         #43 list-item 403..434 "- 甲の一\n\t\t- 甲の一の一"
           task: none
           #44 paragraph 405..414 "甲の一"
-            text: ""
-            origin: 405
+            text: "甲の一"
+            segment: verbatim 0..9 "甲の一" <- 405..414 "甲の一"
           #45 list 417..434 "- 甲の一の一"
             ordered: false
             tight: true
             #46 list-item 417..434 "- 甲の一の一"
               task: none
               #47 paragraph 419..434 "甲の一の一"
-                text: ""
-                origin: 419
+                text: "甲の一の一"
+                segment: verbatim 0..15 "甲の一の一" <- 419..434 "甲の一の一"
         #48 list-item 436..447 "- 甲の二"
           task: none
           #49 paragraph 438..447 "甲の二"
-            text: ""
-            origin: 438
+            text: "甲の二"
+            segment: verbatim 0..9 "甲の二" <- 438..447 "甲の二"
         #50 list-item 450..461 "- 甲の三"
           task: none
           #51 paragraph 452..461 "甲の三"
-            text: ""
-            origin: 452
+            text: "甲の三"
+            segment: verbatim 0..9 "甲の三" <- 452..461 "甲の三"

@@ -124,7 +124,6 @@ struct Fragment {
 
 /// 断片の種類。
 #[derive(Clone, Debug, PartialEq)]
-#[expect(dead_code, reason = "インラインの読み取りがまだ作らない")]
 enum FragmentKind {
     /// ソースと同じ文字。拡張の記法の記号として読むのは、この断片の文字だけとする。
     Verbatim,
@@ -133,6 +132,10 @@ enum FragmentKind {
     /// 行の区切り。範囲は改行と、強制改行にする行末の空白か `\`。
     Break { hard: bool },
     /// 中に文字を持たない要素。コード・画像・HTML のタグ・脚注の参照・アンカー。
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "インラインの読み取りがまだ作らない")
+    )]
     Atom(InlineKind),
     /// 入れ物の始め。
     Open(Container),
@@ -143,9 +146,12 @@ enum FragmentKind {
 
 /// 文字を囲む入れ物。
 #[derive(Clone, Debug, PartialEq)]
-#[expect(dead_code, reason = "インラインの読み取りがまだ作らない")]
 enum Container {
     /// リンク・参照・属性を付けた語。インライン要素にする。
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "インラインの読み取りがまだ作らない")
+    )]
     Inline(InlineKind),
     /// 強調・太字・打ち消し線。所見にする。
     Mark(SyntaxNoteKind),

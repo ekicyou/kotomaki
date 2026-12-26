@@ -1,0 +1,31 @@
+profile: technical
+path: "golden/front-matter-body.md"
+utf8-failure: none
+source-text: 70 bytes
+  0: "---\n"
+  4: "title: 言巻\n"
+  18: "---\n"
+  22: "front matter の直後の\n"
+  48: "*段落*。\n"
+  60: "\n"
+  61: "a \\& b\n"
+  68: "c\n"
+metadata: 0..21 "---\ntitle: 言巻\n---"
+  "title": string "言巻"
+link-definitions: none
+notes:
+  emphasis 48..56 "*段落*"
+blocks:
+  #0 metadata 0..21 "---\ntitle: 言巻\n---"
+  #1 paragraph 22..59 "front matter の直後の\n*段落*。"
+    text: "front matter の直後の段落。"
+    segment: verbatim 0..25 "front matter の直後の" <- 22..47 "front matter の直後の"
+    segment: verbatim 25..31 "段落" <- 49..55 "段落"
+    segment: verbatim 31..34 "。" <- 56..59 "。"
+  #2 paragraph 61..69 "a \\& b\nc"
+    text: "a & b c"
+    segment: verbatim 0..2 "a " <- 61..63 "a "
+    segment: replaced 2..3 "&" <- 63..65 "\\&"
+    segment: verbatim 3..5 " b" <- 65..67 " b"
+    segment: inserted 5..6 " " <- 67..68 "\n"
+    segment: verbatim 6..7 "c" <- 68..69 "c"

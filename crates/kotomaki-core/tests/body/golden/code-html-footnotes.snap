@@ -74,24 +74,24 @@ notes:
     label: "表の中"
 blocks:
   #0 paragraph 0..27 "手順の説明。[^手順]"
-    text: ""
-    origin: 0
+    text: "手順の説明。"
+    segment: verbatim 0..18 "手順の説明。" <- 0..18 "手順の説明。"
   #1 list 29..184 "- 項目の中のコード\n\n  ```rust,ignore 例" … "cargo build\n\n        --release"
     ordered: false
     tight: false
     #2 list-item 29..115 "- 項目の中のコード\n\n  ```rust,ignore 例" … "in() {\n\n      run();\n  }\n  ```"
       task: none
       #3 paragraph 31..55 "項目の中のコード"
-        text: ""
-        origin: 31
+        text: "項目の中のコード"
+        segment: verbatim 0..24 "項目の中のコード" <- 31..55 "項目の中のコード"
       #4 code-block 59..115 "```rust,ignore 例\n  fn main() {\n\n      run();\n  }\n  ```"
         language: "rust,ignore"
         content: "fn main() {\n\n    run();\n}\n"
     #5 list-item 117..184 "- 字下げだけのコード\n\n      cargo build\n\n        --release"
       task: none
       #6 paragraph 119..146 "字下げだけのコード"
-        text: ""
-        origin: 119
+        text: "字下げだけのコード"
+        segment: verbatim 0..27 "字下げだけのコード" <- 119..146 "字下げだけのコード"
       #7 code-block 154..184 "cargo build\n\n        --release"
         language: none
         content: "cargo build\n\n  --release\n"
@@ -106,11 +106,12 @@ blocks:
   #12 footnote 317..453 "[^手順]: 1つ目の段落\n  折り返した行\n\n    2つ" … "o test\n    ```\n\n    - 脚注の中のリスト"
     label: "手順"
     #13 paragraph 328..365 "1つ目の段落\n  折り返した行"
-      text: ""
-      origin: 328
+      text: "1つ目の段落折り返した行"
+      segment: verbatim 0..16 "1つ目の段落" <- 328..344 "1つ目の段落"
+      segment: verbatim 16..34 "折り返した行" <- 347..365 "折り返した行"
     #14 paragraph 371..387 "2つ目の段落"
-      text: ""
-      origin: 371
+      text: "2つ目の段落"
+      segment: verbatim 0..16 "2つ目の段落" <- 371..387 "2つ目の段落"
     #15 code-block 393..421 "```sh\n    cargo test\n    ```"
       language: "sh"
       content: "cargo test\n"
@@ -120,31 +121,41 @@ blocks:
       #17 list-item 427..453 "- 脚注の中のリスト"
         task: none
         #18 paragraph 429..453 "脚注の中のリスト"
-          text: ""
-          origin: 429
+          text: "脚注の中のリスト"
+          segment: verbatim 0..24 "脚注の中のリスト" <- 429..453 "脚注の中のリスト"
   #19 footnote 455..476 "[^note]: 短い脚注"
     label: "note"
     #20 paragraph 464..476 "短い脚注"
-      text: ""
-      origin: 464
+      text: "短い脚注"
+      segment: verbatim 0..12 "短い脚注" <- 464..476 "短い脚注"
   #21 block-quote 566..592 "> [引用の中]: <a b.md>"
   #22 paragraph 594..752 "[文字][公式]、[公式][]、[公式]。\n[文字][ない名" … "^note] [1][リンク](a.md) `[甲][乙]`"
-    text: ""
-    origin: 594
+    text: "文字、公式、公式。[文字][ない名前]、[ない文字][]、[角括弧だけ]。[文字] [1]リンク "
+    segment: verbatim 0..6 "文字" <- 595..601 "文字"
+    segment: verbatim 6..9 "、" <- 610..613 "、"
+    segment: verbatim 9..15 "公式" <- 614..620 "公式"
+    segment: verbatim 15..18 "、" <- 623..626 "、"
+    segment: verbatim 18..24 "公式" <- 627..633 "公式"
+    segment: verbatim 24..27 "。" <- 634..637 "。"
+    segment: verbatim 27..91 "[文字][ない名前]、[ない文字][]、[角括弧だけ]。" <- 638..702 "[文字][ない名前]、[ない文字][]、[角括弧だけ]。"
+    segment: verbatim 91..99 "[文字]" <- 703..711 "[文字]"
+    segment: verbatim 99..103 " [1]" <- 718..722 " [1]"
+    segment: verbatim 103..112 "リンク" <- 723..732 "リンク"
+    segment: verbatim 112..113 " " <- 739..740 " "
   #23 table 754..809 "| 甲 | 乙 |\n|----|----|\n| [文字][表の中] | `x` |"
     #24 table-row 754..767 "| 甲 | 乙 |"
       header: true
       #25 table-cell 755..760 " 甲 "
-        text: ""
-        origin: 756
+        text: "甲"
+        segment: verbatim 0..3 "甲" <- 756..759 "甲"
       #26 table-cell 761..766 " 乙 "
-        text: ""
-        origin: 762
+        text: "乙"
+        segment: verbatim 0..3 "乙" <- 762..765 "乙"
     #27 table-row 780..809 "| [文字][表の中] | `x` |"
       header: false
       #28 table-cell 781..802 " [文字][表の中] "
-        text: ""
-        origin: 782
+        text: "[文字][表の中]"
+        segment: verbatim 0..19 "[文字][表の中]" <- 782..801 "[文字][表の中]"
       #29 table-cell 803..808 " `x` "
         text: ""
         origin: 804

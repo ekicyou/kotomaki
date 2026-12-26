@@ -38,10 +38,6 @@ pub(super) fn is_japanese_char(c: char) -> bool {
 /// 改行でつなぐ2つの文字のあいだに、半角の空白を入れるかどうかを返す。
 ///
 /// `None` は、そちら側に文字がないことを表す。
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "論理テキストの組み立てがまだ呼ばない")
-)]
 pub(super) fn needs_space(before: Option<char>, after: Option<char>) -> bool {
     matches!(
         (before, after),

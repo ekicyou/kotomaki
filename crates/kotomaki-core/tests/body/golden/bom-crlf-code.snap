@@ -39,8 +39,8 @@ blocks:
     #1 list-item 3..41 "- 甲\r\n\r\n  ```txt\r\n  x\r\n\r\n    y\r\n  ```"
       task: none
       #2 paragraph 5..8 "甲"
-        text: ""
-        origin: 5
+        text: "甲"
+        segment: verbatim 0..3 "甲" <- 5..8 "甲"
       #3 code-block 14..41 "```txt\r\n  x\r\n\r\n    y\r\n  ```"
         language: "txt"
         content: "x\n\n  y\n"
@@ -50,14 +50,14 @@ blocks:
   #6 footnote 73..108 "[^a]: 一\r\n\r\n    二\r\n\r\n        三"
     label: "a"
     #7 paragraph 79..82 "一"
-      text: ""
-      origin: 79
+      text: "一"
+      segment: verbatim 0..3 "一" <- 79..82 "一"
     #8 paragraph 90..93 "二"
-      text: ""
-      origin: 90
+      text: "二"
+      segment: verbatim 0..3 "二" <- 90..93 "二"
     #9 code-block 105..108 "三"
       language: none
       content: "三\n"
   #10 paragraph 132..143 "[文字][d]"
-    text: ""
-    origin: 132
+    text: "[文字][d]"
+    segment: verbatim 0..11 "[文字][d]" <- 132..143 "[文字][d]"
