@@ -42,7 +42,7 @@
 
 ### Out of Boundary
 
-- `crates/kotomaki-core/src/report/`（報告の型、位置と範囲の型、バイト位置から行と桁を求める処理）と `crates/kotomaki-core/src/project/`（ファイルの列挙、継承の列、`kotomaki.toml` の読み込み）。`project-layout` が作り、この spec は使うだけで、中のファイルを変えない。
+- `crates/kotomaki-core/src/report/`（報告の型、位置と範囲の型、バイト位置から行と桁を求める処理）と `crates/kotomaki-core/src/project/`（ファイルの列挙、継承の列、`kotomaki.toml` の読み込み）。`project-layout` が作り、この spec は使うだけで、中のファイルを変えない。例外は `report/position.rs` の `LineIndex` である。長い1行で時間が文字数の2乗になるのを防ぐため、内部の数え方だけを変える。公開の API と結果は変えない。
 - `crates/kotomaki/src/` の入口、出力、検査のコマンドの土台。この spec が触るのは、検査を登録する2行だけとする。
 - 読み方の設定を `kotomaki.toml` のどの項目に書くか、書いてないときの既定の値（技術文書の設定）、決まった値でないときのエラー。
 - 検査の対象を絞ったときに、表示する報告を選ぶ処理。
@@ -56,7 +56,7 @@
 - `kotomaki-core` の中の依存の向きは、`report` → `model` → `markdown` → `lint` とする。前のモジュールは、後ろのモジュールを参照しない。`project` を参照するのは、`kotomaki` の `check/body` だけとする。
 - `kotomaki` → `kotomaki-core` の向きだけを許す。
 - `kotomaki-core` はネットワークに接続しない。この spec がファイルシステムに触るのは、画像があるかどうかを確かめる `FsAssetLookup` だけとし、読むだけにする。
-- `lib.rs`、`Cargo.toml`、検査の登録は、行を足すだけにする。ほかの spec が書いた行を変えない。`Cargo.lock` は、後から `main` に入る側が作り直す。
+- `lib.rs`、`Cargo.toml`、検査の登録は、行を足すだけにする（`lib.rs` の先頭の説明は、本文を読めるようになったことに合わせて直す）。ほかの spec が書いた行を変えない。`Cargo.lock` は、後から `main` に入る側が作り直す。
 - 実装はすべて、`project-layout` が `main` に入った後に始める。
 
 ### Revalidation Triggers
@@ -136,7 +136,7 @@ graph TB
 | Layer | Choice / Version | Role in Feature | Notes |
 |-------|------------------|-----------------|-------|
 | CLI | `kotomaki`（土台は `project-layout`） | 検査のコマンドから本文のリンターを呼ぶ | 土台の API は「`project-layout` に求めること」の節 |
-| エンジン | `kotomaki-core`、Rust edition 2024 | 共通モデル、読み込み、位置の対応、リンター | この spec が足す外部への依存は下の2つ |
+| エンジン | `kotomaki-core`、Rust edition 2024 | 共通モデル、読み込み、位置の対応、リンター | この spec が足す外部への依存は `pulldown-cmark`・`saphyr`・`saphyr-parser` |
 | Markdown のパーサー | `pulldown-cmark` 0.13.6（`default-features = false`） | CommonMark と GFM の構文を読む | MIT。依存は `bitflags`・`memchr`・`unicase`。使うオプションは `ENABLE_TABLES`・`ENABLE_FOOTNOTES`・`ENABLE_STRIKETHROUGH`・`ENABLE_TASKLISTS`・`ENABLE_GFM` |
 | YAML | `saphyr`・`saphyr-parser` 0.4.1（どちらも `default-features = false`） | front matter を読む | MIT OR Apache-2.0。最低の Rust の版は 1.85。`encoding` の機能を切り、`encoding_rs` への依存を外す |
 | テスト | 標準のテストだけ。外部の crate を足さない | ゴールデンテストの比べる処理を自作する | `insta` は使わない |
@@ -196,10 +196,13 @@ crates/kotomaki/
 
 ### Modified Files
 
-- `crates/kotomaki-core/Cargo.toml` — `[dependencies]` に2行を足す。
-- `crates/kotomaki-core/src/lib.rs` — `pub mod model;`・`pub mod markdown;`・`pub mod lint;` の3行を足す。
+- `crates/kotomaki-core/Cargo.toml` — `[dependencies]` に3行を足す。
+- `crates/kotomaki-core/src/lib.rs` — `pub mod model;`・`pub mod markdown;`・`pub mod lint;` の3行を足し、先頭の説明を直す。
+- `crates/kotomaki-core/src/report/position.rs` — `LineIndex` の内部だけを変える。
+- `.gitattributes` — ゴールデンの入力の改行を Git に変えさせない行を足す。
 - `crates/kotomaki/src/check/mod.rs` — `mod body;` と、`CHECKS` の `body::check` の2行を足す。
-- `Cargo.lock` — 2つの crate を足した結果で作り直す。
+- `Cargo.lock` — 依存を足した結果で作り直す。
+- `doc/プロジェクトの構成とCLI.md` — 「文書の修正」の表のとおりに直す。
 - `doc/言巻_要件定義.md`・`doc/言巻_本文要件.md`・`doc/言巻_注釈ルール要件.md` — 本文の属性の定めを足す。本文要件には、拡張の記法の書き方も足す（14.1、14.3）。
 - `.kiro/steering/product.md`・`structure.md` — 本文が属性を持てることを書く（14.2、14.3）。
 - `.kiro/steering/roadmap.md` — 「相談事項（未決）：本文の属性」を、結論と決めた日を書いた節に直す（14.4）。
@@ -312,7 +315,7 @@ sequenceDiagram
 | 11.1, 11.2, 11.4, 11.5, 11.6, 11.7, 11.9 | 本文の属性 | markdown::extensions | `InlineKind::Attributes`、`AttributeScope`、`Attribute::source`、`SyntaxNoteKind::InstructionAttribute` | — |
 | 11.3, 11.8 | 語の宣言の一覧と食い違い | model::attributes、lint::document_rules | `Document::word_declarations`、`body/attribute-conflict` | — |
 | 12.1, 12.2, 12.12, 12.13, 12.15 | 報告の列、項目、並び順、型 | lint、report（`project-layout`） | `lint_document` が `report` の報告の型を返す | 文書を検査する流れ |
-| 12.3, 12.4, 12.5, 12.6 | ID の重複と参照切れ | lint::document_rules、model::ids | `body/duplicate-id`、`body/unresolved-reference`、`suggest_unused_id` | — |
+| 12.3, 12.4, 12.5, 12.6 | ID の重複と参照切れ | lint::document_rules、model::ids | `body/duplicate-id`、`body/unresolved-reference`、`IdTable::unused_ids` | — |
 | 12.7, 12.8, 12.9, 12.16, 12.18 | 書式の指定、書き方の警告、指示の属性、定義のない参照リンク、書き損じた属性 | lint::file_rules | `body/format-*`、`body/setext-heading` ほか | — |
 | 12.10, 12.11 | 見つからない画像、脚注の対応 | lint::file_rules | `body/image-not-found`、`body/footnote-undefined`、`body/footnote-unused` | — |
 | 12.14 | 1つのファイルだけの検査 | lint | `lint_file` | — |
@@ -785,7 +788,7 @@ pub fn read_file(input: FileInput<'_>, options: &ReadOptions) -> ParsedFile;
 
 **Implementation Notes**
 
-- Integration：パーサーの型は `markdown` の外に出さない。`blocks`・`inlines` だけがイベントに触る。
+- Integration：パーサーの型は `markdown` の外に出さない。`blocks`・`inlines` だけがイベントに触る。`extensions` は、脚注の名前をパーサーと同じ規則で比べるためにだけ、パーサーを使う。
 - Validation：`tests/body/golden/` の入力ごとに、書き出した結果を期待するファイルと比べる。`tests/body_position.rs` が、すべての入力で位置の対応の性質を確かめる。
 - Risks：パーサーの版を上げると、イベントの分かれ方が変わることがある。版は `Cargo.lock` で固定し、上げるときはゴールデンテストの差分で確かめる。
 
@@ -820,7 +823,7 @@ pub fn read_file(input: FileInput<'_>, options: &ReadOptions) -> ParsedFile;
 - `[語]` の直後の波括弧は、すべての項目が上の4種類のどれかであるときだけ記法として読む。`[語]` は、同じブロックの中で対になる角括弧か、リンクとする。
 - `[語]` の直後でない波括弧は、すべての項目が `#id` か `.class` であるときだけ記法として読む。
 - 記法として読まない波括弧（`{name}`、`{a=b}` だけのものなど）は、書いたとおりの文字として論理テキストに入れる。
-- 書き損じは警告する。`[語]` の直後の波括弧が、`#`・`.`・`@` で始まるか `=` を含むのに記法として読めないときは、`MalformedAttributes` の所見を残す（文字は書いたとおりに論理テキストに入れる）。`[語]` の直後でない `{name}` のような波括弧は報告しない。
+- 書き損じは警告する。`[語]` の直後の波括弧が、`#`・`.`・`@` で始まるか `=` を含むのに記法として読めないときは、`MalformedAttributes` の所見を残す（文字は書いたとおりに論理テキストに入れる）。`..` で始まり `=` を含まないものは、省略の記号として書いた文字とみなし、報告しない。`[語]` の直後でない `{name}` のような波括弧は報告しない。
 - 波括弧を文字として書きたいときは `\{` と書く。
 - 記法として読んだ波括弧と、属性を付けた語を囲む角括弧は、論理テキストに入れない。語の文字は入れる。
 - `id` に使える文字は、空白・`{`・`}` を除くすべての文字とする。書いたとおりに比べる。相互参照のリンク先に書きやすいように、半角の英数字・`-`・`_`・`.` を勧める。
@@ -831,7 +834,7 @@ pub fn read_file(input: FileInput<'_>, options: &ReadOptions) -> ParsedFile;
 | 項目 | 結果 |
 |---|---|
 | `#id`（見出しの行の末尾の波括弧） | 見出しの固定ID |
-| `#id`（画像だけの行の波括弧） | 図の固定ID |
+| `#id`（画像だけの行の波括弧） | 図の固定ID。2つ目からは `MalformedAttributes` の所見を残す |
 | `#id`（そのほか） | その位置のアンカー。`[語]{#id}` では語の頭に置く |
 | `.class` | 載せない。`ClassSpec` の所見を残す |
 | `名前=値`（名前が「指示」の名前） | 載せない。`InstructionAttribute` の所見を残す |
@@ -859,7 +862,7 @@ pub fn read_file(input: FileInput<'_>, options: &ReadOptions) -> ParsedFile;
 - 報告は、ファイルの順、ソースの始めの位置、終わりの位置、種類の名前の順に並べる。範囲のない報告は、そのファイルの先頭に置く。
 - 説明の文は日本語で書く。
 - 報告の型と位置の型は `report` のものを使う（R1〜R5）。種類の名前・重さ・説明の文を決めるのは、この spec である。
-- 画像があるかどうかは、`AssetLookup` に尋ねる。`FsAssetLookup` は、パスを `/` で分け、フォルダごとに中の名前を読み、名前が1文字も違わないものがあるときだけ「ある」とする。OS が大文字と小文字を区別するかどうかに左右されない。
+- 画像があるかどうかは、`AssetLookup` に尋ねる。`FsAssetLookup` は、パスを `/` で分け、フォルダごとに中の名前を読み、名前が1文字も違わないものがあるときだけ「ある」とする。OS が大文字と小文字を区別するかどうかに左右されない。根の外に出るパス、根より下のシンボリックリンクとジャンクション、`\` を含むパス、ドライブ名で始まるパス、フォルダは「ない」とする。読んだフォルダの一覧を覚えるので、検査のたびに作り直す。
 
 ##### Service Interface
 
@@ -871,6 +874,17 @@ pub fn lint_document(document: &Document, assets: &dyn AssetLookup) -> Vec<Diagn
 
 /// 1つのファイルだけを検査する。ファイルの中だけで判定できる項目を返す。
 pub fn lint_file(file: &ParsedFile, assets: &dyn AssetLookup) -> Vec<Diagnostic>;
+
+/// 報告の種類の名前と重さ。
+#[non_exhaustive]
+pub struct Rule { pub code: Code, pub severity: Severity }
+impl Rule { pub fn report(self, path: ProjectPath, message: impl Into<String>) -> Report; }
+
+/// 開けないファイルの種類。ファイルを開く側（check::body）が、この種類で報告を作る。
+pub const UNREADABLE_FILE: Rule;
+
+/// 本文についての報告の種類の一覧。
+pub const RULES: &[Rule];
 
 /// 画像のファイルがあるかどうかを答える。
 pub trait AssetLookup {
@@ -897,7 +911,7 @@ impl FsAssetLookup { pub fn new(root: impl Into<std::path::PathBuf>) -> Self; }
 | `body/format-class` | 警告 | ファイル | クラスの指定 | 12.7 |
 | `body/format-html` | 警告 | ファイル | HTML ブロックと HTML のタグ（画像の代替テキストの中のタグも含む） | 12.7 |
 | `body/format-instruction` | 警告 | ファイル | 本文の属性に書いた「指示」 | 11.7、12.9 |
-| `body/attribute-malformed` | 警告 | ファイル | 書き損じた本文の属性（`[語]` の直後の読めない波括弧、同じ名前の属性の重なり） | 12.18 |
+| `body/attribute-malformed` | 警告 | ファイル | 書き損じた本文の属性（`[語]` の直後の読めない波括弧、同じ名前の属性の重なり、図の行の2つ目からの固定ID） | 12.18 |
 | `body/setext-heading` | 警告 | ファイル | Setext 形式の見出し | 12.8 |
 | `body/indented-code` | 警告 | ファイル | 字下げだけで書いたコードブロック | 12.8 |
 | `body/trailing-space-break` | 警告 | ファイル | 行末の空白2つで書いた改行 | 12.8 |
@@ -999,11 +1013,11 @@ erDiagram
 | UTF-8 として読めない | ブロックのない `ParsedFile`。`utf8_failure` に位置 | `body/invalid-utf8`。ほかのファイルは読む |
 | front matter を読めない | メタデータは空。本文は読む | `body/front-matter-invalid` |
 | Markdown の構文として閉じていない（閉じない囲み、対にならない括弧など） | パーサーが CommonMark の規則で読んだ結果 | なし |
-| 記法として読めない波括弧 | 文字として論理テキストに入れる | なし |
+| 記法として読めない波括弧 | 文字として論理テキストに入れる | `[語]` の直後の書き損じは `body/attribute-malformed`。ほかはなし |
 | 読み方の設定の値が決まった値でない | `check_body` は呼ばれない | `project-layout` が報告する |
 | 画像のフォルダを読めない（権限など） | — | `AssetStatus::Missing` として扱い、`body/image-not-found` |
 
-**UTF-8 として読めないファイルの位置**：要件 13.1 は「読めなかった位置」の報告を求め、`project-layout` の要件 9 は、このファイルの報告から `range` を省く。行と桁は UTF-8 として読めた文字列から数えるので、読めないファイルでは求められない。そこで、`range` は付けず、読めなかったバイト位置を説明の文に書く（例：「先頭から 1234 バイト目から UTF-8 として読めません」）。`data` の `offset` にも入れる。型で読みたい利用する側は `ParsedFile::utf8_failure` を使う。
+**UTF-8 として読めないファイルの位置**：要件 13.1 は「読めなかった位置」の報告を求め、`project-layout` の要件 9 は、このファイルの報告から `range` を省く。行と桁は UTF-8 として読めた文字列から数えるので、読めないファイルでは求められない。そこで、`range` は付けず、読めなかったバイト位置を説明の文に書く（例：「先頭から 1234 バイト目から UTF-8 として読めません」）。`data` の `offset` にも入れる（`offset` は 0 から、説明の文は 1 から数える）。型で読みたい利用する側は `ParsedFile::utf8_failure` を使う。
 
 ### Monitoring
 
@@ -1027,7 +1041,7 @@ erDiagram
 - 論理テキスト：要件 2 の 1〜15 を1項目ずつ確かめる段落の集まり。
 - 小説の設定：1行1段落、空行が続く箇所、区切り線、文字のある行の次の `---`、先頭と末尾の空行、見出しの前後の空行、行の頭の全角の空白。同じ原稿を技術文書の設定でも読み、段落と場面転換のほかが同じになることを確かめる。
 - 拡張の記法：見出しの ID、アンカー、図と ID とキャプション、語の宣言、その箇所だけの属性、クラスの指定、指示の属性。
-- front matter：値の型ごとの例、BOM の後ろの front matter、文書の途中の `---`〜`---`、読めない YAML。
+- front matter（`front_matter.rs` の単体テストに置く）：値の型ごとの例、BOM の後ろの front matter、文書の途中の `---`〜`---`、読めない YAML。
 - 複数のファイル：節がファイルをまたぐ文書、同じ名前の脚注を持つ2つのファイル、ファイルをまたぐ参照。
 
 ### 性質のテスト
