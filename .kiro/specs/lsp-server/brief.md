@@ -55,3 +55,9 @@ LSP の標準の機能に対応づける。クラスはセマンティックト�
 
 - 報告の位置は、バイト数（`offset`）と、Unicode スカラー値で数えた行と列を持つ。LSP の UTF-16 の位置は `offset` から求める。型は`.kiro/specs/completed/project-layout/design.md` の「ほかの spec に渡す契約」に書いた。
 - 検査の登録（`CHECKS`）は CLI の `kotomaki` crate の中にあり、`kotomaki-lsp` からは使えない。LSP サーバーは、`kotomaki-core` などの検査を直接呼ぶか、登録の場所を移すかを設計で決める。
+
+## 申し送り（`document-model` より、2026-12-26）
+
+- 本文の検査は `kotomaki_core::lint` の `lint_file` と `lint_document` を直接呼べる。前者はファイルの中だけで判定できる項目、後者は文書の全体の項目を返す。型と関数は`.kiro/specs/completed/document-model/design.md` の「Service Interface」に書いた。
+- カーソルの位置から論理テキストの位置は `Document::locate_source` で得る。
+- `FsAssetLookup` は読んだフォルダの一覧を覚える。画像の追加や削除を反映するには、検査のたびに作り直す。
