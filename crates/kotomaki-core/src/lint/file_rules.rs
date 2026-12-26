@@ -41,6 +41,10 @@ fn syntax_notes(target: &Target<'_>) -> impl Iterator<Item = Report> {
             SyntaxNoteKind::Emphasis => (FORMAT_EMPHASIS, formatting("強調")),
             SyntaxNoteKind::Strong => (FORMAT_EMPHASIS, formatting("太字")),
             SyntaxNoteKind::Strikethrough => (FORMAT_EMPHASIS, formatting("打ち消し線")),
+            SyntaxNoteKind::UnreadStrong => (FORMAT_EMPHASIS, unread_mark("**", "太字")),
+            SyntaxNoteKind::UnreadStrikethrough => {
+                (FORMAT_EMPHASIS, unread_mark("~~", "打ち消し線"))
+            }
             SyntaxNoteKind::HtmlInAltText => (
                 FORMAT_HTML,
                 html_message(target, note.source, "代替テキストの中の HTML "),
@@ -96,6 +100,12 @@ fn syntax_notes(target: &Target<'_>) -> impl Iterator<Item = Report> {
 
 fn formatting(what: &str) -> String {
     format!("{what}は、書式の指定です。本文に書かず、注釈に書いてください")
+}
+
+fn unread_mark(mark: &str, what: &str) -> String {
+    format!(
+        "「{mark}」を{what}の記号として読めないので、文字のまま本文に残ります。前後の「{mark}」を消してください"
+    )
 }
 
 fn html(target: &Target<'_>) -> impl Iterator<Item = Report> {

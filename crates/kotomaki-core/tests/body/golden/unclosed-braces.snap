@@ -1,0 +1,85 @@
+profile: technical
+path: "golden/unclosed-braces.md"
+utf8-failure: none
+source-text: 436 bytes
+  0: "# 題[岡本]{読み=x ##\n"
+  26: "\n"
+  27: "[岡本]{読み=x は、[東京]{読み=y}へ\n"
+  73: "続き}で、[語]{読み＝ご}と[語]{@ 読み＝ご  \n"
+  131: "> [語]{#a と[語]{.b\n"
+  154: "> [語](u){@読み\n"
+  173: "\n"
+  174: "報告しない：[語]{、[語]{ 名前、[語]{...、[語]{名前}、`[語]{読み=x`、[語]\\{読み=x\n"
+  280: "\n"
+  281: "| [語]{読み=x | [語]{名前 |\n"
+  315: "|---|---|\n"
+  325: "\n"
+  326: "[https://example.com/a]と([https://example.com/b].)とhttps://example.com/[c]と[https://example.com/[d]]。\n"
+metadata: none
+link-definitions: none
+notes:
+  malformed-attributes 13..22 "{読み=x"
+  malformed-attributes 35..72 "{読み=x は、[東京]{読み=y}へ"
+  malformed-attributes 91..105 "{読み＝ご}"
+  malformed-attributes 113..128 "{@ 読み＝ご"
+  malformed-attributes 138..153 "{#a と[語]{.b"
+  malformed-attributes 150..153 "{.b"
+  malformed-attributes 164..172 "{@読み"
+  malformed-attributes 288..297 "{読み=x"
+blocks:
+  #0 heading 0..25 "# 題[岡本]{読み=x ##"
+    level: 1
+    id: none
+    text: "題[岡本]{読み=x"
+    segment: verbatim 0..20 "題[岡本]{読み=x" <- 2..22 "題[岡本]{読み=x"
+  #1 paragraph 27..130 "[岡本]{読み=x は、[東京]{読み=y}へ\n続き}で、[語]{読み＝ご}と[語]{@ 読み＝ご  "
+    text: "[岡本]{読み=x は、東京へ続き}で、[語]{読み＝ご}と[語]{@ 読み＝ご"
+    segment: verbatim 0..24 "[岡本]{読み=x は、" <- 27..51 "[岡本]{読み=x は、"
+    segment: verbatim 24..30 "東京" <- 52..58 "東京"
+    segment: verbatim 30..33 "へ" <- 69..72 "へ"
+    segment: verbatim 33..88 "続き}で、[語]{読み＝ご}と[語]{@ 読み＝ご" <- 73..128 "続き}で、[語]{読み＝ご}と[語]{@ 読み＝ご"
+    inline: attributes 24..30 "東京" <- 51..69 "[東京]{読み=y}"
+      scope: place
+      entry: "読み" = "y" 60..68 "読み=y"
+  #2 block-quote 131..172 "> [語]{#a と[語]{.b\n> [語](u){@読み"
+    #3 paragraph 133..172 "[語]{#a と[語]{.b\n> [語](u){@読み"
+      text: "[語]{#a と[語]{.b語{@読み"
+      segment: verbatim 0..20 "[語]{#a と[語]{.b" <- 133..153 "[語]{#a と[語]{.b"
+      segment: verbatim 20..23 "語" <- 157..160 "語"
+      segment: verbatim 23..31 "{@読み" <- 164..172 "{@読み"
+      inline: link 20..23 "語" <- 156..164 "[語](u)"
+        destination: "u"
+        title: none
+  #4 paragraph 174..279 "報告しない：[語]{、[語]{ 名前、[語]{...、[語]{名前}、`[語]{読み=x`、[語]\\{読み=x"
+    text: "報告しない：[語]{、[語]{ 名前、[語]{...、[語]{名前}、\u{FFFC}、[語]{読み=x"
+    segment: verbatim 0..71 "報告しない：[語]{、[語]{ 名前、[語]{...、[語]{名前}、" <- 174..245 "報告しない：[語]{、[語]{ 名前、[語]{...、[語]{名前}、"
+    segment: replaced 71..74 "\u{FFFC}" <- 245..261 "`[語]{読み=x`"
+    segment: verbatim 74..82 "、[語]" <- 261..269 "、[語]"
+    segment: replaced 82..83 "{" <- 269..271 "\\{"
+    segment: verbatim 83..91 "読み=x" <- 271..279 "読み=x"
+    inline: code 71..74 "\u{FFFC}" <- 245..261 "`[語]{読み=x`"
+      content: "[語]{読み=x"
+  #5 table 281..324 "| [語]{読み=x | [語]{名前 |\n|---|---|"
+    #6 table-row 281..314 "| [語]{読み=x | [語]{名前 |"
+      header: true
+      #7 table-cell 282..298 " [語]{読み=x "
+        text: "[語]{読み=x"
+        segment: verbatim 0..14 "[語]{読み=x" <- 283..297 "[語]{読み=x"
+      #8 table-cell 299..313 " [語]{名前 "
+        text: "[語]{名前"
+        segment: verbatim 0..12 "[語]{名前" <- 300..312 "[語]{名前"
+  #9 paragraph 326..435 "[https://example.com/a]と([http" … "[c]と[https://example.com/[d]]。"
+    text: "[https://example.com/a]と([https://example.com/b].)とhttps://example.com/[c]と[https://example.com/[d]]。"
+    segment: verbatim 0..109 "[https://example.com/a]と([http" … "[c]と[https://example.com/[d]]。" <- 326..435 "[https://example.com/a]と([http" … "[c]と[https://example.com/[d]]。"
+    inline: link 1..22 "https://example.com/a" <- 327..348 "https://example.com/a"
+      destination: "https://example.com/a"
+      title: none
+    inline: link 28..49 "https://example.com/b" <- 354..375 "https://example.com/b"
+      destination: "https://example.com/b"
+      title: none
+    inline: link 55..78 "https://example.com/[c]" <- 381..404 "https://example.com/[c]"
+      destination: "https://example.com/[c]"
+      title: none
+    inline: link 82..105 "https://example.com/[d]" <- 408..431 "https://example.com/[d]"
+      destination: "https://example.com/[d]"
+      title: none

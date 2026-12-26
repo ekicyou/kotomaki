@@ -119,13 +119,18 @@ fn both_profiles_differ_only_in_paragraphs_and_scene_breaks() {
             read_file(input, &ReadOptions { profile })
         };
         let technical = read(BodyProfile::Technical);
+        let novel = read(BodyProfile::Novel);
+        // 段落の2行目からの画像だけの行は、小説の設定でだけ図になる。
+        let figures = |file: &ParsedFile| {
+            let blocks = file.blocks().iter();
+            blocks.filter(|block| block.kind.name() == "figure").count()
+        };
         // 下線が `-` の見出しは、小説の設定では段落と場面転換になる。
         let has_dash_heading = technical.notes().iter().any(|note| {
             let written = &technical.source_text()[note.source.start..note.source.end];
             note.kind == SyntaxNoteKind::SetextHeading && written.trim_end().ends_with('-')
         });
-        if !has_dash_heading {
-            let novel = read(BodyProfile::Novel);
+        if !has_dash_heading && figures(&technical) == figures(&novel) {
             assert_eq!(shared(&technical), shared(&novel), "{name}");
             compared.push(name);
         }

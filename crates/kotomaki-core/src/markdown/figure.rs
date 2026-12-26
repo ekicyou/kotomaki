@@ -25,7 +25,8 @@ fn read_figure(source: &str, block: &mut DraftBlock) -> Option<DraftBlock> {
     if block.kind != BlockKind::Paragraph {
         return None;
     }
-    let ImageLine { image, ids, end } = image_line(source, block)?;
+    let fragments = &block.text.as_ref()?.fragments;
+    let ImageLine { image, ids, end } = image_line(source, block.source, fragments)?;
     let mut ids = ids.into_iter();
     block.kind = BlockKind::Figure {
         image,
@@ -61,6 +62,15 @@ fn read_figure(source: &str, block: &mut DraftBlock) -> Option<DraftBlock> {
     })
 }
 
+/// 段落の最初の行が、画像1つと波括弧の記法だけからなるかどうか。paragraph は段落の範囲、fragments はその断片。
+pub(super) fn begins_with_image_line(
+    source: &str,
+    paragraph: SourceSpan,
+    fragments: &[Fragment],
+) -> bool {
+    image_line(source, paragraph, fragments).is_some()
+}
+
 /// 段落の最初の行。画像1つと、波括弧の記法だけからなる。
 struct ImageLine {
     image: Image,
@@ -71,11 +81,10 @@ struct ImageLine {
 }
 
 /// 代替テキストの中の改行は、行の終わりとしない。
-fn image_line(source: &str, block: &DraftBlock) -> Option<ImageLine> {
-    let fragments = &block.text.as_ref()?.fragments;
+fn image_line(source: &str, paragraph: SourceSpan, fragments: &[Fragment]) -> Option<ImageLine> {
     let mut found = None;
     let mut end = fragments.len();
-    let mut line_end = block.source.end;
+    let mut line_end = paragraph.end;
     for (index, Fragment { source: span, kind }) in fragments.iter().enumerate() {
         match kind {
             FragmentKind::Break { .. } => {
@@ -99,7 +108,7 @@ fn image_line(source: &str, block: &DraftBlock) -> Option<ImageLine> {
     let mut ids = ids_in_braces(
         source,
         SourceSpan {
-            start: block.source.start,
+            start: paragraph.start,
             end: span.start,
         },
     )?;

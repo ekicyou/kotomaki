@@ -393,7 +393,7 @@ $ kotomaki check --format json
 | `body/invalid-utf8` | エラー | 本文のファイルを UTF-8 として読めない | `data.offset` に、読めなかった最初のバイトの位置 |
 | `body/unreadable-file` | エラー | 権限がないなどの理由で、本文のファイルを開けない | なし |
 | `body/front-matter-invalid` | エラー | front matter を読めない。本文は検査する | なし |
-| `body/format-emphasis` | 警告 | 強調、太字、打ち消し線がある | なし |
+| `body/format-emphasis` | 警告 | 強調、太字、打ち消し線がある。`これは**「重要」**です` のように、太字や打ち消し線にならずに文字として残った `**` と `~~` の組も含む | なし |
 | `body/format-class` | 警告 | クラスの指定（`{.class}`）がある | なし |
 | `body/format-html` | 警告 | HTML ブロックか HTML のタグがある。HTML のコメントと、画像の代替テキストの中のタグも含む | なし |
 | `body/format-instruction` | 警告 | `ruby` や `class` のような、見た目を指示する名前の属性がある | なし |

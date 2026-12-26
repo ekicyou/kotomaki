@@ -71,7 +71,8 @@ fn read_symbols(source: &str, block: &mut DraftBlock) {
             slips,
             ..
         } = reader;
-        let malformed = malformed(grammar.source, &slips, &braces);
+        let text_end = text.fragments.last().map_or(0, |last| last.source.end);
+        let malformed = malformed(grammar.source, text_end, &slips, &braces);
         text.fragments = joined(slots.into_iter().flatten());
         drop_notes(&mut block.notes, &braces);
         block.notes.extend(malformed);
@@ -320,22 +321,23 @@ struct Slip {
     stopped: usize,
 }
 
-/// 書き損じの所見。範囲は `{` から、読むのをやめた位置より後ろの最初の `}` まで。
+/// 書き損じの所見。text_end は、ブロックの中身の終わり。
 ///
-/// 記法として読んだ波括弧の中の `}` と `=` は数えない。`}` のないものは、波括弧ではないので所見にしない。
-fn malformed(source: &str, slips: &[Slip], braces: &[Brace]) -> Vec<SyntaxNote> {
+/// 範囲は `{` から、読むのをやめた位置より後ろの最初の `}` まで。その前に次の `{` か行の終わりがあれば、閉じる `}` を書き忘れたとみなし、行の終わりまでとする。
+/// 記法として読んだ波括弧の中の記号は数えない。
+fn malformed(source: &str, text_end: usize, slips: &[Slip], braces: &[Brace]) -> Vec<SyntaxNote> {
     let Some(first) = slips.first() else {
         return Vec::new();
     };
-    let outside = |symbol: char| -> Vec<usize> {
-        source[first.start..]
-            .match_indices(symbol)
+    let outside = |symbols: &[char]| -> Vec<usize> {
+        source[first.start..text_end]
+            .match_indices(symbols)
             .map(|(at, _)| first.start + at)
             .filter(|&at| {
                 let after = braces.partition_point(|brace| brace.source.end <= at);
                 braces
                     .get(after)
-                    .is_none_or(|brace| at < brace.source.start)
+                    .is_none_or(|brace| at <= brace.source.start)
             })
             .collect()
     };
@@ -343,25 +345,58 @@ fn malformed(source: &str, slips: &[Slip], braces: &[Brace]) -> Vec<SyntaxNote> 
         let after = positions.partition_point(|&at| at < from);
         positions.get(after).copied()
     };
-    let closings = outside('}');
-    let equals = outside('=');
+    let stops = outside(&['{', '}', '\r', '\n']);
+    let equals = outside(&['=', '＝']);
+    let lines: Vec<_> = source[first.start..text_end]
+        .match_indices(['\r', '\n'])
+        .map(|(at, _)| first.start + at)
+        .chain([text_end])
+        .map(|end| (end, source[..end].trim_end_matches(BLANKS).len()))
+        .collect();
     slips
         .iter()
         .filter_map(|slip| {
-            let closing = next(&closings, slip.stopped)?;
-            let inside = source[slip.start + 1..closing].trim_start_matches(BLANKS);
-            let looks_written = inside.starts_with(['#', '@'])
-                || inside.starts_with('.') && !inside.starts_with("..")
-                || next(&equals, slip.start).is_some_and(|equal| equal < closing);
+            let inside = source[slip.start + 1..text_end].trim_start_matches(BLANKS);
+            let closing =
+                next(&stops, slip.stopped).filter(|&stop| source[stop..].starts_with('}'));
+            let (looks_written, end) = if let Some(closing) = closing {
+                let looks_written = inside.starts_with(['#', '@'])
+                    || inside.starts_with('.') && !inside.starts_with("..")
+                    || next(&equals, slip.start).is_some_and(|equal| equal < closing);
+                (looks_written, closing + 1)
+            } else {
+                let line = lines.partition_point(|&(end, _)| end < slip.start);
+                (begins_with_item(inside), lines.get(line)?.1)
+            };
             looks_written.then_some(SyntaxNote {
                 kind: SyntaxNoteKind::MalformedAttributes,
                 source: SourceSpan {
                     start: slip.start,
-                    end: closing + 1,
+                    end,
                 },
             })
         })
         .collect()
+}
+
+/// 閉じていない波括弧の中身が、記法の項目を書こうとしたものに見えるかどうか。
+fn begins_with_item(inside: &str) -> bool {
+    let is_name = |name: &str| !name.is_empty() && !name.starts_with([' ', '\t', '{', '\r', '\n']);
+    let item = match inside.strip_prefix('@') {
+        Some(declared) if declared.starts_with(BLANKS) => declared.trim_start_matches(BLANKS),
+        Some(declared) => return is_name(declared),
+        None => inside,
+    };
+    if let Some(id) = item.strip_prefix('#') {
+        return is_name(id);
+    }
+    if let Some(class) = item.strip_prefix('.') {
+        return is_name(class) && !class.starts_with('.');
+    }
+    item.find([' ', '\t', '{', '}', '"', '=', '＝', '\r', '\n'])
+        .is_some_and(|end| {
+            end > 0 && item[end..].starts_with(['=', '＝']) && !item.starts_with('@')
+        })
 }
 
 /// 入れ物の始めと終わりでない断片の場所。
@@ -1111,24 +1146,25 @@ fn is_link(container: &Container) -> bool {
     )
 }
 
-/// 末尾の句読点と、対になる `(` のない `)` を除いた長さ。
+/// 末尾の句読点と、対になる `(` のない `)`、対になる `[` のない `]` を除いた長さ。
 fn url_length(url: &str) -> usize {
-    let mut open = Vec::new();
     let mut paired = BTreeSet::new();
-    for (at, byte) in url.bytes().enumerate() {
-        match byte {
-            b'(' => open.push(at),
-            b')' if open.pop().is_some() => {
+    for (opening, closing) in [(b'(', b')'), (b'[', b']')] {
+        let mut open = 0_usize;
+        for (at, byte) in url.bytes().enumerate() {
+            if byte == opening {
+                open += 1;
+            } else if byte == closing && open > 0 {
+                open -= 1;
                 paired.insert(at);
             }
-            _ => {}
         }
     }
     url.bytes()
         .enumerate()
         .rposition(|(at, byte)| match byte {
             b'.' | b',' | b':' | b';' | b'!' | b'?' | b'"' | b'\'' => false,
-            b')' => paired.contains(&at),
+            b')' | b']' => paired.contains(&at),
             _ => true,
         })
         .map_or(0, |last| last + 1)
@@ -2021,9 +2057,12 @@ mod tests {
             "{a=\"}\" b}",
             "{a=\"b\\\"}",
             "{a\"b=c}",
-            "{a{b=c}",
-            "{#a{b}",
             "{読み＝x a=b}",
+            "{読み＝x}",
+            "{ 読み＝x 分類＝y }",
+            "{a b＝c}",
+            "{＝}",
+            "{..a＝b}",
         ] {
             let source = format!("前[語]{braces}後");
             assert_eq!(notes(&source), [note(MalformedAttributes, braces)]);
@@ -2048,15 +2087,12 @@ mod tests {
             "[語]{...}",
             "[語]{..}",
             "[語]{ ... }",
-            "[語]{読み＝x}",
             "[語]{a b}",
             "[語]{a #b}",
             "[語]{\u{3000}#a}",
             "[語]｛a=b｝",
-            "[語]{a=b",
-            "[語]{#a",
-            "[語]{a=\"b",
             "[語]{name} a=b}",
+            "[語]{name} ＝",
             "語{@ a=b}",
             "語{a=\"b}",
             "語{#a #b}",
@@ -2070,8 +2106,8 @@ mod tests {
     #[test]
     fn braces_after_a_word_with_an_end_in_another_place_are_reported() {
         for (source, text, written) in [
-            ("[語]{a=b\nc=d}後", "[語]{a=b c=d}後", "{a=b\nc=d}"),
-            ("> [語]{@ a=b\n> }後", "[語]{@ a=b }後", "{@ a=b\n> }"),
+            ("[語]{a=b\nc=d}後", "[語]{a=b c=d}後", "{a=b"),
+            ("> [語]{@ a=b\n> }後", "[語]{@ a=b }後", "{@ a=b"),
             ("[語]{a=`b}`後}", "[語]{a=\u{FFFC}後}", "{a=`b}"),
             ("[語]{a=C:\\}後", "[語]{a=C:}後", "{a=C:\\}"),
             ("[[語]{a=\"b](c)\"}後", "[語]{a=\"b\"}後", "{a=\"b](c)\"}"),
@@ -2080,6 +2116,102 @@ mod tests {
             assert_eq!(strings(source), [text], "{source}");
             assert_eq!(found, [note(MalformedAttributes, written)], "{source}");
             assert!(attributes(source).is_empty(), "{source}");
+        }
+    }
+
+    #[test]
+    fn a_brace_after_a_word_without_an_end_is_reported_to_the_end_of_its_line() {
+        for (source, written) in [
+            ("[語]{読み=x", "{読み=x"),
+            ("[語]{読み=", "{読み="),
+            ("[語]{読み＝x", "{読み＝x"),
+            ("[語]{読み=\"x は", "{読み=\"x は"),
+            ("[語]{#a", "{#a"),
+            ("[語]{.a", "{.a"),
+            ("[語]{@読み", "{@読み"),
+            ("[語]{@ 読み=x", "{@ 読み=x"),
+            ("[語]{@ 読み＝x", "{@ 読み＝x"),
+            ("[語]{@ #a", "{@ #a"),
+            ("[語]{ \t読み=x は \t", "{ \t読み=x は"),
+            ("[語]{読み=x は  \n続き", "{読み=x は"),
+            ("[語]{読み=x は、[語]{", "{読み=x は、[語]{"),
+            ("[語]{#a{b}後", "{#a{b}後"),
+            ("[語]{a=b {c}後", "{a=b {c}後"),
+            ("[語]{a=b {#c} d=e}後", "{a=b {#c} d=e}後"),
+            ("[語](u){a=b", "{a=b"),
+            ("*[語]{a=b*", "{a=b*"),
+            ("# [語]{読み=x ##", "{読み=x"),
+            ("題[語]{読み=x\n===", "{読み=x"),
+            ("> [語]{読み=x\n> 続き}", "{読み=x"),
+            ("|[語]{読み=x |\n|-|", "{読み=x"),
+            ("[語]{読み=x\r続き}", "{読み=x"),
+        ] {
+            for source in [source.to_owned(), source.replace('\n', "\r\n")] {
+                let mut found = notes(&source);
+                found.retain(|(kind, _)| *kind == MalformedAttributes);
+                assert_eq!(found, [note(MalformedAttributes, written)], "{source:?}");
+                assert!(strings(&source)[0].contains('{'), "{source:?}");
+            }
+        }
+        let source = "[岡本]{読み=x は、[東京]{読み=y}へ";
+        assert_eq!(strings(source), ["[岡本]{読み=x は、東京へ"]);
+        assert_eq!(
+            attributes(source),
+            [attribute("東京", Place, &[("読み", "y")])]
+        );
+        assert_eq!(
+            notes(source),
+            [note(MalformedAttributes, "{読み=x は、[東京]{読み=y}へ")]
+        );
+        let source = "[a]{x= [b]{@y= と\n[c]{z=1 後\n";
+        assert_eq!(
+            notes(source),
+            [
+                note(MalformedAttributes, "{x= [b]{@y= と"),
+                note(MalformedAttributes, "{@y= と"),
+                note(MalformedAttributes, "{z=1 後"),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_ordinary_brace_without_an_end_is_not_reported() {
+        assert_plain(&[
+            "[a]{",
+            "[a]{ b",
+            "[a]{ b = c",
+            "[a]{b c=d",
+            "[a]{b [c]{d}",
+            "[a]{b{c=d}",
+            "[a]{#",
+            "[a]{# b",
+            "[a]{.",
+            "[a]{..a",
+            "[a]{...",
+            "[a]{... b=c",
+            "[a]{@",
+            "[a]{@ b",
+            "[a]{=b",
+            "[a]{＝b",
+            "[a]{\"b=c",
+            "a{b=c",
+            "{#a b",
+        ]);
+        for source in [
+            "[a]\\{b=c",
+            "[a\\]{b=c",
+            "[a]&#123;b=c",
+            "`[a]{b=c`",
+            "<b title=\"[a]{b=c\">",
+            "<!-- [a]{b=c -->",
+            "<https://a.b/[a]{b=c>",
+            "[x](u[a]{b=c)",
+            "[x](u \"[a]{b=c\")",
+            "![[a]{b=c](u)",
+            "[a]{\nb=c",
+            "[a]{b\nc=d}",
+        ] {
+            assert_eq!(notes(source), [], "{source}");
         }
     }
 
@@ -2154,7 +2286,13 @@ mod tests {
             attributes(source),
             [attribute("a", Place, &[("x", "b\\|c")])]
         );
-        assert_eq!(notes(source), [note(MalformedAttributes, "{y=e \\| z=1}")]);
+        assert_eq!(
+            notes(source),
+            [
+                note(MalformedAttributes, "{y=e \\| z=1}"),
+                note(MalformedAttributes, "{x=g"),
+            ]
+        );
     }
 
     #[test]
@@ -2185,6 +2323,10 @@ mod tests {
             "[a]{y=\" z=\"",
             "[a]{x ",
             "[a]{x= ",
+            "[a]{x＝",
+            "[a]{x= {",
+            "[a]{#x ",
+            "[a]{x= [b]{y=1}",
             "[a]{x}",
             "[a]{x=1}",
             "[a]{x=*b}*",
@@ -2201,6 +2343,7 @@ mod tests {
                 format!("{run}`}}`\n"),
                 format!("{run}{blanks}z=1 {pairs}`}}`\n"),
                 format!("{run} {pairs}#a #b}}\n"),
+                format!("{run}{blanks}\n{blanks}\n"),
                 format!("| {} |\n|-|\n", run.replace("}", "} | ")),
             ] {
                 assert!(!parse(&source).blocks().is_empty());
@@ -2459,7 +2602,10 @@ mod tests {
         let source = "[a]{#b y=[c]{x=1 #d}";
         assert_eq!(marked(source), ["[a]{#b y=<d>c"]);
         assert_eq!(attributes(source), [attribute("c", Place, &[("x", "1")])]);
-        assert!(notes(source).is_empty());
+        assert_eq!(
+            notes(source),
+            [note(MalformedAttributes, "{#b y=[c]{x=1 #d}")]
+        );
     }
 
     /// 裸の URL の範囲を `<` と `>` で囲んだ論理テキスト。リンク先が文字列と違えば止める。
@@ -2567,7 +2713,17 @@ mod tests {
             ("https://a.b/)c(d)", "<https://a.b/)c(d)>"),
             ("https://a.b/(c.)", "<https://a.b/(c.)>"),
             ("https://a.b/(", "<https://a.b/(>"),
-            ("[x https://a.b/]", "[x <https://a.b/]>"),
+            ("[x https://a.b/]", "[x <https://a.b/>]"),
+            ("[https://a.b]", "[<https://a.b>]"),
+            ("[[https://a.b/c]]。", "[[<https://a.b/c>]]。"),
+            ("([https://a.b/c].)", "([<https://a.b/c>].)"),
+            ("https://a.b/[c]", "<https://a.b/[c]>"),
+            ("[https://a.b/[c]]", "[<https://a.b/[c]>]"),
+            ("https://a.b/[c]])", "<https://a.b/[c]>])"),
+            ("https://a.b/]c[d]", "<https://a.b/]c[d]>"),
+            ("https://a.b/[c)]", "<https://a.b/[c)]>"),
+            ("https://a.b/(c])", "<https://a.b/(c])>"),
+            ("[*https://a.b*]", "[<https://a.b>]"),
         ]);
     }
 
@@ -2578,6 +2734,7 @@ mod tests {
             "「https://」で始まる",
             "https://...",
             "https://)",
+            "[https://]",
             "https:/a.b",
             "https:a.b",
             "HTTPS://a.b",
@@ -2713,6 +2870,9 @@ mod tests {
             "https://a/*",
             "https://a/(",
             "https://a/)",
+            "https://a/[",
+            "https://a/]",
+            "[https://a/([)]",
             "https://a/*b*",
             "https://a/{#b}",
             "https://a\\_",

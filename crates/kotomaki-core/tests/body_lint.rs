@@ -247,6 +247,24 @@ fn reports_every_mark_of_emphasis() {
 }
 
 #[test]
+fn reports_marks_that_stay_in_the_text() {
+    let code = "body/format-emphasis";
+    assert_found(
+        "これは**「重要」**です。~~「古い」~~です。\n",
+        &[(code, "**「重要」**"), (code, "~~「古い」~~")],
+    );
+    assert_found("と**[語]{読み=y}**\n", &[(code, "**[語]{読み=y}**")]);
+    assert_found("`甲**「乙」**丙` と 2 ** 3 ** 4\n", &[]);
+    assert_messages(
+        "これは**「重要」**です。~~「古い」~~です。\n",
+        &[
+            "「**」を太字の記号として読めないので、文字のまま本文に残ります。前後の「**」を消してください",
+            "「~~」を打ち消し線の記号として読めないので、文字のまま本文に残ります。前後の「~~」を消してください",
+        ],
+    );
+}
+
+#[test]
 fn reports_every_class() {
     let code = "body/format-class";
     assert_found(
@@ -338,6 +356,11 @@ fn reports_malformed_attributes_with_words_that_fit_every_cause() {
     for (source, written) in [
         ("[語]{読み= }\n", "{読み= }"),
         ("[語]{読み=a 読み=b}\n", "読み=b"),
+        ("[語]{読み＝a}\n", "{読み＝a}"),
+        (
+            "[岡本]{読み=x は、[東京]{読み=y}へ\n",
+            "{読み=x は、[東京]{読み=y}へ",
+        ),
         ("![図](https://a.b/c){#a}{#b}\n", "{#b}"),
     ] {
         assert_found(source, &[(code, written)]);

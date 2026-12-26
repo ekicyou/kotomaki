@@ -42,7 +42,8 @@ notes:
   malformed-attributes 747..759 "{読み=x y}"
   malformed-attributes 767..778 "{読み=\"x}"
   malformed-attributes 786..793 "{#a #b}"
-  malformed-attributes 801..820 "{読み=x\n分類=y}"
+  malformed-attributes 801..810 "{読み=x"
+  malformed-attributes 1034..1043 "{読み=x"
 blocks:
   #0 heading 0..105 "# [勇者岡本]{@ 読み=ゆうしゃおかもと 分類=人物 説明=\"元は 会社員\"}の章 {#hero}"
     level: 1

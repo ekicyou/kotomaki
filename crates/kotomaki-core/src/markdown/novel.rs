@@ -2,7 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use super::figure::continued_line_start;
+use super::figure::{begins_with_image_line, continued_line_start};
+use super::inlines::trailing_spaces;
 use super::{Draft, DraftBlock, DraftId, DraftText, Fragment, FragmentKind};
 use crate::model::{BlockKind, SourceSpan, SyntaxNote, SyntaxNoteKind};
 
@@ -66,6 +67,69 @@ fn demote(source: &str, block: &mut DraftBlock) -> Option<DraftBlock> {
         children: Vec::new(),
         text,
         notes: Vec::new(),
+    })
+}
+
+/// 段落の2行目からに画像だけの行があれば、その行から別の段落にする。続く行をキャプションとして読むために、図の読み取りより先に行う。
+pub(super) fn split_before_figures(source: &str, draft: &mut Draft) {
+    let mut followers = Followers::new();
+    for index in 0..draft.blocks.len() {
+        if let Some(figure) = split_before_figure(source, &mut draft.blocks[index]) {
+            followers.insert(index, vec![draft.add(figure)]);
+        }
+    }
+    add_followers(draft, &followers);
+}
+
+/// 段落に、画像だけの行の前までを残し、その行からの段落を返す。
+///
+/// 画像の行の前の強制改行は、行を終わらせるだけのものとする。
+fn split_before_figure(source: &str, block: &mut DraftBlock) -> Option<DraftBlock> {
+    let (BlockKind::Paragraph, Some(text)) = (&block.kind, &mut block.text) else {
+        return None;
+    };
+    if begins_with_image_line(source, block.source, &text.fragments) {
+        return None;
+    }
+    let mut open = 0_usize;
+    let mut found = None;
+    for (index, fragment) in text.fragments.iter().enumerate() {
+        match fragment.kind {
+            FragmentKind::Open(_) => open += 1,
+            FragmentKind::Close => open -= 1,
+            FragmentKind::Break { .. } if open == 0 => {
+                let following = &text.fragments[index + 1..];
+                let line = SourceSpan {
+                    start: continued_line_start(source, fragment.source.end, following),
+                    end: block.source.end,
+                };
+                if begins_with_image_line(source, line, following) {
+                    found = Some((index, line, fragment.source));
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let (index, figure, line_break) = found?;
+    let fragments = text.fragments.split_off(index + 1);
+    text.fragments.truncate(index);
+    let written = &source[line_break.start..line_break.end];
+    block.source.end = line_break.start + written.trim_end_matches(['\n', '\r']).len();
+    let (notes, notes_before) = std::mem::take(&mut block.notes)
+        .into_iter()
+        .partition(|note| note.source.start >= figure.start);
+    block.notes = notes_before;
+    block.notes.extend(trailing_spaces(source, line_break));
+    Some(DraftBlock {
+        kind: BlockKind::Paragraph,
+        source: figure,
+        children: Vec::new(),
+        text: Some(DraftText {
+            origin: figure.start,
+            fragments,
+        }),
+        notes,
     })
 }
 
@@ -548,6 +612,161 @@ mod tests {
                 (1, "figure-caption", "甲\n乙", Some("甲乙")),
             ],
         );
+    }
+
+    #[test]
+    fn a_later_line_of_one_image_begins_a_figure() {
+        assert_outline(
+            "一\n二 \n![図](a.png){#f .b}\n説明\n続き\n\n後\n",
+            &[
+                (0, "paragraph", "一", Some("一")),
+                (0, "paragraph", "二 ", Some("二")),
+                (0, "figure", "![図](a.png){#f .b}\n説明\n続き", None),
+                (1, "figure-caption", "説明\n続き", Some("説明続き")),
+                (0, "paragraph", "後", Some("後")),
+            ],
+        );
+        assert_outline(
+            "一\n  {#f} ![図](a.png)  ",
+            &[
+                (0, "paragraph", "一", Some("一")),
+                (0, "figure", "{#f} ![図](a.png)  ", None),
+            ],
+        );
+        let ids = |source: &str| -> Vec<_> {
+            parse(source)
+                .blocks()
+                .iter()
+                .filter_map(|block| match &block.kind {
+                    BlockKind::Figure { image, id } => {
+                        Some((image.alt.clone(), id.as_ref().map(|id| id.value.clone())))
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            ids("一\n![図](a.png){#f}\n![絵](b.png){#g}\n"),
+            [("図".to_owned(), Some("f".to_owned()))]
+        );
+        assert_eq!(
+            ids("一\n![代替\nの文](a.png)\n"),
+            [("代替の文".to_owned(), None)]
+        );
+        for source in [
+            "一\n文![図](a.png)\n",
+            "一\n\u{3000}![図](a.png)\n",
+            "一\n![図](a.png)[^a]\n",
+            "一\n[![図](a.png)]{#a}\n",
+            "一\n*![図](a.png)*\n",
+            "*一\n![図](a.png)\n二*\n",
+            "[一\n![図](a.png)\n二]{読み=x}\n",
+            "一\n![図](a.png)\n===\n",
+        ] {
+            assert_eq!(ids(source), [], "{source:?}");
+        }
+    }
+
+    #[test]
+    fn a_later_figure_makes_no_scene_break_and_keeps_the_order() {
+        assert_flow(
+            "一\n二\n![図](a.png)\n説明\n\n三\n四\n",
+            &["一", "二", "figure", "三", "四"],
+        );
+        assert_flow("一\n![図](a.png)\n---\n二\n", &["一", "figure", "*", "二"]);
+        assert_flow("一\n![図](a.png)\n--\n", &["一", "figure", "--"]);
+        assert_flow("一\n\n二\n![図](a.png)\n", &["一", "*", "二", "figure"]);
+        assert_flow("一  \n二\n![図](a.png)\n", &["一\n二", "figure"]);
+    }
+
+    #[test]
+    fn a_line_of_one_image_after_a_hard_break_begins_a_figure() {
+        assert_outline(
+            "一\\\n![図](a.png)\n",
+            &[
+                (0, "paragraph", "一\\", Some("一")),
+                (0, "figure", "![図](a.png)", None),
+            ],
+        );
+        let source = "一  \n![図](a.png)  \n説明\n";
+        assert_outline(
+            source,
+            &[
+                (0, "paragraph", "一  ", Some("一")),
+                (0, "figure", "![図](a.png)  \n説明", None),
+                (1, "figure-caption", "説明", Some("説明")),
+            ],
+        );
+        assert_eq!(
+            notes(source),
+            [
+                (SyntaxNoteKind::TrailingSpaceBreak, "  "),
+                (SyntaxNoteKind::TrailingSpaceBreak, "  "),
+            ]
+        );
+        assert!(inlines(source).iter().all(Vec::is_empty));
+    }
+
+    #[test]
+    fn a_later_figure_stays_in_its_container() {
+        assert_outline(
+            "> 一\n>  ![図](a.png)\n> 説明\n",
+            &[
+                (0, "block-quote", "> 一\n>  ![図](a.png)\n> 説明", None),
+                (1, "paragraph", "一", Some("一")),
+                (1, "figure", "![図](a.png)\n> 説明", None),
+                (2, "figure-caption", "説明", Some("説明")),
+            ],
+        );
+        assert_outline(
+            "- 一\n  ![図](a.png)\n- 二\n",
+            &[
+                (0, "list", "- 一\n  ![図](a.png)\n- 二", None),
+                (1, "list-item", "- 一\n  ![図](a.png)", None),
+                (2, "paragraph", "一", Some("一")),
+                (2, "figure", "![図](a.png)", None),
+                (1, "list-item", "- 二", None),
+                (2, "paragraph", "二", Some("二")),
+            ],
+        );
+        assert_outline(
+            "[^a]: 一\n    ![図](a.png)\n",
+            &[
+                (0, "footnote", "[^a]: 一\n    ![図](a.png)", None),
+                (1, "paragraph", "一", Some("一")),
+                (1, "figure", "![図](a.png)", None),
+            ],
+        );
+    }
+
+    #[test]
+    fn notes_go_with_the_lines_around_a_later_figure() {
+        let source = "一{.a}\n二{.b}\n![*図*](a.png){.c}{#d}{#e}\n三{.f}\n";
+        let mut draft = Draft::default();
+        let events = crate::markdown::blocks::read(source, 0, &mut draft);
+        crate::markdown::inlines::read("a.md", source, events, &mut draft);
+        crate::markdown::extensions::read(source, &mut draft);
+        split_before_figures(source, &mut draft);
+        crate::markdown::figure::read(source, &mut draft);
+        arrange(source, &mut draft);
+        let written = |id: &DraftId| {
+            let mut notes: Vec<_> = draft.blocks[id.0].notes.iter().map(|n| n.source).collect();
+            notes.sort();
+            notes.into_iter().map(|span| slice(source, span)).collect()
+        };
+        let found: Vec<Vec<_>> = draft.roots.iter().map(written).collect();
+        assert_eq!(found, [vec![".a"], vec![".b"], vec!["*図*", ".c", "{#e}"]]);
+        let caption = &draft.blocks[draft.roots[2].0].children[0];
+        assert_eq!(written(caption), [".f"]);
+    }
+
+    #[test]
+    fn splits_a_long_paragraph_before_a_figure() {
+        for line in ["一\n", "[一\n", "{#a}\n"] {
+            let source = format!("{}![図](a.png)\n", line.repeat(100_000));
+            let file = parse(&source);
+            assert_eq!(file.blocks().len(), 100_001, "{line:?}");
+        }
     }
 
     #[test]

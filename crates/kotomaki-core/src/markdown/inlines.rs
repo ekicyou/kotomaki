@@ -79,13 +79,16 @@ impl Reader<'_> {
         }
         let in_alt = self.image.is_some();
         let kind = match event {
-            Event::Text(value) => {
+            Event::Text(value) if !(in_alt && self.in_autolink()) => {
                 let skipped = &self.source[self.read_to.min(span.start)..span.start];
                 read_text(self.source, &value, span, skipped, &mut self.fragments);
                 None
             }
             Event::SoftBreak => Some(FragmentKind::Break { hard: false }),
             Event::HardBreak => Some(FragmentKind::Break { hard: true }),
+            Event::Text(value) if in_alt && self.in_autolink() => {
+                Some(FragmentKind::Replaced(value.into_string()))
+            }
             Event::Code(content) if in_alt => Some(FragmentKind::Replaced(content.into_string())),
             Event::Code(content) => Some(FragmentKind::Atom(InlineKind::Code {
                 content: content.into_string(),
@@ -134,6 +137,13 @@ impl Reader<'_> {
         if !opens {
             self.read_to = span.end;
         }
+    }
+
+    /// `<https://…>` の中かどうか。
+    fn in_autolink(&self) -> bool {
+        self.brackets
+            .last()
+            .is_some_and(|span| self.source[span.start..].starts_with('<'))
     }
 
     fn open_image(&mut self, path: String, title: &str) {
@@ -263,6 +273,7 @@ fn read_text(
 
 /// 断片の列から論理テキストを確定する。強調などの所見は notes に足す。
 pub(super) fn build(source: &str, text: DraftText, notes: &mut Vec<SyntaxNote>) -> LogicalText {
+    notes.extend(unread_marks(source, &text.fragments));
     let following = following_chars(source, &text.fragments);
     let mut builder = Builder::default();
     let mut inlines: Vec<Inline> = Vec::new();
@@ -334,6 +345,57 @@ pub(super) fn build(source: &str, text: DraftText, notes: &mut Vec<SyntaxNote>) 
     LogicalText::new(builder.text, builder.segments, inlines, text.origin)
 }
 
+/// 太字や打ち消し線にならず、文字として残った `**` と `~~` の組の所見。範囲は、始めの記号から終わりの記号まで。
+///
+/// 記号がちょうど2つ続くものだけを、左から順に組にする。URL の中のものは数えない。
+fn unread_marks(source: &str, fragments: &[Fragment]) -> Vec<SyntaxNote> {
+    let is_break = |index: Option<usize>| {
+        let fragment = index.and_then(|index| fragments.get(index));
+        fragment.is_none_or(|fragment| matches!(fragment.kind, FragmentKind::Break { .. }))
+    };
+    let mut notes = Vec::new();
+    let mut openings: [Option<usize>; 2] = [None; 2];
+    let mut url = None;
+    for (index, Fragment { source: span, kind }) in fragments.iter().enumerate() {
+        match kind {
+            FragmentKind::Open(Container::Inline(_)) if !source[span.start..].starts_with('[') => {
+                url = Some(*span);
+            }
+            FragmentKind::Close if url == Some(*span) => url = None,
+            FragmentKind::Verbatim if url.is_none() => {
+                let mut from = span.start;
+                while let Some(found) = source[from..span.end].find(['*', '~']) {
+                    let start = from + found;
+                    let mark = source.as_bytes()[start];
+                    let rest = source[start..span.end].bytes();
+                    let end = start + rest.take_while(|byte| *byte == mark).count();
+                    from = end;
+                    if end - start != 2 {
+                        continue;
+                    }
+                    let after_text = !source[..start].ends_with(char::is_whitespace)
+                        && !(start == span.start && is_break(index.checked_sub(1)));
+                    let before_text = !source[end..].starts_with(char::is_whitespace)
+                        && !(end == span.end && is_break(Some(index + 1)));
+                    let (opening, kind) = if mark == b'*' {
+                        (&mut openings[0], SyntaxNoteKind::UnreadStrong)
+                    } else {
+                        (&mut openings[1], SyntaxNoteKind::UnreadStrikethrough)
+                    };
+                    if after_text && let Some(start) = opening.take() {
+                        let source = SourceSpan { start, end };
+                        notes.push(SyntaxNote { kind, source });
+                    } else if before_text {
+                        opening.get_or_insert(start);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    notes
+}
+
 /// 行末の空白で書いた強制改行の所見。範囲は空白だけとする。
 pub(super) fn trailing_spaces(source: &str, line_break: SourceSpan) -> Option<SyntaxNote> {
     let written = &source[line_break.start..line_break.end];
@@ -376,6 +438,8 @@ fn following_chars(source: &str, fragments: &[Fragment]) -> Vec<Option<char>> {
 struct Builder {
     text: String,
     segments: Vec<Segment>,
+    /// 異体字セレクタを除いた、最後の文字。
+    last_char: Option<char>,
 }
 
 impl Builder {
@@ -385,6 +449,10 @@ impl Builder {
         }
         let start = self.text.len();
         self.text.push_str(value);
+        self.last_char = value
+            .chars()
+            .rfind(|&c| !is_variation_selector(c))
+            .or(self.last_char);
         let end = self.text.len();
         match self.segments.last_mut() {
             Some(last)
@@ -408,11 +476,7 @@ impl Builder {
     fn join_lines(&mut self, after: Option<char>, line_end: SourceSpan) {
         let joined =
             matches!(self.segments.last(), Some(last) if last.kind == SegmentKind::Inserted);
-        let before = self
-            .text
-            .chars()
-            .rfind(|&c| !is_variation_selector(c))
-            .filter(|&c| c != '\n');
+        let before = self.last_char.filter(|&c| c != '\n');
         if !joined && needs_space(before, after.filter(|&c| c != '\n')) {
             self.push(" ", line_end, SegmentKind::Inserted);
         }
@@ -421,6 +485,8 @@ impl Builder {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
     use super::*;
     use crate::markdown::{BodyProfile, FileInput, ReadOptions, read_file};
     use crate::model::{BlockKind, ParsedFile, ResolvedImagePath, TextHit};
@@ -739,6 +805,23 @@ mod tests {
             ("甲\\\n\u{FE00}\nabc", "甲\n\u{FE00}abc"),
         ] {
             assert_eq!(texts(&parse(source))[0].as_str(), expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn many_lines_of_variation_selectors_do_not_reread_the_text_before_them() {
+        const LIMIT: Duration = Duration::from_secs(10);
+        for (unit, joined) in [
+            ("\u{FE00}\n", ""),
+            ("\u{E0100}\n", ""),
+            ("甲\u{FE00}\n", "甲"),
+        ] {
+            let source = unit.repeat(400_000 / unit.len());
+            let started = Instant::now();
+            let file = parse(&source);
+            assert!(started.elapsed() < LIMIT, "{unit:?}");
+            assert!(texts(&file)[0].as_str().starts_with(joined));
+            assert!(!texts(&file)[0].as_str().contains(' '), "{unit:?}");
         }
     }
 
@@ -1349,5 +1432,128 @@ mod tests {
             .collect();
         assert_eq!(empty, ["heading", "table-cell"]);
         assert!(matches!(file.blocks()[0].kind, BlockKind::Heading { .. }));
+    }
+
+    #[test]
+    fn a_pair_of_marks_left_in_the_text_is_reported() {
+        let strong = SyntaxNoteKind::UnreadStrong;
+        let strikethrough = SyntaxNoteKind::UnreadStrikethrough;
+        for (source, written) in [
+            ("これは**「重要」**です。\n", "**「重要」**"),
+            ("と**[語]{読み=y}**\n", "**[語]{読み=y}**"),
+            ("と**「[語](u)」**\n後", "**「[語](u)」**"),
+            ("甲**「乙\n丙」**丁\n", "**「乙\n丙」**"),
+            ("甲**「`乙`」**丁\n", "**「`乙`」**"),
+            ("[甲**「乙」**丙](u)\n", "**「乙」**"),
+            ("![甲**「乙」**丙](u)\n", "**「乙」**"),
+            ("# 甲**「乙」**丙\n", "**「乙」**"),
+            ("|甲**「乙」**丙|\n|-|\n", "**「乙」**"),
+            ("甲**「*乙*」**丙\n", "**「*乙*」**"),
+            ("甲\\***「乙」**丙\n", "**「乙」**"),
+            ("***甲*「乙」**丙\n", "***甲*「乙」**"),
+            (">甲**「乙\n>**丙」**丁\n", "**「乙\n>**丙」**"),
+        ] {
+            let mut found = notes(source);
+            found.retain(|(kind, _)| *kind != SyntaxNoteKind::Emphasis);
+            assert_eq!(found, [(strong.clone(), written.to_owned())], "{source:?}");
+        }
+        assert_eq!(
+            strings("これは**「重要」**です。\n"),
+            ["これは**「重要」**です。"]
+        );
+        assert_eq!(
+            notes("甲**「一」**乙~~「二」~~丙\n"),
+            [
+                (strong.clone(), "**「一」**".to_owned()),
+                (strikethrough.clone(), "~~「二」~~".to_owned()),
+            ]
+        );
+        assert_eq!(
+            notes("甲**「~~「一」~~二」**丙\n"),
+            [
+                (strong, "**「~~「一」~~二」**".to_owned()),
+                (strikethrough, "~~「一」~~".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn other_marks_left_in_the_text_are_not_reported() {
+        for source in [
+            "甲**「乙」\n",
+            "甲**「乙」\n\n「丙」**丁\n",
+            "甲**「乙」~~丙\n",
+            "甲*「乙」*丙\n",
+            "甲~「乙」~丙\n",
+            "甲***「乙」***丙\n",
+            "甲****「乙」****丙\n",
+            "甲~~~「乙」~~~丙\n",
+            "甲 ** 乙 ** 丙\n",
+            "甲\u{3000}**\u{3000}乙\u{3000}**\u{3000}丙\n",
+            "甲」** 乙 **「丙\n",
+            "甲\\*\\*「乙」\\*\\*丙\n",
+            "甲**「乙」\\*\\*丙\n",
+            "甲\\~~「乙」\\~~丙\n",
+            "甲&#42;&#42;「乙」&#42;&#42;丙\n",
+            "甲`**「乙」**`丙\n",
+            "甲<b title=\"**「乙」**\">丙\n",
+            "甲<!-- **「乙」** -->丙\n",
+            "<https://a.b/**「乙」**丙>\n",
+            "https://a.b/~~(c)~~d\n",
+            "https://a.b/**(c)**d\n",
+            "![<https://a.b/**(c)**d>](u)\n",
+            "[甲](u**(c)**d)\n",
+            "[甲](u \"**「乙」**丙\")\n",
+            "[甲]{読み=**「乙」**丙}\n",
+            "甲**\n",
+            "**\n",
+            "|甲**|「乙」**丙|\n|-|-|\n",
+            "```\n**「乙」**丙\n```\n",
+        ] {
+            let found = notes(source);
+            assert!(
+                found.iter().all(|(kind, _)| !matches!(
+                    kind,
+                    SyntaxNoteKind::UnreadStrong | SyntaxNoteKind::UnreadStrikethrough
+                )),
+                "{source:?}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_mark_left_in_the_text_is_used_once_from_the_left() {
+        for (source, written) in [
+            ("甲**「乙**「丙」**丁\n", vec!["**「乙**"]),
+            ("甲**「乙」**丙」**丁\n", vec!["**「乙」**"]),
+            (
+                "[甲**「乙」**丙](u)[丁**「戊」**己](u)\n",
+                vec!["**「乙」**", "**「戊」**"],
+            ),
+            // パーサーは、あいだの `**丙**` を太字として読む。
+            (
+                "甲**「乙」**丙**「丁」**戊\n",
+                vec!["**「乙」**丙**「丁」**"],
+            ),
+        ] {
+            let found: Vec<_> = notes(source)
+                .into_iter()
+                .filter(|(kind, _)| *kind == SyntaxNoteKind::UnreadStrong)
+                .map(|(_, written)| written)
+                .collect();
+            assert_eq!(found, written, "{source:?}");
+        }
+        for unit in [
+            "甲**「",
+            "」**甲",
+            "甲**「乙」**丙",
+            "** ",
+            "[**「",
+            "*",
+            "~~「*",
+        ] {
+            let source = format!("{}\n", unit.repeat(200_000 / unit.len()));
+            assert!(!parse(&source).blocks().is_empty());
+        }
     }
 }

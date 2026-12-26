@@ -139,6 +139,10 @@ pub enum SyntaxNoteKind {
     Strong,
     /// 打ち消し線の記号。
     Strikethrough,
+    /// 太字にならず、文字として残った `**` の組。
+    UnreadStrong,
+    /// 打ち消し線にならず、文字として残った `~~` の組。
+    UnreadStrikethrough,
     /// 画像の代替テキストの中の、HTML のタグかコメント1つ。インライン要素にはならない。
     HtmlInAltText,
     /// クラスの指定。

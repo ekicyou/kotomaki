@@ -62,6 +62,9 @@ pub fn read_file(input: FileInput<'_>, options: &ReadOptions) -> ParsedFile {
         novel::demote_dash_headings(source, &mut draft);
     }
     extensions::read(source, &mut draft);
+    if novel {
+        novel::split_before_figures(source, &mut draft);
+    }
     figure::read(source, &mut draft);
     if novel {
         novel::arrange(source, &mut draft);
