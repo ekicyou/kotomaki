@@ -1,0 +1,56 @@
+profile: novel
+path: "golden/figures-crlf.both.md"
+utf8-failure: none
+source-text: 123 bytes
+  0: "\u{FEFF}![図](a.png){#f}\r\n"
+  22: "説明\r\n"
+  30: "word  \r\n"
+  38: "word\r\n"
+  44: "\r\n"
+  46: "![図](a.png)\\\r\n"
+  62: "説明\r\n"
+  70: "\r\n"
+  72: "> ![図](a.png)  \r\n"
+  91: ">  説明\r\n"
+  102: "\r\n"
+  104: "地の文\r\n"
+  115: "続き\r\n"
+metadata: none
+link-definitions: none
+notes:
+  trailing-space-break 34..36 "  "
+  trailing-space-break 87..89 "  "
+blocks:
+  #0 figure 3..42 "![図](a.png){#f}\r\n説明\r\nword  \r\nword"
+    path: "a.png" -> relative "golden/a.png"
+    alt: "図"
+    title: none
+    id: "f" 18..19 "f"
+    #1 figure-caption 22..42 "説明\r\nword  \r\nword"
+      text: "説明word\nword"
+      segment: verbatim 0..6 "説明" <- 22..28 "説明"
+      segment: verbatim 6..10 "word" <- 30..34 "word"
+      segment: replaced 10..11 "\n" <- 34..38 "  \r\n"
+      segment: verbatim 11..15 "word" <- 38..42 "word"
+      inline: line-break 10..11 "\n" <- 34..38 "  \r\n"
+  #2 figure 46..68 "![図](a.png)\\\r\n説明"
+    path: "a.png" -> relative "golden/a.png"
+    alt: "図"
+    title: none
+    id: none
+    #3 figure-caption 62..68 "説明"
+      text: "説明"
+      segment: verbatim 0..6 "説明" <- 62..68 "説明"
+  #4 block-quote 72..100 "> ![図](a.png)  \r\n>  説明"
+    #5 figure 74..100 "![図](a.png)  \r\n>  説明"
+      path: "a.png" -> relative "golden/a.png"
+      alt: "図"
+      title: none
+      id: none
+      #6 figure-caption 94..100 "説明"
+        text: "説明"
+        segment: verbatim 0..6 "説明" <- 94..100 "説明"
+  #7 paragraph 104..121 "地の文\r\n続き"
+    text: "地の文続き"
+    segment: verbatim 0..9 "地の文" <- 104..113 "地の文"
+    segment: verbatim 9..15 "続き" <- 115..121 "続き"

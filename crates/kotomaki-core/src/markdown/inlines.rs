@@ -330,7 +330,7 @@ pub(super) fn build(source: &str, text: DraftText, notes: &mut Vec<SyntaxNote>) 
 }
 
 /// 行末の空白で書いた強制改行の所見。範囲は空白だけとする。
-fn trailing_spaces(source: &str, line_break: SourceSpan) -> Option<SyntaxNote> {
+pub(super) fn trailing_spaces(source: &str, line_break: SourceSpan) -> Option<SyntaxNote> {
     let written = &source[line_break.start..line_break.end];
     let spaces = written.trim_end_matches(['\n', '\r']);
     spaces.ends_with([' ', '\t']).then(|| SyntaxNote {

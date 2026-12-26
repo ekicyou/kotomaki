@@ -81,6 +81,25 @@ fn read_symbols(source: &str, block: &mut DraftBlock) {
     }
 }
 
+/// range が `#id` と `.class` の波括弧と空白だけなら、ID を持つ波括弧の範囲と、その固定ID の列を返す。
+pub(super) fn ids_in_braces(source: &str, range: SourceSpan) -> Option<Vec<(SourceSpan, FixedId)>> {
+    let grammar = Grammar::new(source, range);
+    let mut ids = Vec::new();
+    let mut at = grammar.skip_blanks(range.start);
+    while at < range.end {
+        if !grammar.source[at..].starts_with('{') {
+            return None;
+        }
+        let brace = grammar.brace(at, false)?;
+        if let Some(id) = brace.id {
+            let value = source[id.start..id.end].to_owned();
+            ids.push((brace.source, FixedId { value, source: id }));
+        }
+        at = grammar.skip_blanks(brace.source.end);
+    }
+    Some(ids)
+}
+
 /// 記法として読む波括弧。
 struct Brace {
     source: SourceSpan,
@@ -1520,7 +1539,7 @@ mod tests {
         ] {
             assert_eq!(marked(source), [text], "{source}");
         }
-        let file = parse("![x{#a}y{.b}](u)");
+        let file = parse("前![x{#a}y{.b}](u)");
         let [inline] = texts(&file)[0].inlines() else {
             panic!("{file:?}");
         };
@@ -2351,7 +2370,7 @@ mod tests {
         ]);
         let long = format!("前[^{}]後", "注".repeat(334));
         assert_eq!(referenced(&long), [long]);
-        let file = parse("![甲[^a]](u)");
+        let file = parse("前![甲[^a]](u)");
         let [inline] = texts(&file)[0].inlines() else {
             panic!("{file:?}");
         };

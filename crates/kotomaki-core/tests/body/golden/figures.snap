@@ -1,0 +1,246 @@
+profile: technical
+path: "golden/figures.md"
+utf8-failure: none
+source-text: 943 bytes
+  0: "![4層の関係を示す図](img/layers.png){#fig-layers}\n"
+  58: "言巻の4層と、\n"
+  78: "参照してよい*向き*[^1]\n"
+  109: "\n"
+  110: "![キャプションも ID もない図](a.png \"題\")\n"
+  164: "\n"
+  165: "![クラスと空白](a.png) {.wide #fig-空白 .big}\n"
+  219: "\n"
+  220: "文中の![小さな図](a.png){#文中}は、図にしない。\n"
+  285: "\n"
+  286: "![図の後ろに文](a.png)。\n"
+  318: "\n"
+  319: "文の次の行の\n"
+  338: "![小さな図](a.png)\n"
+  361: "\n"
+  362: "[![リンクの中](a.png)](b.md)\n"
+  396: "\n"
+  397: "![図](a.png)<br>\n"
+  415: "\n"
+  416: "![二つの](a.png)![図](b.png)\n"
+  449: "\n"
+  450: "![図](a.png)\n"
+  464: "![二つ目](b.png){#二つ目}\n"
+  496: "\n"
+  497: "![改行のある\n"
+  515: "代替 *テキスト*](a.png)\\\n"
+  546: "強制改行の次\n"
+  565: "\n"
+  566: "![行末の空白](a.png)  \n"
+  594: "  [語]{読み=ご}\n"
+  614: "\n"
+  615: "![二つの ID](a.png){#一}{#二}\n"
+  650: "\n"
+  651: "> ![引用の中](../a.png){#引用}\n"
+  688: ">   説明\n"
+  699: "> の続き\n"
+  711: "\n"
+  712: "- ![項目の中](https://example.com/a.png)\n"
+  757: "  説明\n"
+  766: "- 前\n"
+  772: "\n"
+  773: "  ![ゆるい項目の中][参照]\n"
+  808: "\n"
+  809: "# ![見出し](a.png){#見出し}\n"
+  843: "\n"
+  844: "| ![セル](a.png) |\n"
+  865: "|----------------|\n"
+  884: "\n"
+  885: "[^1]: ![脚注の中](a.png)\n"
+  914: "    説明\n"
+  925: "\n"
+  926: "[参照]: /a.png\n"
+metadata: none
+link-definitions:
+  "参照" 926..942 "[参照]: /a.png"
+    destination: "/a.png"
+    title: none
+notes:
+  emphasis 96..104 "*向き*"
+  class-spec 195..200 ".wide"
+  class-spec 213..217 ".big"
+  emphasis 522..536 "*テキスト*"
+  trailing-space-break 591..593 "  "
+  malformed-attributes 643..649 "{#二}"
+blocks:
+  #0 figure 0..108 "![4層の関係を示す図](img/layers.png){#" … "layers}\n言巻の4層と、\n参照してよい*向き*[^1]"
+    path: "img/layers.png" -> relative "golden/img/layers.png"
+    alt: "4層の関係を示す図"
+    title: none
+    id: "fig-layers" 46..56 "fig-layers"
+    #1 figure-caption 58..108 "言巻の4層と、\n参照してよい*向き*[^1]"
+      text: "言巻の4層と、参照してよい向き"
+      segment: verbatim 0..19 "言巻の4層と、" <- 58..77 "言巻の4層と、"
+      segment: verbatim 19..37 "参照してよい" <- 78..96 "参照してよい"
+      segment: verbatim 37..43 "向き" <- 97..103 "向き"
+      inline: footnote-ref 43..43 "" <- 104..108 "[^1]"
+        label: "1"
+        target: #31
+  #2 figure 110..163 "![キャプションも ID もない図](a.png \"題\")"
+    path: "a.png" -> relative "golden/a.png"
+    alt: "キャプションも ID もない図"
+    title: "題"
+    id: none
+  #3 figure 165..218 "![クラスと空白](a.png) {.wide #fig-空白 .big}"
+    path: "a.png" -> relative "golden/a.png"
+    alt: "クラスと空白"
+    title: none
+    id: "fig-空白" 202..212 "fig-空白"
+  #4 paragraph 220..284 "文中の![小さな図](a.png){#文中}は、図にしない。"
+    text: "文中のは、図にしない。"
+    segment: verbatim 0..9 "文中の" <- 220..229 "文中の"
+    segment: verbatim 9..33 "は、図にしない。" <- 260..284 "は、図にしない。"
+    inline: image 9..9 "" <- 229..251 "![小さな図](a.png)"
+      path: "a.png" -> relative "golden/a.png"
+      alt: "小さな図"
+      title: none
+    inline: anchor 9..9 "" <- 251..260 "{#文中}"
+      id: "文中"
+  #5 paragraph 286..317 "![図の後ろに文](a.png)。"
+    text: "。"
+    segment: verbatim 0..3 "。" <- 314..317 "。"
+    inline: image 0..0 "" <- 286..314 "![図の後ろに文](a.png)"
+      path: "a.png" -> relative "golden/a.png"
+      alt: "図の後ろに文"
+      title: none
+  #6 paragraph 319..360 "文の次の行の\n![小さな図](a.png)"
+    text: "文の次の行の"
+    segment: verbatim 0..18 "文の次の行の" <- 319..337 "文の次の行の"
+    inline: image 18..18 "" <- 338..360 "![小さな図](a.png)"
+      path: "a.png" -> relative "golden/a.png"
+      alt: "小さな図"
+      title: none
+  #7 paragraph 362..395 "[![リンクの中](a.png)](b.md)"
+    text: ""
+    inline: link 0..0 "" <- 362..395 "[![リンクの中](a.png)](b.md)"
+      destination: "b.md"
+      title: none
+    inline: image 0..0 "" <- 363..388 "![リンクの中](a.png)"
+      path: "a.png" -> relative "golden/a.png"
+      alt: "リンクの中"
+      title: none
+    origin: 362
+  #8 paragraph 397..414 "![図](a.png)<br>"
+    text: ""
+    inline: image 0..0 "" <- 397..410 "![図](a.png)"
+      path: "a.png" -> relative "golden/a.png"
+      alt: "図"
+      title: none
+    inline: raw-html 0..0 "" <- 410..414 "<br>"
+      content: "<br>"
+    origin: 397
+  #9 paragraph 416..448 "![二つの](a.png)![図](b.png)"
+    text: ""
+    inline: image 0..0 "" <- 416..435 "![二つの](a.png)"
+      path: "a.png" -> relative "golden/a.png"
+      alt: "二つの"
+      title: none
+    inline: image 0..0 "" <- 435..448 "![図](b.png)"
+      path: "b.png" -> relative "golden/b.png"
+      alt: "図"
+      title: none
+    origin: 416
+  #10 figure 450..495 "![図](a.png)\n![二つ目](b.png){#二つ目}"
+    path: "a.png" -> relative "golden/a.png"
+    alt: "図"
+    title: none
+    id: none
+    #11 figure-caption 464..495 "![二つ目](b.png){#二つ目}"
+      text: ""
+      inline: image 0..0 "" <- 464..483 "![二つ目](b.png)"
+        path: "b.png" -> relative "golden/b.png"
+        alt: "二つ目"
+        title: none
+      inline: anchor 0..0 "" <- 483..495 "{#二つ目}"
+        id: "二つ目"
+      origin: 464
+  #12 figure 497..564 "![改行のある\n代替 *テキスト*](a.png)\\\n強制改行の次"
+    path: "a.png" -> relative "golden/a.png"
+    alt: "改行のある代替 テキスト"
+    title: none
+    id: none
+    #13 figure-caption 546..564 "強制改行の次"
+      text: "強制改行の次"
+      segment: verbatim 0..18 "強制改行の次" <- 546..564 "強制改行の次"
+  #14 figure 566..613 "![行末の空白](a.png)  \n  [語]{読み=ご}"
+    path: "a.png" -> relative "golden/a.png"
+    alt: "行末の空白"
+    title: none
+    id: none
+    #15 figure-caption 596..613 "[語]{読み=ご}"
+      text: "語"
+      segment: verbatim 0..3 "語" <- 597..600 "語"
+      inline: attributes 0..3 "語" <- 596..613 "[語]{読み=ご}"
+        scope: place
+        entry: "読み" = "ご" 602..612 "読み=ご"
+  #16 figure 615..649 "![二つの ID](a.png){#一}{#二}"
+    path: "a.png" -> relative "golden/a.png"
+    alt: "二つの ID"
+    title: none
+    id: "一" 639..642 "一"
+  #17 block-quote 651..710 "> ![引用の中](../a.png){#引用}\n>   説明\n> の続き"
+    #18 figure 653..710 "![引用の中](../a.png){#引用}\n>   説明\n> の続き"
+      path: "../a.png" -> relative "a.png"
+      alt: "引用の中"
+      title: none
+      id: "引用" 680..686 "引用"
+      #19 figure-caption 692..710 "説明\n> の続き"
+        text: "説明の続き"
+        segment: verbatim 0..6 "説明" <- 692..698 "説明"
+        segment: verbatim 6..15 "の続き" <- 701..710 "の続き"
+  #20 list 712..807 "- ![項目の中](https://example.com/" … "ng)\n  説明\n- 前\n\n  ![ゆるい項目の中][参照]"
+    ordered: false
+    tight: false
+    #21 list-item 712..765 "- ![項目の中](https://example.com/a.png)\n  説明"
+      task: none
+      #22 figure 714..765 "![項目の中](https://example.com/a.png)\n  説明"
+        path: "https://example.com/a.png" -> url
+        alt: "項目の中"
+        title: none
+        id: none
+        #23 figure-caption 759..765 "説明"
+          text: "説明"
+          segment: verbatim 0..6 "説明" <- 759..765 "説明"
+    #24 list-item 766..807 "- 前\n\n  ![ゆるい項目の中][参照]"
+      task: none
+      #25 paragraph 768..771 "前"
+        text: "前"
+        segment: verbatim 0..3 "前" <- 768..771 "前"
+      #26 figure 775..807 "![ゆるい項目の中][参照]"
+        path: "/a.png" -> absolute
+        alt: "ゆるい項目の中"
+        title: none
+        id: none
+  #27 heading 809..842 "# ![見出し](a.png){#見出し}"
+    level: 1
+    id: "見出し" 832..841 "見出し"
+    text: ""
+    inline: image 0..0 "" <- 811..830 "![見出し](a.png)"
+      path: "a.png" -> relative "golden/a.png"
+      alt: "見出し"
+      title: none
+    origin: 811
+  #28 table 844..883 "| ![セル](a.png) |\n|----------------|"
+    #29 table-row 844..864 "| ![セル](a.png) |"
+      header: true
+      #30 table-cell 845..863 " ![セル](a.png) "
+        text: ""
+        inline: image 0..0 "" <- 846..862 "![セル](a.png)"
+          path: "a.png" -> relative "golden/a.png"
+          alt: "セル"
+          title: none
+        origin: 846
+  #31 footnote 885..924 "[^1]: ![脚注の中](a.png)\n    説明"
+    label: "1"
+    #32 figure 891..924 "![脚注の中](a.png)\n    説明"
+      path: "a.png" -> relative "golden/a.png"
+      alt: "脚注の中"
+      title: none
+      id: none
+      #33 figure-caption 918..924 "説明"
+        text: "説明"
+        segment: verbatim 0..6 "説明" <- 918..924 "説明"
