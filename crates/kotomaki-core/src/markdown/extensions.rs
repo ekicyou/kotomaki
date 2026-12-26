@@ -1,10 +1,18 @@
 //! 拡張の記法：波括弧の記法、対応する本文のない脚注の参照、裸の URL を読み、脚注の参照を本文に結びつける。
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::{Container, Draft, Fragment, FragmentKind};
-use crate::model::{Block, BlockKind, FixedId, InlineKind, SourceSpan, SyntaxNote, SyntaxNoteKind};
+use crate::model::{
+    Attribute, AttributeScope, Block, BlockKind, FixedId, InlineKind, SourceSpan, SyntaxNote,
+    SyntaxNoteKind,
+};
 
 /// 波括弧の中の項目を区切る空白。
 const BLANKS: [char; 2] = [' ', '\t'];
+
+/// 「指示」に当たる属性の名前。本文には書けない。
+const INSTRUCTIONS: [&str; 7] = ["class", "ruby", "kenten", "tcy", "nobreak", "index", "abbr"];
 
 /// 下書きの断片の列の上で、拡張の記法を読む。
 pub(super) fn read(source: &str, draft: &mut Draft) {
@@ -18,12 +26,15 @@ pub(super) fn read(source: &str, draft: &mut Draft) {
         let mut reader = Reader {
             source,
             fragments: &text.fragments,
+            places: places(&text.fragments),
+            grammar: Grammar::new(source, block.source),
             slots: Vec::new(),
             containers: Vec::new(),
             links: Vec::new(),
             brackets: Vec::new(),
             word: None,
             braces: Vec::new(),
+            slips: Vec::new(),
             last_id: None,
         };
         reader.read();
@@ -37,18 +48,20 @@ pub(super) fn read(source: &str, draft: &mut Draft) {
             reader.slots[slot] = None;
             reader.trim_end();
         }
-        let Reader { slots, braces, .. } = reader;
+        let Reader {
+            grammar,
+            slots,
+            braces,
+            slips,
+            ..
+        } = reader;
+        let malformed = malformed(grammar.source, &slips, &braces);
         text.fragments = joined(slots);
         drop_notes(&mut block.notes, &braces);
-        block.notes.extend(
-            braces
-                .into_iter()
-                .flat_map(|brace| brace.classes)
-                .map(|source| SyntaxNote {
-                    kind: SyntaxNoteKind::ClassSpec,
-                    source,
-                }),
-        );
+        block.notes.extend(malformed);
+        block
+            .notes
+            .extend(braces.into_iter().flat_map(|brace| brace.notes));
     }
 }
 
@@ -57,44 +70,301 @@ struct Brace {
     source: SourceSpan,
     /// `#` を除いた ID の範囲。
     id: Option<SourceSpan>,
-    /// `.` を含めたクラスの範囲。
-    classes: Vec<SourceSpan>,
+    scope: AttributeScope,
+    attributes: Vec<Attribute>,
+    /// 共通モデルに載せない項目の所見。
+    notes: Vec<SyntaxNote>,
 }
 
-/// `#id` と `.class` だけからなる波括弧を、`{` の位置から読む。
-fn read_brace(source: &str, start: usize) -> Option<Brace> {
-    let mut id = None;
-    let mut classes = Vec::new();
-    let mut at = start + 1;
-    loop {
-        let rest = source[at..].trim_start_matches(BLANKS);
-        at = source.len() - rest.len();
-        if rest.starts_with('}') {
-            break;
+/// 波括弧の中の1つの項目。
+enum Item<'a> {
+    /// `#` を除いた ID の範囲。
+    Id(SourceSpan),
+    Class,
+    /// value は、引用符を含めたソースの文字。
+    Attribute {
+        name: &'a str,
+        value: &'a str,
+    },
+}
+
+/// 1つのブロックの中で、波括弧の中身をソースから読む。
+///
+/// 値には `{` を書けるので、`[a]{y=[a]{y=…` では、どの `{` から読んでも同じ所を通る。
+/// 読んだ所を覚えて、読む時間を長さに比例させる。
+struct Grammar<'a> {
+    /// ファイルの頭からブロックの終わりまで。
+    source: &'a str,
+    /// 引用符のない値を終わらせる文字の位置。
+    stops: Vec<usize>,
+    /// 項目の終わりの位置と、そこまでに ID があるかどうかごとの、`}` の位置か、読めない所の位置。
+    ends: BTreeMap<(usize, bool), Result<usize, usize>>,
+}
+
+impl<'a> Grammar<'a> {
+    fn new(source: &'a str, block: SourceSpan) -> Self {
+        Self {
+            source: &source[..block.end],
+            stops: source[block.start..block.end]
+                .match_indices([' ', '\t', '}', '\r', '\n'])
+                .map(|(at, _)| block.start + at)
+                .collect(),
+            ends: BTreeMap::new(),
         }
-        let end = at + rest.find([' ', '\t', '{', '}', '\r', '\n'])?;
-        let item = SourceSpan { start: at, end };
-        let name = SourceSpan { start: at + 1, end };
-        match rest.as_bytes()[0] {
-            b'#' if name.start < end && id.is_none() => id = Some(name),
-            // `{...}` は、省略を表す文字として読む。
-            b'.' if name.start < end && !rest[1..].starts_with('.') => classes.push(item),
-            _ => return None,
-        }
-        at = end;
     }
-    (id.is_some() || !classes.is_empty()).then_some(Brace {
-        source: SourceSpan { start, end: at + 1 },
-        id,
-        classes,
-    })
+
+    fn skip_blanks(&self, at: usize) -> usize {
+        self.source.len() - self.source[at..].trim_start_matches(BLANKS).len()
+    }
+
+    /// 中身の始まりから `@` を読み、最初の項目の位置と、`@` があるかどうかを返す。
+    fn first_item(&self, start: usize) -> Result<(usize, bool), usize> {
+        let mut at = self.skip_blanks(start);
+        let declares = self.source[at..].starts_with('@');
+        if declares {
+            let after = self.skip_blanks(at + 1);
+            if after == at + 1 {
+                return Err(at);
+            }
+            at = after;
+        }
+        if self.source[at..].starts_with('}') {
+            return Err(at);
+        }
+        Ok((at, declares))
+    }
+
+    /// 項目を1つ読み、その範囲を返す。読めなければ、読むのをやめた位置を返す。
+    fn item(&self, at: usize) -> Result<(Item<'a>, SourceSpan), usize> {
+        let rest = &self.source[at..];
+        let (item, end) = if rest.starts_with(['#', '.']) {
+            let end = rest
+                .find([' ', '\t', '{', '}', '\r', '\n'])
+                .map_or(self.source.len(), |length| at + length);
+            let name = SourceSpan { start: at + 1, end };
+            // `{...}` は、省略を表す文字として読む。
+            if name.start == end || rest.starts_with("..") {
+                return Err(at);
+            }
+            if rest.starts_with('#') {
+                (Item::Id(name), end)
+            } else {
+                (Item::Class, end)
+            }
+        } else {
+            let equal = rest
+                .find([' ', '\t', '{', '}', '"', '=', '\r', '\n'])
+                .filter(|&equal| {
+                    equal > 0 && rest[equal..].starts_with('=') && !rest.starts_with('@')
+                })
+                .ok_or(at)?;
+            let value = at + equal + 1;
+            let end = self.value_end(value).ok_or(value)?;
+            let item = Item::Attribute {
+                name: &rest[..equal],
+                value: &self.source[value..end],
+            };
+            (item, end)
+        };
+        if self.source[end..].starts_with([' ', '\t', '}']) {
+            Ok((item, SourceSpan { start: at, end }))
+        } else {
+            Err(end)
+        }
+    }
+
+    fn value_end(&self, start: usize) -> Option<usize> {
+        if let Some(quoted) = self.source[start..].strip_prefix('"') {
+            let mut escaped = false;
+            let length = quoted.find(|c| {
+                let ends = matches!(c, '\r' | '\n') || c == '"' && !escaped;
+                escaped = c == '\\';
+                ends
+            })?;
+            return quoted[length..]
+                .starts_with('"')
+                .then_some(start + 1 + length + 1);
+        }
+        let stop = self.stops.partition_point(|&stop| stop < start);
+        self.stops.get(stop).copied().filter(|&end| end > start)
+    }
+
+    /// `[語]` の直後の波括弧を中身の始まりから読み、`}` の位置を返す。読めなければ、読むのをやめた位置を返す。
+    fn end(&mut self, start: usize) -> Result<usize, usize> {
+        let (mut at, _) = self.first_item(start)?;
+        let mut has_id = false;
+        let mut read = Vec::new();
+        let end = loop {
+            if let Some(&known) = self.ends.get(&(at, has_id)) {
+                break known;
+            }
+            read.push((at, has_id));
+            let next = self.skip_blanks(at);
+            if self.source[next..].starts_with('}') {
+                break Ok(next);
+            }
+            match self.item(next) {
+                Ok((Item::Id(_), _)) if has_id => break Err(next),
+                Ok((item, span)) => {
+                    has_id |= matches!(item, Item::Id(_));
+                    at = span.end;
+                }
+                Err(stopped) => break Err(stopped),
+            }
+        };
+        self.ends.extend(read.into_iter().map(|key| (key, end)));
+        end
+    }
+
+    /// 波括弧を `{` の位置から読む。`[語]` の直後でなければ、`#id` と `.class` だけを読む。
+    fn brace(&self, start: usize, after_word: bool) -> Option<Brace> {
+        let (mut at, declares) = self.first_item(start + 1).ok()?;
+        if declares && !after_word {
+            return None;
+        }
+        let mut id = None;
+        let mut attributes = Vec::new();
+        let mut notes = Vec::new();
+        let mut names = BTreeSet::new();
+        while !self.source[at..].starts_with('}') {
+            let (item, source) = self.item(at).ok()?;
+            let mut note = |kind| notes.push(SyntaxNote { kind, source });
+            match item {
+                Item::Id(name) => {
+                    if id.replace(name).is_some() {
+                        return None;
+                    }
+                }
+                Item::Class => note(SyntaxNoteKind::ClassSpec),
+                Item::Attribute { .. } if !after_word => return None,
+                Item::Attribute { name, value } => {
+                    let repeated = !names.insert(name);
+                    if repeated {
+                        note(SyntaxNoteKind::MalformedAttributes);
+                    }
+                    let name = name.to_owned();
+                    if INSTRUCTIONS.contains(&name.as_str()) {
+                        note(SyntaxNoteKind::InstructionAttribute { name });
+                    } else if !repeated {
+                        attributes.push(Attribute {
+                            name,
+                            value: unquoted(value),
+                            source,
+                        });
+                    }
+                }
+            }
+            at = self.skip_blanks(source.end);
+        }
+        Some(Brace {
+            source: SourceSpan { start, end: at + 1 },
+            id,
+            scope: if declares {
+                AttributeScope::Word
+            } else {
+                AttributeScope::Place
+            },
+            attributes,
+            notes,
+        })
+    }
+}
+
+fn unquoted(value: &str) -> String {
+    value
+        .strip_prefix('"')
+        .and_then(|value| value.strip_suffix('"'))
+        .map_or_else(|| value.to_owned(), |value| value.replace("\\\"", "\""))
+}
+
+/// `[語]` の直後にあって、記法として読まなかった波括弧。
+struct Slip {
+    /// `{` の位置。
+    start: usize,
+    /// 読むのをやめた位置。
+    stopped: usize,
+}
+
+/// 書き損じの所見。範囲は `{` から、読むのをやめた位置より後ろの最初の `}` まで。
+///
+/// 記法として読んだ波括弧の中の `}` と `=` は数えない。`}` のないものは、波括弧ではないので所見にしない。
+fn malformed(source: &str, slips: &[Slip], braces: &[Brace]) -> Vec<SyntaxNote> {
+    let Some(first) = slips.first() else {
+        return Vec::new();
+    };
+    let outside = |symbol: char| -> Vec<usize> {
+        source[first.start..]
+            .match_indices(symbol)
+            .map(|(at, _)| first.start + at)
+            .filter(|&at| {
+                let after = braces.partition_point(|brace| brace.source.end <= at);
+                braces
+                    .get(after)
+                    .is_none_or(|brace| at < brace.source.start)
+            })
+            .collect()
+    };
+    let next = |positions: &[usize], from: usize| {
+        let after = positions.partition_point(|&at| at < from);
+        positions.get(after).copied()
+    };
+    let closings = outside('}');
+    let equals = outside('=');
+    slips
+        .iter()
+        .filter_map(|slip| {
+            let closing = next(&closings, slip.stopped)?;
+            let inside = source[slip.start + 1..closing].trim_start_matches(BLANKS);
+            let looks_written = inside.starts_with(['#', '@'])
+                || inside.starts_with('.') && !inside.starts_with("..")
+                || next(&equals, slip.start).is_some_and(|equal| equal < closing);
+            looks_written.then_some(SyntaxNote {
+                kind: SyntaxNoteKind::MalformedAttributes,
+                source: SourceSpan {
+                    start: slip.start,
+                    end: closing + 1,
+                },
+            })
+        })
+        .collect()
+}
+
+/// 入れ物の始めと終わりでない断片の場所。
+struct Place {
+    /// 断片の番号。
+    index: usize,
+    source: SourceSpan,
+    /// 断片を囲む最も内側のリンクの、始めの断片の番号。
+    link: Option<usize>,
+}
+
+fn places(fragments: &[Fragment]) -> Vec<Place> {
+    let mut links: Vec<usize> = Vec::new();
+    let mut places = Vec::new();
+    for (index, fragment) in fragments.iter().enumerate() {
+        match fragment.kind {
+            FragmentKind::Open(Container::Inline(_)) => links.push(index),
+            FragmentKind::Open(Container::Mark(_)) => {}
+            FragmentKind::Close => {
+                links.pop_if(|link| fragments[*link].source == fragment.source);
+            }
+            _ => places.push(Place {
+                index,
+                source: fragment.source,
+                link: links.last().copied(),
+            }),
+        }
+    }
+    places
 }
 
 /// 断片の列を頭から読み、波括弧の記法を除いた列を作る。
 struct Reader<'a> {
     source: &'a str,
     fragments: &'a [Fragment],
-    /// 読んだ断片。`None` は、捨てたものと、アンカーを置くかもしれない場所。
+    places: Vec<Place>,
+    grammar: Grammar<'a>,
+    /// 読んだ断片。`None` は、捨てたものと、アンカーや属性の始めを置くかもしれない場所。
     slots: Vec<Option<Fragment>>,
     /// 開いている入れ物。外側から。
     containers: Vec<OpenContainer>,
@@ -106,6 +376,8 @@ struct Reader<'a> {
     word: Option<Word>,
     /// 記法として読んだ波括弧。
     braces: Vec<Brace>,
+    /// `[語]` の直後にあって、記法として読まなかった波括弧。
+    slips: Vec<Slip>,
     /// 末尾の波括弧にある ID の範囲と、そのアンカーの場所。
     last_id: Option<(usize, SourceSpan)>,
 }
@@ -119,19 +391,23 @@ struct OpenContainer {
 
 struct OpenLink {
     source: SourceSpan,
-    /// リンクの前に空けた場所。
+    /// リンクの前に空けた2つの場所の、最初のもの。
     head: usize,
+    /// リンクが始まったときの、対になっていない `[` の数。
+    brackets: usize,
 }
 
 struct OpenBracket {
     at: usize,
-    slot: usize,
+    /// `[` の前に空けた場所。
+    head: usize,
 }
 
 /// 直後に波括弧を書ける `[語]`。
 struct Word {
-    end: usize,
-    /// 語の頭のアンカーを置く場所。角括弧の語では `[` の場所。
+    /// 角括弧かリンクの全体の範囲。
+    source: SourceSpan,
+    /// 語の頭のアンカーを置く場所。次の場所には、属性の始めを置く。角括弧の語では、次が `[` の場所になる。
     head: usize,
     /// 角括弧の語の `]` の場所。
     closing: Option<usize>,
@@ -159,7 +435,7 @@ impl Reader<'_> {
             self.push_verbatim(start, at);
             from = at + 1;
             if self.source.as_bytes()[at] == b'{'
-                && let Some((brace, last)) = self.brace(index, at)
+                && let Some((brace, last)) = self.brace(at)
             {
                 from = brace.source.end;
                 self.accept(brace, &fragments[index..=last]);
@@ -171,10 +447,13 @@ impl Reader<'_> {
                 continue;
             }
             match self.source.as_bytes()[at] {
-                b'[' => self.brackets.push(OpenBracket {
-                    at,
-                    slot: self.slots.len(),
-                }),
+                b'[' => {
+                    self.brackets.push(OpenBracket {
+                        at,
+                        head: self.slots.len(),
+                    });
+                    self.slots.push(None);
+                }
                 b']' => self.close_bracket(at),
                 _ => {}
             }
@@ -189,35 +468,50 @@ impl Reader<'_> {
             .is_some_and(|link| self.source[link.source.start..].starts_with('<'))
     }
 
-    /// 記法として読める波括弧と、その `}` がある断片の番号。index は `{` がある断片の番号。
-    ///
-    /// `}` がコードなどの要素の途中にあるときと、波括弧の片方の端だけがリンクの中にあるときは読まない。
-    /// 残りの文字に対応する断片を作れないためである。
-    fn brace(&self, index: usize, start: usize) -> Option<(Brace, usize)> {
-        let brace = read_brace(self.source, start)?;
-        let end = brace.source.end;
-        if self.links.last().is_some_and(|link| link.source.end < end) {
-            return None;
+    /// 記法として読める波括弧と、その `}` がある断片の番号。start は `{` の位置。
+    fn brace(&mut self, start: usize) -> Option<(Brace, usize)> {
+        let after_word = matches!(&self.word, Some(word) if word.source.end == start);
+        if !after_word {
+            let brace = self.grammar.brace(start, false)?;
+            let last = self.last_fragment(brace.source)?;
+            return Some((brace, last));
         }
-        for (last, fragment) in self.fragments.iter().enumerate().skip(index) {
-            let span = fragment.source;
-            match fragment.kind {
-                FragmentKind::Open(Container::Inline(_)) if span.end > end => return None,
-                FragmentKind::Open(_) | FragmentKind::Close => {}
-                FragmentKind::Verbatim if span.start < end && end <= span.end => {
-                    return Some((brace, last));
-                }
-                _ if end <= span.end => return None,
-                _ => {}
-            }
+        let end = self.grammar.end(start + 1);
+        if let Ok(closing) = end
+            && let Some(last) = self.last_fragment(SourceSpan {
+                start,
+                end: closing + 1,
+            })
+        {
+            return Some((self.grammar.brace(start, true)?, last));
         }
+        self.slips.push(Slip {
+            start,
+            stopped: end.unwrap_or_else(|stopped| stopped),
+        });
         None
+    }
+
+    /// 波括弧の `}` がある断片の番号。
+    ///
+    /// `}` がコードなどの要素の途中にあるときと、波括弧の片方の端だけがリンクの中にあるときは `None`。
+    /// 残りの文字に対応する断片を作れないためである。
+    fn last_fragment(&self, brace: SourceSpan) -> Option<usize> {
+        let place = |at: usize| {
+            let index = self.places.partition_point(|place| place.source.end <= at);
+            self.places.get(index)
+        };
+        let first = place(brace.start)?;
+        let last = place(brace.end - 1)?;
+        let written = matches!(self.fragments[last.index].kind, FragmentKind::Verbatim)
+            && last.source.start < brace.end;
+        (written && first.link == last.link).then_some(last.index)
     }
 
     /// 波括弧を記法として読み、中の断片を捨てる。
     ///
     /// 強調などの片方の記号だけが波括弧の中にあるときは、強調として読まず、外にある記号を文字に戻す。
-    fn accept(&mut self, brace: Brace, inside: &[Fragment]) {
+    fn accept(&mut self, mut brace: Brace, inside: &[Fragment]) {
         for fragment in inside {
             match &fragment.kind {
                 FragmentKind::Open(container) => self.containers.push(OpenContainer {
@@ -237,10 +531,28 @@ impl Reader<'_> {
             }
         }
         let head = match self.word.take() {
-            Some(word) if word.end == brace.source.start => {
-                self.slots[word.head] = None;
+            Some(word) if word.source.end == brace.source.start => {
+                self.slots[word.head + 1] = None;
                 if let Some(closing) = word.closing {
                     self.slots[closing] = None;
+                }
+                if !brace.attributes.is_empty() {
+                    let source = SourceSpan {
+                        start: word.source.start,
+                        end: brace.source.end,
+                    };
+                    let kind = InlineKind::Attributes {
+                        scope: brace.scope,
+                        entries: std::mem::take(&mut brace.attributes),
+                    };
+                    self.slots[word.head + 1] = Some(Fragment {
+                        source,
+                        kind: FragmentKind::Open(Container::Inline(kind)),
+                    });
+                    self.slots.push(Some(Fragment {
+                        source,
+                        kind: FragmentKind::Close,
+                    }));
                 }
                 word.head
             }
@@ -268,8 +580,9 @@ impl Reader<'_> {
                     self.links.push(OpenLink {
                         source: fragment.source,
                         head: self.slots.len(),
+                        brackets: self.brackets.len(),
                     });
-                    self.slots.push(None);
+                    self.slots.extend([None, None]);
                 }
                 self.containers.push(OpenContainer {
                     slot: Some(self.slots.len()),
@@ -283,8 +596,9 @@ impl Reader<'_> {
                     return;
                 }
                 if let Some(link) = self.links.pop_if(|link| link.source == fragment.source) {
+                    self.brackets.truncate(link.brackets);
                     self.word = Some(Word {
-                        end: link.source.end,
+                        source: link.source,
                         head: link.head,
                         closing: None,
                     });
@@ -296,13 +610,21 @@ impl Reader<'_> {
     }
 
     fn close_bracket(&mut self, at: usize) {
+        // 波括弧の中の角括弧を捨てると、リンクの中に対のない角括弧が残ることがある。
+        let outer = self.links.last().map_or(0, |link| link.brackets);
+        if self.brackets.len() <= outer {
+            return;
+        }
         let Some(open) = self.brackets.pop() else {
             return;
         };
         if !is_footnote_reference(&self.source[open.at + 1..at]) {
             self.word = Some(Word {
-                end: at + 1,
-                head: open.slot,
+                source: SourceSpan {
+                    start: open.at,
+                    end: at + 1,
+                },
+                head: open.head,
                 closing: Some(self.slots.len()),
             });
         }
@@ -408,8 +730,10 @@ pub(super) fn bind_footnotes(_blocks: &mut [Block]) {}
 mod tests {
     use super::*;
     use crate::markdown::{BodyProfile, FileInput, ReadOptions, read_file};
+    use crate::model::AttributeScope;
     use crate::model::{LogicalText, ParsedFile, SyntaxNoteKind, TextHit};
-    use SyntaxNoteKind::{ClassSpec, Emphasis, Strong};
+    use AttributeScope::{Place, Word};
+    use SyntaxNoteKind::{ClassSpec, Emphasis, MalformedAttributes, Strong};
 
     fn parse(source: &str) -> ParsedFile {
         let input = FileInput {
@@ -923,6 +1247,507 @@ mod tests {
         ] {
             for head in ["", "# "] {
                 let source = format!("{head}{}", unit.repeat(100_000 / unit.len()));
+                assert!(!parse(&source).blocks().is_empty());
+            }
+        }
+    }
+
+    /// 語の範囲の文字・効く範囲・`名前=値` の組。
+    type Attributes = (String, AttributeScope, Vec<(String, String)>);
+
+    fn attributes(source: &str) -> Vec<Attributes> {
+        texts(&parse(source))
+            .into_iter()
+            .flat_map(|text| {
+                text.inlines().iter().filter_map(|inline| {
+                    let InlineKind::Attributes { scope, entries } = &inline.kind else {
+                        return None;
+                    };
+                    let word = text.as_str()[inline.range.start..inline.range.end].to_owned();
+                    let entries = entries
+                        .iter()
+                        .map(|entry| (entry.name.clone(), entry.value.clone()))
+                        .collect();
+                    Some((word, *scope, entries))
+                })
+            })
+            .collect()
+    }
+
+    fn attribute(word: &str, scope: AttributeScope, entries: &[(&str, &str)]) -> Attributes {
+        let entries = entries
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect();
+        (word.to_owned(), scope, entries)
+    }
+
+    fn instruction(name: &str, written: &str) -> (SyntaxNoteKind, String) {
+        let name = name.to_owned();
+        note(SyntaxNoteKind::InstructionAttribute { name }, written)
+    }
+
+    #[test]
+    fn attributes_belong_to_the_word_before_them() {
+        for (source, text, scope, entries) in [
+            (
+                "前[岡本]{読み=おかもと}は",
+                "前岡本は",
+                Place,
+                vec![("読み", "おかもと")],
+            ),
+            (
+                "前[岡本]{@ 読み=おかもと 分類=人物 説明=\"元は 会社員\"}は",
+                "前岡本は",
+                Word,
+                vec![
+                    ("読み", "おかもと"),
+                    ("分類", "人物"),
+                    ("説明", "元は 会社員"),
+                ],
+            ),
+            (
+                "前[岡本]{ \t@\t a=b \t c=d\t}は",
+                "前岡本は",
+                Word,
+                vec![("a", "b"), ("c", "d")],
+            ),
+            ("前[岡本]{#x a=b}は", "前岡本は", Place, vec![("a", "b")]),
+            ("前[岡本]{a=b #x}は", "前岡本は", Place, vec![("a", "b")]),
+        ] {
+            assert_eq!(strings(source), [text], "{source}");
+            assert_eq!(
+                attributes(source),
+                [attribute("岡本", scope, &entries)],
+                "{source}"
+            );
+            assert!(notes(source).is_empty(), "{source}");
+        }
+        assert_eq!(marked("前[岡本]{@ a=b #x c=d}は"), ["前<x>岡本は"]);
+        assert_eq!(
+            inlines("前[岡本]{#x a=b}は"),
+            [
+                ("attributes", "岡本".to_owned(), "[岡本]{#x a=b}".to_owned()),
+                ("anchor", String::new(), "{#x a=b}".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_word_is_a_pair_of_square_brackets_or_a_link() {
+        for (written, text, word) in [
+            ("[*語*字]", "語字", "語字"),
+            ("[`c`語]", "\u{FFFC}語", "\u{FFFC}語"),
+            ("[日\n本]", "日本", "日本"),
+            ("[a\nb]", "a b", "a b"),
+            ("[語[x]y]", "語[x]y", "語[x]y"),
+            ("[a\\]&amp;]", "a]&", "a]&"),
+            ("[]", "", ""),
+            ("[語](u)", "語", "語"),
+            ("[*語*](#u)", "語", "語"),
+            ("[](#u)", "", ""),
+            ("[[語](u)]", "語", "語"),
+            ("<https://a.b>", "https://a.b", "https://a.b"),
+            ("[語][参]", "語", "語"),
+            ("[参][]", "参", "参"),
+            ("[参]", "参", "参"),
+            ("[語][無]", "[語]無", "無"),
+            ("[^]", "^", "^"),
+            ("![語]", "!語", "語"),
+        ] {
+            let source = format!("前{written}{{読み=x}}後\n\n[参]: u\n");
+            assert_eq!(strings(&source), [format!("前{text}後")], "{source}");
+            assert_eq!(
+                attributes(&source),
+                [attribute(word, Place, &[("読み", "x")])],
+                "{source}"
+            );
+        }
+        for written in [
+            "語",
+            "[語] ",
+            "\\[語]",
+            "語]",
+            "[^注]",
+            "![語](u)",
+            "`c`",
+            "*[語]*",
+        ] {
+            let source = format!("前{written}{{読み=x}}後");
+            assert!(strings(&source)[0].ends_with("{読み=x}後"), "{source}");
+            assert!(attributes(&source).is_empty(), "{source}");
+            assert!(
+                notes(&source).iter().all(|(kind, _)| *kind == Emphasis),
+                "{source}"
+            );
+        }
+        let footnote = "前[^注]{読み=x}後\n\n[^注]: 文\n";
+        assert_eq!(strings(footnote), ["前{読み=x}後", "文"]);
+        assert!(notes(footnote).is_empty());
+    }
+
+    #[test]
+    fn a_value_is_kept_as_written() {
+        for (written, value) in [
+            ("a", "a"),
+            ("お\u{3000}か", "お\u{3000}か"),
+            ("a=b", "a=b"),
+            ("#a.b@c", "#a.b@c"),
+            ("a\"b\"", "a\"b\""),
+            ("a{b", "a{b"),
+            ("*a*b_c_", "*a*b_c_"),
+            ("&amp;\\*", "&amp;\\*"),
+            ("[a](b)[c][d]", "[a](b)[c][d]"),
+            ("a`b`<b>", "a`b`<b>"),
+            ("か\u{3099}", "か\u{3099}"),
+            ("\"\"", ""),
+            ("\" a  b\tc \"", " a  b\tc "),
+            ("\"\\\"a\\\" b\"", "\"a\" b"),
+            ("\"a\\\\b\\*\"", "a\\\\b\\*"),
+            ("\"a{b}c\"", "a{b}c"),
+            ("\"}\"", "}"),
+            ("\"{#b}{.c}\"", "{#b}{.c}"),
+            ("\"[x]{y=z}\"", "[x]{y=z}"),
+            (
+                "\"*a* `}` <b> [a](}) [a][b] # .c @ ]\"",
+                "*a* `}` <b> [a](}) [a][b] # .c @ ]",
+            ),
+        ] {
+            let source = format!("前[語]{{読み={written} z=1}}後");
+            assert_eq!(strings(&source), ["前語後"], "{source}");
+            assert_eq!(
+                attributes(&source),
+                [attribute("語", Place, &[("読み", value), ("z", "1")])],
+                "{source}"
+            );
+            assert_eq!(inlines(&source).len(), 1, "{source}");
+            assert!(notes(&source).is_empty(), "{source}");
+        }
+    }
+
+    #[test]
+    fn each_attribute_has_its_own_position() {
+        let source = "\u{FEFF}> 前\n> [語]{@ 読み=ご  説明=\"a \\\"b\\\"\" #x}\n";
+        let file = parse(source);
+        let inline = &texts(&file)[0].inlines()[0];
+        assert_eq!(
+            &source[inline.source.start..inline.source.end],
+            "[語]{@ 読み=ご  説明=\"a \\\"b\\\"\" #x}"
+        );
+        let InlineKind::Attributes { entries, .. } = &inline.kind else {
+            panic!("{inline:?}");
+        };
+        let written: Vec<_> = entries
+            .iter()
+            .map(|entry| &source[entry.source.start..entry.source.end])
+            .collect();
+        assert_eq!(written, ["読み=ご", "説明=\"a \\\"b\\\"\""]);
+    }
+
+    #[test]
+    fn words_can_be_nested_and_can_follow_each_other() {
+        assert_eq!(
+            attributes("[[a]{x=1}b]{y=2}[c]{z=3}"),
+            [
+                attribute("ab", Place, &[("y", "2")]),
+                attribute("a", Place, &[("x", "1")]),
+                attribute("c", Place, &[("z", "3")]),
+            ]
+        );
+        let source = "*甲[a*b]{x=1}[*c]{y=2}乙*";
+        assert_eq!(strings(source), ["甲abc乙"]);
+        assert_eq!(
+            attributes(source),
+            [
+                attribute("ab", Place, &[("x", "1")]),
+                attribute("c", Place, &[("y", "2")]),
+            ]
+        );
+        assert_eq!(
+            notes(source),
+            [note(Emphasis, "*甲[a*"), note(Emphasis, "*c]{y=2}乙*")]
+        );
+        assert_eq!(
+            attributes("*[語*字]{x=1}"),
+            [attribute("語字", Place, &[("x", "1")])]
+        );
+        assert_eq!(strings("[a]{x=1}{y=2}"), ["a{y=2}"]);
+        assert!(notes("[a]{x=1}{y=2}").is_empty());
+    }
+
+    #[test]
+    fn a_word_does_not_cross_the_end_of_a_link() {
+        let source = "x[a[b{#]}c](u)d]{y=1}";
+        assert_eq!(marked(source), ["xa[b<]>cd]{y=1}"]);
+        assert!(attributes(source).is_empty());
+        let source = "[x [a{#[}b]c](u)]{y=1}";
+        assert_eq!(marked(source), ["x a<[>b]c"]);
+        assert_eq!(
+            attributes(source),
+            [attribute("x ab]c", Place, &[("y", "1")])]
+        );
+    }
+
+    #[test]
+    fn instructions_leave_only_a_note() {
+        for name in ["class", "ruby", "kenten", "tcy", "nobreak", "index", "abbr"] {
+            let source = format!("[語]{{{name}=\"a b\"}}");
+            assert_eq!(strings(&source), ["語"]);
+            assert!(inlines(&source).is_empty());
+            let written = format!("{name}=\"a b\"");
+            assert_eq!(notes(&source), [instruction(name, &written)]);
+        }
+        let source = "[語]{@ .c 読み=ご ruby=1 Ruby=2 #x}";
+        assert_eq!(marked(source), ["<x>語"]);
+        assert_eq!(
+            attributes(source),
+            [attribute("語", Word, &[("読み", "ご"), ("Ruby", "2")])]
+        );
+        assert_eq!(
+            notes(source),
+            [note(ClassSpec, ".c"), instruction("ruby", "ruby=1")]
+        );
+    }
+
+    #[test]
+    fn a_repeated_name_keeps_the_first_value() {
+        let source = "[語]{a=1 b=2 a=3 a=\"4 5\"}";
+        assert_eq!(strings(source), ["語"]);
+        assert_eq!(
+            attributes(source),
+            [attribute("語", Place, &[("a", "1"), ("b", "2")])]
+        );
+        assert_eq!(
+            notes(source),
+            [
+                note(MalformedAttributes, "a=3"),
+                note(MalformedAttributes, "a=\"4 5\"")
+            ]
+        );
+        assert_eq!(
+            notes("[語]{ruby=1 ruby=2}"),
+            [
+                instruction("ruby", "ruby=1"),
+                note(MalformedAttributes, "ruby=2"),
+                instruction("ruby", "ruby=2"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_slip_after_a_word_stays_as_text_with_a_note() {
+        for braces in [
+            "{@読み=x}",
+            "{@}",
+            "{@ }",
+            "{@ @ a=b}",
+            "{a=b @}",
+            "{a=b @ c=d}",
+            "{@ a}",
+            "{#}",
+            "{.}",
+            "{# a}",
+            "{ #a b}",
+            "{#a #b}",
+            "{#a x=y #b}",
+            "{.a b}",
+            "{.a ...}",
+            "{... a=b}",
+            "{a =b}",
+            "{a= b}",
+            "{a=}",
+            "{=a}",
+            "{a b=c}",
+            "{a=b c}",
+            "{a=b\u{3000}c d=e f}",
+            "{a=\"b}",
+            "{a=\"b\"c}",
+            "{a=\"b\"c=\"d\"}",
+            "{a=\"}\" b}",
+            "{a=\"b\\\"}",
+            "{a\"b=c}",
+            "{a{b=c}",
+            "{#a{b}",
+            "{読み＝x a=b}",
+        ] {
+            let source = format!("前[語]{braces}後");
+            assert_eq!(notes(&source), [note(MalformedAttributes, braces)]);
+            assert_eq!(strings(&source)[0].replace("\\\"", "\""), {
+                source.replace("\\\"", "\"")
+            });
+            assert!(inlines(&source).is_empty(), "{source}");
+        }
+        for (link, text) in [("[語](u)", "語"), ("<https://a.b>", "https://a.b")] {
+            let source = format!("{link}{{@a=b}}");
+            assert_eq!(strings(&source), [format!("{text}{{@a=b}}")]);
+            assert_eq!(notes(&source), [note(MalformedAttributes, "{@a=b}")]);
+        }
+    }
+
+    #[test]
+    fn braces_after_a_word_that_do_not_look_like_attributes_are_not_reported() {
+        assert_plain(&[
+            "[語]{name}",
+            "[語]{}",
+            "[語]{ }",
+            "[語]{...}",
+            "[語]{..}",
+            "[語]{ ... }",
+            "[語]{読み＝x}",
+            "[語]{a b}",
+            "[語]{a #b}",
+            "[語]{\u{3000}#a}",
+            "[語]｛a=b｝",
+            "[語]{a=b",
+            "[語]{#a",
+            "[語]{a=\"b",
+            "[語]{name} a=b}",
+            "語{@ a=b}",
+            "語{a=\"b}",
+            "語{#a #b}",
+        ]);
+        for source in ["[語]\\{a=b}", "[語]&#123;a=b}", "`[語]{@a=b}`"] {
+            assert!(notes(source).is_empty(), "{source}");
+            assert!(attributes(source).is_empty(), "{source}");
+        }
+    }
+
+    #[test]
+    fn braces_after_a_word_with_an_end_in_another_place_are_reported() {
+        for (source, text, written) in [
+            ("[語]{a=b\nc=d}後", "[語]{a=b c=d}後", "{a=b\nc=d}"),
+            ("> [語]{@ a=b\n> }後", "[語]{@ a=b }後", "{@ a=b\n> }"),
+            ("[語]{a=`b}`後}", "[語]{a=\u{FFFC}後}", "{a=`b}"),
+            ("[語]{a=C:\\}後", "[語]{a=C:}後", "{a=C:\\}"),
+            ("[[語]{a=\"b](c)\"}後", "[語]{a=\"b\"}後", "{a=\"b](c)\"}"),
+        ] {
+            let found = notes(source);
+            assert_eq!(strings(source), [text], "{source}");
+            assert_eq!(found, [note(MalformedAttributes, written)], "{source}");
+            assert!(attributes(source).is_empty(), "{source}");
+        }
+    }
+
+    #[test]
+    fn a_slip_does_not_take_the_end_of_another_brace() {
+        for (source, text, found) in [
+            ("[a]{x [b]{y=1}", "[a]{x b", vec![]),
+            ("[a]{x [b]{y=1} z}", "[a]{x b z}", vec![]),
+            (
+                "[a]{x=\"b c [d]{y=1} e}",
+                "[a]{x=\"b c d e}",
+                vec!["{x=\"b c [d]{y=1} e}"],
+            ),
+            ("[a]{x=\"{#b}\" y}", "[a]{x=\"\" y}", vec!["{x=\"{#b}\" y}"]),
+            (
+                "[a]{b c=1} [d]{e f=2}",
+                "[a]{b c=1} [d]{e f=2}",
+                vec!["{b c=1}", "{e f=2}"],
+            ),
+        ] {
+            assert_eq!(strings(source), [text], "{source}");
+            let found: Vec<_> = found
+                .into_iter()
+                .map(|written| note(MalformedAttributes, written))
+                .collect();
+            assert_eq!(notes(source), found, "{source}");
+        }
+    }
+
+    #[test]
+    fn notes_and_elements_inside_a_value_are_dropped() {
+        for value in [
+            "\"[a][b]\"",
+            "\"*a* **b** ~c~\"",
+            "\"![*a*](b)\"",
+            "\"{.b}\"",
+            "\"[a]{@b=c}\"",
+        ] {
+            let source = format!("前[語]{{読み={value}}}後");
+            assert_eq!(strings(&source), ["前語後"], "{source}");
+            assert!(notes(&source).is_empty(), "{source}");
+            assert_eq!(inlines(&source).len(), 1, "{source}");
+        }
+        let source = "前*甲[語]{読み=\"b*c\"}乙*後";
+        assert_eq!(strings(source), ["前*甲語乙*後"]);
+        assert!(notes(source).is_empty());
+    }
+
+    #[test]
+    fn a_word_at_the_end_of_a_heading_has_attributes_and_the_heading_has_the_id() {
+        for (source, heading, word) in [
+            ("# 題 [語]{読み=ご} {#a}", "a: 題 語", "語"),
+            ("# 題 [語]{読み=ご #a}", "a: 題 語", "語"),
+            ("# 題 [語 ]{#a 読み=ご} #", "a: 題 語", "語"),
+            ("# 題 [語]{読み=ご #a} 後", "題 <a>語 後", "語"),
+            ("# 題 [語]{読み=ご}", "題 語", "語"),
+        ] {
+            assert_eq!(marked(source), [heading], "{source}");
+            assert_eq!(
+                attributes(source),
+                [attribute(word, Place, &[("読み", "ご")])],
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_value_does_not_leave_its_table_cell() {
+        let source = "| [a]{x=\"b\\|c\"} | [d]{y=e \\| z=1} | [f]{x=g | h} |\n|-|-|-|-|\n";
+        assert_eq!(strings(source), ["a", "[d]{y=e | z=1}", "[f]{x=g", "h}"]);
+        assert_eq!(
+            attributes(source),
+            [attribute("a", Place, &[("x", "b\\|c")])]
+        );
+        assert_eq!(notes(source), [note(MalformedAttributes, "{y=e \\| z=1}")]);
+    }
+
+    #[test]
+    fn line_ends_do_not_change_attributes() {
+        let source = "甲[a\nb]{読み=\"c d\"}\n[乙]{@ x=1}\n[丙]{x=1\ny=2}\n[丁]{x=\"1\ny=2\"}\n";
+        let crlf = source.replace('\n', "\r\n");
+        assert_eq!(strings(source), strings(&crlf));
+        assert_eq!(attributes(source), attributes(&crlf));
+        assert_eq!(attributes(source).len(), 2);
+        let lf_notes: Vec<_> = notes(&crlf)
+            .into_iter()
+            .map(|(kind, written)| (kind, written.replace("\r\n", "\n")))
+            .collect();
+        assert_eq!(notes(source), lf_notes);
+        assert_eq!(lf_notes.len(), 2);
+    }
+
+    #[test]
+    fn reads_long_runs_of_attributes() {
+        for unit in [
+            "[a]{y=",
+            "[a]{y=[a]{y=1 z=1 ",
+            "[a]{#b y=",
+            "[a]{y=\"",
+            "[a]{y=\"{",
+            "[a]{y=\\\"",
+            "[a]{y=\"\\",
+            "[a]{y=\" z=\"",
+            "[a]{x ",
+            "[a]{x= ",
+            "[a]{x}",
+            "[a]{x=1}",
+            "[a]{x=*b}*",
+            "[a]{x=`}`",
+            "[a]{@ ",
+            "[[a]{x=1}]{y=",
+        ] {
+            let run = unit.repeat(60_000 / unit.len());
+            let blanks = " ".repeat(20_000);
+            let pairs = "z=1 ".repeat(5_000);
+            for source in [
+                format!("{run}\n"),
+                format!("{run}}}\n"),
+                format!("{run}`}}`\n"),
+                format!("{run}{blanks}z=1 {pairs}`}}`\n"),
+                format!("{run} {pairs}#a #b}}\n"),
+                format!("| {} |\n|-|\n", run.replace("}", "} | ")),
+            ] {
                 assert!(!parse(&source).blocks().is_empty());
             }
         }
