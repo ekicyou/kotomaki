@@ -6,7 +6,7 @@
 
 **Users**: 注釈ファイルを書き出す道具の開発者（`aozora-import`、`lsp-server`）、照合の開発者（`rule-matching`、`rule-context`）、`kotomaki check` と `kotomaki list` を使う原稿の書き手。
 
-**Impact**: `kotomaki-rules` は見出しの説明だけの crate から、注釈の文法を受け持つ crate になる。`kotomaki check` は注釈ファイルを検査し、`kotomaki list` は継承を止める指定と include を一覧に反映する。`kotomaki-core` には、公開の関数と定数を4つ足す。
+**Impact**: `kotomaki-rules` は見出しの説明だけの crate から、注釈の文法を受け持つ crate になる。`kotomaki check` は注釈ファイルを検査し、`kotomaki list` は継承を止める指定と include を一覧に反映する。`kotomaki-core` には、公開の項目を5つ足す。
 
 文法は、要件の Introduction にある大原則（diff を優先したテキストの表記、手での書きやすさにこだわらない、書きやすさより読み取りの正確さ）で決めた。この文書の「文法」の節が、仕様書 `doc/言巻_注釈ルール文法.md` に書く内容の元になる。入力からは決められなかった点は、仮の案で設計を書き、末尾の「未決の論点」に挙げた。
 
@@ -35,7 +35,7 @@
 - `crates/kotomaki-rules/` の全体：構文木の型、1行と1ファイルの読み取り、正規表現の範囲の確認、include の解決、継承を止める指定の集合、層の重ね合わせ、名前の解決、依存の順、書き出し、`rules/…` の報告の種別
 - 組み込みの定義の名前の一覧、予約語の一覧、条件のキーと値の一覧
 - `crates/kotomaki/src/` のうち、注釈の検査（`check/rules.rs`）、一覧に指定と include を反映する部分（`rules.rs`、`list.rs`、`output.rs`）、対象を絞ったときに注釈の報告を残す部分（`target.rs`）
-- `kotomaki-core` に足す4つの公開の項目（「CoreAdditions」）。既存の動きは変えない
+- `kotomaki-core` に足す5つの公開の項目（「CoreAdditions」）。既存の動きは変えない
 - `doc/プロジェクトの構成とCLI.md`、`README.md`、`.kiro/steering/structure.md`、`.kiro/steering/tech.md` のうち、注釈ファイルを読まない前提で書かれた箇所の更新
 
 ### Out of Boundary
@@ -122,7 +122,7 @@ graph TB
 **Architecture Integration**:
 
 - **選んだ形**：1つの crate の中を、モデル → 読み取り → 書き出し、読み込み元 → ファイルの集まり → 重ね合わせ、の向きに分ける。`research.md` の案 A である
-- **依存の向き**：`codes` → `model` → `regex_scope` → `syntax` → `writer` → `source` → `ruleset` → `overlay`。右の層は左の層だけを使う。逆向きの参照は誤りとして扱う
+- **依存の向き**：`codes` → `model` → `regex_scope` → `syntax` → `writer` → `source` → `overlay` → `ruleset`。右の層は左の層だけを使う。逆向きの参照は誤りとして扱う
 - **境界**：`syntax` と `writer` は文字列だけを扱い、ファイルを読まない。ファイルを読むのは `source` だけである。`overlay` は、読み取った結果と継承の列だけから定義の一覧を作る
 - **残す既存の形**：`Check = fn(&Project) -> Vec<Report>`、`CHECKS` への1行の登録、`sort_reports` の順、`//!` と公開の項目の1行目を日本語で書く決まり
 - **新しい部品の理由**：`RuleSource` は、ファイルを読む処理を差し替える口である。テストはメモリの上の実装を使い、`lsp-server` は保存前の文字列を渡す
@@ -135,7 +135,7 @@ graph TB
 | CLI | `kotomaki`（既存）、`clap` 4.6 | 注釈の検査と一覧 | 依存に `kotomaki-rules` を足す |
 | エンジン | `kotomaki-rules`（Rust edition 2024） | 読み取り・重ね合わせ・書き出し | 字句解析と再帰下降を手で書く |
 | 正規表現の解析 | `regex-syntax` 0.8（`default-features = false`、`std`・`unicode-gencat`・`unicode-script`・`unicode-perl`） | 構文木を作り、範囲の外の構文を見つける | 必須の依存はない。照合には使わない |
-| 共通の型 | `kotomaki-core`（既存） | 報告、位置、パス、継承の列 | 公開の項目を4つ足す |
+| 共通の型 | `kotomaki-core`（既存） | 報告、位置、パス、継承の列 | 公開の項目を5つ足す |
 | 仕様書 | Markdown、W3C の EBNF | 文法の定義と例 | 例はテストで読む |
 
 `[workspace.dependencies]` に `kotomaki-rules = { path = "crates/kotomaki-rules", version = "0.0.3" }` を足す。`regex-syntax` を選んだ理由と、確かめた内容は `research.md` 11.3 にある。
@@ -161,7 +161,7 @@ graph TB
 | `[` `]` | 属性の名前と値の条件 |
 | `=` | 名前（条件のキー、属性の名前）と値を結ぶ |
 | `<` `>` | 引用＋文脈 |
-| `.` `_` `-` | 語の文字。文法の役はない |
+| `.` `_` `-` | 語の文字。語の外には書けない。数の範囲の `..` と負の数の `-` も、語の中の文字として読む |
 
 `! % & ' * + ; ? ^ ~` とバッククォートは、文字列と正規表現の外に書くとエラーにする。後から足す記法のために空けておく。空白は、ASCII の空白とタブだけとする。全角の空白などを文字列の外に書くとエラーにする。
 
@@ -184,27 +184,51 @@ blank      ::= WS*
 comment    ::= WS* '#' [^EOL]*
 directive  ::= WS* ( '@include' WS+ STRING | '@no-inherit' ) WS*
 definition ::= NAME ':' match? ':' content?
-match      ::= pattern condition*
+match      ::= ( pattern | quote ) condition*
 pattern    ::= sequence ( '|' sequence )*
 sequence   ::= item+
 item       ::= atom repeat? label?
-atom       ::= STRING | REGEX | reference | '(' pattern ')' | quote
+atom       ::= STRING | REGEX | reference | '(' pattern ')'
 reference  ::= NAME filter?
 filter     ::= '[' attrtest+ ']'
 attrtest   ::= attrname ( '=' STRING )?
 attrname   ::= NAME | STRING
 quote      ::= '<' STRING STRING STRING '>'
-repeat     ::= '{' INT ',' INT? '}'
+repeat     ::= '{' UINT ',' UINT? '}'
 label      ::= '$' NAME
-condition  ::= WORD '=' ( WORD | STRING | atom | filter )
+condition  ::= partkey '=' atom
+             | wordkey '=' KEYWORD
+             | rangekey '=' RANGE
+             | nthkey '=' NTH
+             | 'level' '=' UINT
+             | 'anchor' '=' STRING
+             | 'meta' '=' filter
+             | namekey '=' NAME
+partkey    ::= 'in' | 'not-in' | 'has' | 'not-has' | 'before' | 'not-before'
+             | 'after' | 'not-after' | 'not-preceded-by' | 'not-followed-by'
+wordkey    ::= 'fold' | 'boundary' | 'start' | 'end' | 'block' | 'scope' | 'group' | 'expect'
+rangekey   ::= 'length' | 'count' | 'interval'
+nthkey     ::= 'nth' | 'block-nth'
+namekey    ::= 'force' | 'suppress'
 content    ::= ( inherit | attribute )*
 inherit    ::= NAME
 attribute  ::= attrname label? ( '=' ( STRING | INT ) )?
+RANGE      ::= UINT '..' UINT? | '..' UINT
+NTH        ::= UINT '..'? | 'last'
+INT        ::= '-'? UINT
+UINT       ::= '0' | [1-9] [0-9]*
+KEYWORD    ::= [a-z] [a-z0-9-]*
 EOL        ::= #xA | #xD #xA | #xD
 WS         ::= #x20 | #x9
 ```
 
-字句のあいだには、空白をいくつ置いてもよい。語が2つ続くときだけ、空白が要る。
+`definition` より下の規則は、字句の並びで書いている。字句のあいだと、定義の行の前後には、`WS` をいくつ置いてもよい。語が2つ続くときだけ、`WS` が要る。
+
+- 字句の切り方は1通りである。語は、語の文字が続くかぎり長く切る。マッチの欄では、語の次の字句が `=` ならその語をキーとして読み、値はキーごとに上の規則の形で読む。そうでなければ、語を定義名の参照として読む
+- `KEYWORD`・`RANGE`・`NTH`・`UINT`・`INT` は、語の形を確かめた結果である（`2..4` と `-1` は、1つの語として切ってから形を確かめる）。数字は ASCII の `0`〜`9` だけで、全角の数字やローマ数字は数として読まない
+- `quote` は、マッチのただ1つの部品としてだけ書ける。繰り返し、ラベル、並び、選択、条件の値には書けない
+- 条件の値に書く部品（`partkey` の値）の中には、ラベルを書けない。書くとエラーにする
+- `inherit` は、その定義の定義名と同じ名前だけである
 
 - 定義の行は、最初の空白でない文字が `#` でも `@` でもない行である。定義でも指定でもない行、後ろにコメントのある行は、文法に合わない行としてエラーにする
 - マッチでは、語の次が `=` なら条件、そうでなければ定義名の参照として読む。条件が1つ出たら、その後ろに部品は書けない。条件は、定義の一致の全体に付く
@@ -223,7 +247,7 @@ WS         ::= #x20 | #x9
 | 選択 | `"勇者岡本" \| "岡本"` | どれか1つ。書いた順を保つ |
 | まとめ | `("ー" \| "ッ")` | 並びや選択を1つの部品にする |
 | 繰り返し | `数字{2,4}`、`数字{1,}` | 最小と最大の回数。最大を省くと上限なし。最小が最大より大きいとエラー |
-| ラベル | `数字{4,4}$n "年"` | 部品の範囲に名前を付ける |
+| ラベル | `数字{4,4}$n "年"` | 部品の範囲に名前を付ける。繰り返しに付けたラベルは、繰り返しの全体の範囲を指す |
 | 引用＋文脈 | `<"勇者" "岡本" "様は">` | 前の文字列・引用する文字列・後の文字列。文書の中の1か所を指す。前と後は空でもよい。パターンのただ1つの部品としてだけ書ける |
 
 - 和文の文字クラスの略記は、組み込みの定義の参照として書く（`漢字`、`数字`）。数字の桁数とその範囲は、繰り返しで書く（`数字{4,4}`）
@@ -316,7 +340,7 @@ WS         ::= #x20 | #x9
 ### 正規化した書き出しの規則
 
 - 行は `定義名 :`、マッチがあれば空白1つとマッチ、` :`、注釈内容があれば空白1つと注釈内容、の順に書く（`人物 : :`、`部品 : "a" :`）。行の前後に空白を置かない
-- 部品・条件・属性のあいだは空白1つ。`|` の両側は空白1つ。`=`・`$`・`[`・`{` の前後と、`(`・`<`・`[` の内側の端には空白を置かない。`{最小,最大}` の中にも置かない
+- 部品・条件・属性のあいだは空白1つ。`|` の両側は空白1つ。`=`・`$`・`[`・`{` の前後と、`(`・`<`・`[` の内側の端には空白を置かない。`[…]` の中の条件どうしと、`<…>` の中の3つの文字列のあいだは空白1つ。`{最小,最大}` の中にも置かない
 - 部品、選択の枝、条件、属性の並びは、渡された順のままにする。括弧も、渡された構文木のとおりに書く
 - 文字列は、`"` を `\"`、`\` を `\\`、LF・CR・タブを `\n`・`\r`・`\t`、ほかの制御文字（U+0000〜U+001F、U+007F〜U+009F）と U+2028・U+2029 を `\u{…}`（小文字の16進、先頭の 0 なし）で書く。ほかの文字はそのまま書く
 - 正規表現は、渡された中身をそのまま `/…/` で囲む
@@ -362,7 +386,7 @@ crates/kotomaki-rules/
 │   │   └── names.rs           # 予約語と、組み込みの定義の名前の一覧
 │   ├── regex_scope.rs         # 正規表現の範囲の確認
 │   ├── syntax/
-│   │   ├── mod.rs             # parse_file、parse_line、ParsedFile、ParsedLine
+│   │   ├── mod.rs             # parse_file、parse_line、RuleFile、ParsedLine
 │   │   ├── lexer.rs           # 1行を字句に分ける
 │   │   ├── matching.rs        # マッチの欄を読む
 │   │   ├── content.rs         # 注釈内容の欄を読む
@@ -371,7 +395,7 @@ crates/kotomaki-rules/
 │   ├── source.rs              # RuleSource、FsRuleSource
 │   ├── ruleset.rs             # RuleSet：ファイルの読み込み、include の展開、stops
 │   └── overlay/
-│       ├── mod.rs             # DefinitionList、Entry、層を重ねる処理
+│       ├── mod.rs             # DefinitionList、Entry、LayerFile、IncludeSite、層を重ねる処理
 │       ├── resolve.rs         # 名前の解決、無効化、自分の名前の参照
 │       └── order.rs           # 依存の順、循環、評価できない定義の印
 └── tests/
@@ -537,7 +561,7 @@ flowchart TB
 | Source | kotomaki-rules | ファイルを読む口と、include のパスの解決 | 10.3, 10.6, 10.7, 10.9 | core project (P0) | Service |
 | RuleSet | kotomaki-rules | ファイルの読み込み、include の展開、`stops` | 10, 11.2, 11.12 | Source, Syntax (P0) | Service, State |
 | Overlay | kotomaki-rules | 層の重ね合わせ、名前の解決、依存の順 | 9, 11 | Model, Codes (P0) | Service |
-| CoreAdditions | kotomaki-core | 公開の項目を4つ足す | 4.7, 4.14, 7.5, 10.3, 10.7, 13.5 | − | Service |
+| CoreAdditions | kotomaki-core | 公開の項目を5つ足す（`ResolveError` を含む） | 4.7, 4.14, 7.5, 10.3, 10.7, 13.5 | − | Service |
 | RulesCheck | kotomaki | 注釈の検査 | 13.5〜13.10 | RuleSet (P0) | Batch |
 | Scoping | kotomaki | 対象を絞ったときに注釈の報告を残す | 13.11 | RuleSet (P1) | Service |
 | ListIntegration | kotomaki | 一覧に指定と include を反映する | 14.1〜14.5 | RuleSet (P0) | API |
@@ -571,13 +595,13 @@ pub const RULE_CODES: &[RuleCode];
 **Responsibilities & Constraints**
 
 - 位置を持たない、値だけの型とする。同じ内容なら `==` で等しい
-- `Name` と `AttributeName` は、作るときに文字を確かめる。使えない名前の値は作れない
+- `Name` と `AttributeName` は、作るときに文字を確かめる。使えない名前の値は作れない。予約語かどうかは定義名を読むときだけ確かめ、ラベルと `force`・`suppress` の値では確かめない
 - 構文木は評価に要る情報をすべて持ち、省略も補完もしない（書かれていない `priority` は 0 として返す）
 
 ```rust
 pub struct Name(String);
 impl Name { pub fn new(text: &str) -> Result<Name, NameError>; pub fn as_str(&self) -> &str; }
-pub enum NameError { Empty, InvalidCharacter { at: usize }, InvalidStart, Reserved }
+pub enum NameError { Empty, InvalidCharacter { at: usize }, InvalidStart }
 pub struct AttributeName(String);          // 名前の形でなくてもよい。空は不可
 
 pub struct Definition {
@@ -661,7 +685,7 @@ pub fn check(source: &str) -> Result<(), Vec<RegexProblem>>;
 pub struct RegexProblem { pub code: RuleCode, pub range: Range<usize>, pub message: String }
 ```
 
-- `regex_syntax::ast::parse::Parser` で構文木を作る。誤りの位置（`Span` のバイトの位置）を、正規表現の中の範囲として返す。`UnsupportedLookAround` と `UnsupportedBackreference` は `rules/regex-unsupported`、ほかの誤りは `rules/regex-syntax` にする
+- `regex_syntax::ast::parse::Parser` で構文木を作る。誤りの位置（`Span` のバイトの位置）を、正規表現の中の範囲として返す。`UnsupportedLookAround` と `UnsupportedBackreference` は `rules/regex-unsupported`、ほかの誤りは `rules/regex-syntax` にする。`hir` に直すときの誤り（知らない `\p{…}` の名前など）も `rules/regex-syntax` にする
 - 構文木をたどり、範囲にない構文を `rules/regex-unsupported` にする。一覧は言巻が持ち、crate の文法の全体を「使える範囲」にはしない
 - 空の文字列に一致しうるかは、`regex_syntax::hir` に直して最小の長さで確かめる
 - `\/` は `regex-syntax` がそのまま受け取るので、中身を変えずに渡す
@@ -689,10 +713,10 @@ pub struct RegexProblem { pub code: RuleCode, pub range: Range<usize>, pub messa
 ##### Service Interface
 
 ```rust
-pub fn parse_file(path: &ProjectPath, bytes: &[u8]) -> ParsedFile;
+pub fn parse_file(path: &ProjectPath, bytes: &[u8]) -> RuleFile;
 pub fn parse_line(line: &str) -> Result<LineKind, Vec<LineProblem>>;
 
-pub struct ParsedFile {
+pub struct RuleFile {
     pub lines: Vec<ParsedLine>,
     pub reports: Vec<Report>,
     pub newline: Newline,                  // ファイルの最後の改行。なければ Lf
@@ -789,21 +813,21 @@ pub use kotomaki_core::project::ResolveError;
 
 ```rust
 impl RuleSet {
-    pub fn load(project: &Project, source: &dyn RuleSource, editions: &[&EditionLayers], builtin: Option<ParsedFile>) -> RuleSet;
+    pub fn load(project: &Project, source: &dyn RuleSource, editions: &[&EditionLayers], builtin: Option<RuleFile>) -> RuleSet;
     pub fn stops(&self) -> &BTreeSet<ProjectPath>;
     pub fn layer_files(&self, entry: &ProjectPath) -> &[LayerFile];
-    pub fn file(&self, path: &ProjectPath) -> Option<&ParsedFile>;
+    pub fn file(&self, path: &ProjectPath) -> Option<&RuleFile>;
     pub fn reports(&self) -> Vec<Report>;
     pub fn definitions(&mut self, chain: &[Layer]) -> Arc<DefinitionList>;
 }
-pub struct LayerFile { pub path: ProjectPath, pub includes: Vec<IncludeSite> }
-pub struct IncludeSite { pub file: ProjectPath, pub line: usize, pub range: TextRange }
 ```
+
+`LayerFile { path, includes: Vec<IncludeSite> }` と `IncludeSite { file, line, range }` は `overlay` に置く。`ruleset` は `overlay` を使い、逆向きには使わない。
 
 - `layer_files` は、入口のファイル、そこから取り込まれたファイル、の順に並べる。取り込まれたファイルは、取り込みの行の位置の順で、深さを優先して並ぶ。`includes` が空なら入口のファイルである
 - `reports` は、読めないファイル、文法の誤り、include の誤り、`@no-inherit` の警告を返す。継承の列によって変わる報告（未定義の名前など）は含まない
 - State: `definitions` の結果を、継承の列を鍵にして持つ。`load` の後は、ファイルを読み直さない
-- 組み込みの層は、読み取った注釈ファイル（`ParsedFile`）として `load` に渡す。`rule-matching` が中身を入れるまでは `None` を渡す。`None` のときも、組み込みの名前の一覧にある名前への参照はエラーにならない
+- 組み込みの層は、読み取った注釈ファイル（`RuleFile`）として `load` に渡す。`rule-matching` が中身を入れるまでは `None` を渡す。`None` のときも、組み込みの名前の一覧にある名前への参照はエラーにならない
 - include の誤り：パスが絶対パスか `\` を含むか `.rules` で終わらなければ `rules/include-path`、ファイルがなければ `rules/include-missing`、取り込みの途中のファイルなら `rules/include-cycle`（`related` に、循環するファイルを取り込みの順に並べる）。どれも include の行に付け、その行を取り込まない
 
 #### Overlay
@@ -846,7 +870,7 @@ impl DefinitionList { pub fn effective(&self, name: &str) -> Option<&Entry>; }
 - 層の順は、組み込み、フォルダの継承（根に近い順）、出力の設定である。継承の列に同じファイルが2回あれば、2つの層になる
 - `Origin::file` は、組み込みの層の定義では `None` になる。`FieldTextRanges` は、定義名・マッチ・注釈内容の、ファイルの中の範囲（`TextRange`）である
 - `EntryState::Disabling` は、マッチと注釈内容の両方が空の定義である。その名前の最後の定義が `Disabling` なら、その名前への参照は `Target::Nothing` になる
-- 自分の名前の参照は `previous` を指す。`previous` がなければ `rules/self-reference-without-previous`、`previous` が `Disabling` なら `Target::Nothing` になる
+- 自分の名前の参照は `previous` を指す。`previous` が `Disabling` なら `Target::Nothing` になる。`previous` がないときは、その名前が組み込みの名前の一覧にあり、組み込みの層が渡されていなければ `Target::BuiltinWithoutBody`、そうでなければ `rules/self-reference-without-previous` になる（`行頭禁則 : 行頭禁則 not-in=("ー" | "ッ") :` が、中身が入る前からエラーにならない）
 - `evaluable` は、その定義に未定義の名前・前のない自分の名前・循環のどれかがあるとき、または `evaluable` が偽の定義を参照しているときに偽になる
 - 報告：`rules/undefined-name`（参照の位置）、`rules/reference-cycle`（循環に入る定義ごとに1つ。`related` に、循環する定義を参照の順に並べる）、`rules/self-reference-without-previous`
 - 値がぶつかったときの判定はしない。`layer`・`kind`・`priority` を返すだけである
@@ -875,7 +899,7 @@ pub enum ResolveError { Absolute, Backslash, Missing }
 
 - `BlockKind::NAMES` は、`name()` が返す名前のすべてである。テストで、どの種類の `name()` も `NAMES` にあることを確かめる
 - `inherited_rules` は、列挙で見つかった `_kotomaki.rules` を、パスの順に返す。本文のファイルがないフォルダのものも含む
-- `resolve_file` は、`edition_layers.rs` の `find_file` を、起点のフォルダを受け取る形に広げたものである。フォルダの一覧にある名前だけをつなぐので、リンク、フォルダ、大文字と小文字だけが違う名前は `Missing` になる。出力の設定のパスは、根を起点にして同じ関数を通す（`Backslash` は出力の設定では今までどおり扱い、報告の種別と文は変えない）
+- `resolve_file` は、`edition_layers.rs` の `find_file` を、起点のフォルダを受け取る形に広げたものである。フォルダの一覧にある名前だけをつなぐので、リンク、フォルダ、大文字と小文字だけが違う名前は `Missing` になる。出力の設定のパスは、根を起点にして同じ関数を通す（出力の設定では、`Absolute` と `Backslash` を今までどおり `layout/edition-path-absolute` に、`Missing` を `layout/edition-file-missing` にし、報告の文は変えない）
 
 ### kotomaki
 
@@ -945,7 +969,7 @@ pub(crate) struct RulesEntry {
 #### SpecDocument
 
 - `doc/言巻_注釈ルール文法.md` に、この文書の「文法」の節、意味（定義し直し、名前の解決、include、層、優先度）、`research.md` 11.2 の比較表と採否の理由、独自の記法を採る理由、未決定の事項を書く
-- 注釈ファイルの例は、情報の文字列が `rules` のコードブロックに書く。誤りの例は `rules-error` に書く。`tests/spec_examples.rs` が、`rules` のブロックに報告が1つもないことと、`rules-error` のブロックの定義と指定の行がすべて報告になることを確かめる
+- 注釈ファイルの例は、言語の名前を `rules` にしたコードブロックに書く。誤りの例は `rules-error` に書く。`tests/spec_examples.rs` は読み取りだけを行い（重ね合わせはしない）、`rules` のブロックに報告が1つもないことと、`rules-error` のブロックの定義と指定の行がすべて報告になることを確かめる
 - EBNF は W3C の記法で書く。EBNF から読み取りを生成はしない。食い違いは、例のテストと往復のテストで見つける
 
 #### UserDocs
@@ -959,8 +983,8 @@ pub(crate) struct RulesEntry {
 
 ```mermaid
 erDiagram
-    RuleSet ||--o{ ParsedFile : reads
-    ParsedFile ||--o{ ParsedLine : has
+    RuleSet ||--o{ RuleFile : reads
+    RuleFile ||--o{ ParsedLine : has
     ParsedLine ||--o| DefinitionLine : is
     DefinitionLine ||--|| Definition : holds
     DefinitionList ||--o{ LayerInfo : has
@@ -1036,7 +1060,7 @@ erDiagram
 - `tests/spec_examples.rs`：仕様書の `rules` のブロックがすべて読め、`rules-error` のブロックがすべてエラーになる（1.8）
 - `tests/golden.rs`：`golden/*.rules` を読み、構文木と報告のスナップショット（`.snap`）と比べる。CRLF と BOM の入力は、テストの中で作る（2.7、2.11、13.1〜13.4）
 - `tests/roundtrip.rs`：ゴールデンの定義をすべて書き出して読み直し、同じ定義になること。正規化した行は、書き出すと同じ行になること。`canonical` が、書き出した行で真、空白を足した行で偽になること（12.2、12.3、12.4、12.13）
-- `tests/overlay.rs`：メモリの上の `RuleSource` で、include を同じ層に入れること、同じ層の2回目を取り込まないこと、循環とない取り込み先、根の外の取り込み、`@no-inherit` が効く場合と警告になる場合、同じファイルが両方の役で入る列、組み込みの名前への参照がエラーにならないこと、同じ列に同じ一覧を返すこと（10.2〜10.13、11.1〜11.5、11.12、11.14）
+- `tests/overlay.rs`：メモリの上の `RuleSource` で、include を同じ層に入れること、同じ層の2回目を取り込まないこと、循環とない取り込み先、根の外の取り込み、`@no-inherit` が効く場合と警告になる場合、同じファイルが両方の役で入る列、組み込みの名前への参照と、組み込みの名前を自分の名前の参照つきで定義し直した行がエラーにならないこと、同じ列に同じ一覧を返すこと（10.2〜10.13、11.1〜11.5、11.12、11.14）
 - `kotomaki-core`：`Project::resolve_file` が、リンク・フォルダ・大文字と小文字の違う名前を `Missing` にすること。出力の設定のパスの報告が変わらないこと
 
 ### E2E Tests（`crates/kotomaki/tests/`）
