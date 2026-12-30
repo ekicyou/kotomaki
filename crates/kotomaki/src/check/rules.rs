@@ -7,14 +7,11 @@ use std::sync::Arc;
 use kotomaki_core::project::{EditionLayers, Project};
 use kotomaki_core::report::{Related, Report, sort_reports};
 
-use crate::rules::load;
+use crate::rules::{all_editions, load};
 
 /// 注釈ファイルの問題をすべて返す。同じ問題は、効く本文のファイルがいくつあっても1つにする。
 pub(crate) fn check(project: &Project) -> Vec<Report> {
-    let settings = project.config().editions.iter();
-    let editions: Vec<EditionLayers> = settings
-        .map(|setting| project.edition_layers(setting).0)
-        .collect();
+    let editions = all_editions(project);
     let editions: Vec<&EditionLayers> = editions.iter().collect();
     let mut rules = load(project, &editions);
     let stops = rules.stops().clone();

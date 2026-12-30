@@ -1,5 +1,6 @@
 //! 対象の指定からプロジェクトを開く処理と、対象による報告の絞り込み。
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use kotomaki_core::project::{
@@ -71,8 +72,14 @@ pub(crate) fn find_edition<'a>(
 }
 
 /// 対象で絞り、決めた順に並べた報告。
-pub(crate) fn scoped(mut reports: Vec<Report>, target: &ProjectPath) -> Vec<Report> {
-    reports.retain(|report| in_scope(report, target));
+///
+/// `keep` は、対象の外にあっても報告を残すファイルの集合。
+pub(crate) fn scoped(
+    mut reports: Vec<Report>,
+    target: &ProjectPath,
+    keep: &BTreeSet<ProjectPath>,
+) -> Vec<Report> {
+    reports.retain(|report| in_scope(report, target, keep));
     sort_reports(&mut reports);
     reports
 }
@@ -81,12 +88,13 @@ pub(crate) fn scoped(mut reports: Vec<Report>, target: &ProjectPath) -> Vec<Repo
 ///
 /// 根が対象なら、根の外のファイルの報告も含めてすべて残す。根より下が対象なら、対象の中の報告と、
 /// 根から対象までの各フォルダにある設定と継承のファイルの報告を残す。根を読めない報告は、本文を
-/// 1つも調べられなかったことを示すので、いつも残す。
-fn in_scope(report: &Report, target: &ProjectPath) -> bool {
+/// 1つも調べられなかったことを示すので、いつも残す。`keep` にあるファイルの報告も残す。
+fn in_scope(report: &Report, target: &ProjectPath, keep: &BTreeSet<ProjectPath>) -> bool {
     let root = ProjectPath::root();
     let path = &report.path;
     *target == root
         || path.is_in(target)
+        || keep.contains(path)
         || (*path == root && report.code.as_str() == UNREADABLE_FOLDER)
         || path.parent().is_some_and(|folder| {
             folder.is_in(&root)
@@ -275,7 +283,11 @@ mod tests {
         let codes: Vec<&str> = reports.iter().map(|report| report.code.as_str()).collect();
         assert_eq!(codes, ["layout/config-unknown-key", "layout/config-value"]);
         for report in &reports {
-            assert!(in_scope(report, &ProjectPath::new("_下書き/010.md")));
+            assert!(in_scope(
+                report,
+                &ProjectPath::new("_下書き/010.md"),
+                &BTreeSet::new()
+            ));
         }
     }
 
@@ -464,7 +476,10 @@ mod tests {
     #[test]
     fn root_target_keeps_every_report() {
         for path in [".", "kotomaki.toml", "020/010.md", "..", "../共通/文庫.css"] {
-            assert!(in_scope(&report(path), &ProjectPath::root()), "{path}");
+            assert!(
+                in_scope(&report(path), &ProjectPath::root(), &BTreeSet::new()),
+                "{path}"
+            );
         }
     }
 
@@ -494,7 +509,11 @@ mod tests {
             ("../共通/_kotomaki.css", false),
             ("../共通/文庫.css", false),
         ] {
-            assert_eq!(in_scope(&report(path), &target), expected, "{path}");
+            assert_eq!(
+                in_scope(&report(path), &target, &BTreeSet::new()),
+                expected,
+                "{path}"
+            );
         }
     }
 
@@ -510,7 +529,11 @@ mod tests {
             ("020/020.md", false),
             ("010.md", false),
         ] {
-            assert_eq!(in_scope(&report(path), &target), expected, "{path}");
+            assert_eq!(
+                in_scope(&report(path), &target, &BTreeSet::new()),
+                expected,
+                "{path}"
+            );
         }
     }
 
@@ -524,7 +547,23 @@ mod tests {
             )
         };
         let target = ProjectPath::new("020/010.md");
-        assert!(in_scope(&unreadable("."), &target));
-        assert!(!in_scope(&unreadable("030"), &target));
+        assert!(in_scope(&unreadable("."), &target, &BTreeSet::new()));
+        assert!(!in_scope(&unreadable("030"), &target, &BTreeSet::new()));
+    }
+
+    #[test]
+    fn kept_files_are_added_to_the_target() {
+        let target = ProjectPath::new("020/010.md");
+        let keep = BTreeSet::from(["人物.rules", "../共通/用語.rules"].map(ProjectPath::new));
+        for (path, expected) in [
+            ("人物.rules", true),
+            ("../共通/用語.rules", true),
+            ("020/010.md", true),
+            ("_kotomaki.rules", true),
+            ("020/人物.rules", false),
+            ("../共通/_kotomaki.rules", false),
+        ] {
+            assert_eq!(in_scope(&report(path), &target, &keep), expected, "{path}");
+        }
     }
 }

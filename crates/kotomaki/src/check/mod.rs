@@ -9,6 +9,7 @@ use kotomaki_core::report::Report;
 
 use crate::cli::{CheckArgs, Format};
 use crate::output::{Outcome, check_json, count_line, reports_text};
+use crate::rules::{affecting, all_editions};
 use crate::target::{Failure, open, scoped};
 
 /// 検査の1つ。文書の全体を調べ、見つけた報告をすべて返す。
@@ -29,7 +30,9 @@ fn run_checks(args: &CheckArgs, checks: &[Check]) -> Result<Outcome, String> {
                 .iter()
                 .flat_map(|check| check(&opened.project))
                 .collect();
-            scoped(found, &opened.target)
+            let editions = all_editions(&opened.project);
+            let editions: Vec<_> = editions.iter().collect();
+            scoped(found, &opened.target, &affecting(&opened, &editions))
         }
         Err(Failure::Config(reports)) => reports,
         Err(Failure::CannotRun(reason)) => return Err(reason),

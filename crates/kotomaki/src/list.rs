@@ -51,5 +51,5 @@ fn collect(args: &ListArgs) -> Result<(Vec<FileEntry>, Vec<Report>), Failure> {
             FileEntry { path, rules, css }
         })
         .collect();
-    Ok((files, scoped(reports, &opened.target)))
+    Ok((files, scoped(reports, &opened.target, &BTreeSet::new())))
 }

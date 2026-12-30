@@ -10,9 +10,13 @@ use common::project;
 const NO_PROBLEMS: &str = "エラー 0 件、警告 0 件\n";
 
 fn check(root: &Path, format: &str) -> (String, Option<i32>) {
+    check_target(root, ".", format)
+}
+
+fn check_target(root: &Path, target: &str, format: &str) -> (String, Option<i32>) {
     let output = Command::new(env!("CARGO_BIN_EXE_kotomaki"))
         .current_dir(root)
-        .args(["check", "--format", format])
+        .args(["check", target, "--format", format])
         .output()
         .unwrap();
     assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
@@ -25,8 +29,13 @@ fn check(root: &Path, format: &str) -> (String, Option<i32>) {
 /// 報告ごとに、`パス:行:列 種別` と、関係する場所の `パス:行` を並べたもの。
 #[track_caller]
 fn assert_found(files: &[(&str, &str)], expected: &[(&str, &[&str])]) {
+    assert_found_in(".", files, expected);
+}
+
+#[track_caller]
+fn assert_found_in(target: &str, files: &[(&str, &str)], expected: &[(&str, &[&str])]) {
     let (_temp, root) = project(files);
-    let (stdout, code) = check(&root, "json");
+    let (stdout, code) = check_target(&root, target, "json");
     let output: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     let place = |value: &serde_json::Value| {
         let path = value["path"].as_str().unwrap();
@@ -338,4 +347,72 @@ fn unused_files_and_conditions_about_the_text_are_not_reported() {
         ("_下書き/_kotomaki.rules", "台詞\n"),
     ]);
     assert_eq!(check(&root, "text"), (NO_PROBLEMS.to_owned(), Some(0)));
+}
+
+#[test]
+fn narrowed_target_keeps_the_files_included_for_it() {
+    let files = [
+        ("kotomaki.toml", ""),
+        ("_kotomaki.rules", "@include \"人物.rules\"\n"),
+        ("人物.rules", "台詞\n@include \"../共通/用語.rules\"\n"),
+        ("../共通/用語.rules", "台詞\n"),
+        ("010_章/_kotomaki.rules", "@include \"章.rules\"\n"),
+        ("010_章/章.rules", "台詞\n"),
+        ("010_章/010.md", ""),
+        ("020_章/_kotomaki.rules", "台詞\n@include \"章.rules\"\n"),
+        ("020_章/章.rules", "台詞\n"),
+        ("020_章/010.md", ""),
+    ];
+    for target in ["010_章/010.md", "010_章"] {
+        assert_found_in(
+            target,
+            &files,
+            &[
+                ("../共通/用語.rules:1 rules/syntax", &[]),
+                ("010_章/章.rules:1 rules/syntax", &[]),
+                ("人物.rules:1 rules/syntax", &[]),
+            ],
+        );
+    }
+}
+
+#[test]
+fn narrowed_target_keeps_the_files_of_every_edition() {
+    assert_found_in(
+        "010.md",
+        &[
+            (
+                "kotomaki.toml",
+                "[[edition]]\nname = \"文庫\"\nrules = \"文庫.rules\"\n\
+                 [[edition]]\nname = \"四六\"\nrules = \"../共通/四六.rules\"\n",
+            ),
+            ("010.md", ""),
+            ("文庫.rules", "台詞\n"),
+            ("../共通/四六.rules", "@include \"用語.rules\"\n台詞\n"),
+            ("../共通/用語.rules", "台詞\n"),
+        ],
+        &[
+            ("../共通/四六.rules:2 rules/syntax", &[]),
+            ("../共通/用語.rules:1 rules/syntax", &[]),
+            ("文庫.rules:1 rules/syntax", &[]),
+        ],
+    );
+}
+
+#[test]
+fn narrowed_target_drops_the_files_above_stopped_inheritance() {
+    let files = [
+        ("kotomaki.toml", ""),
+        ("_kotomaki.rules", "@include \"人物.rules\"\n"),
+        ("人物.rules", "台詞\n"),
+        ("010.md", ""),
+        (
+            "外伝/_kotomaki.rules",
+            "@no-inherit\n@include \"../外伝.rules\"\n",
+        ),
+        ("外伝.rules", "台詞\n"),
+        ("外伝/010.md", ""),
+    ];
+    assert_found_in("外伝/010.md", &files, &[("外伝.rules:1 rules/syntax", &[])]);
+    assert_found_in("010.md", &files, &[("人物.rules:1 rules/syntax", &[])]);
 }
