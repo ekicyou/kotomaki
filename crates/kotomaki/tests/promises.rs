@@ -242,10 +242,29 @@ fn misconfigured() -> (tempfile::TempDir, PathBuf) {
     ])
 }
 
+/// 取り込み、継承を止める指定、誤りのある注釈ファイルを置いた原稿。取り込み先は根の外にもある。
+fn annotated() -> (tempfile::TempDir, PathBuf) {
+    project(&[
+        ("kotomaki.toml", EDITION),
+        (
+            "_kotomaki.rules",
+            "台詞\n甲 : 乙 :\n丙 : 丁 :\n戊 : 己 :\n\
+             @include \"人物.rules\"\n@include \"../共通/用語.rules\"\n",
+        ),
+        ("人物.rules", "@include \"_kotomaki.rules\"\n"),
+        ("../共通/用語.rules", "庚 : 辛 :\n"),
+        ("文庫.rules", "壬 : 癸 :\n"),
+        ("010_章/010.md", ""),
+        ("020_章/_kotomaki.rules", "@no-inherit\n子 : 丑 :\n"),
+        ("020_章/010.md", ""),
+    ])
+}
+
 /// 実行できる場合と、できない場合の引数。
-const RUNS: [&[&str]; 6] = [
+const RUNS: [&[&str]; 7] = [
     &["list"],
     &["list", "--edition", "欠け"],
+    &["list", "--edition", "文庫"],
     &["list", "010_章/010.md"],
     &["check"],
     &["check", "010_章"],
@@ -290,7 +309,7 @@ fn backdate(paths: impl IntoIterator<Item = PathBuf>) {
 
 #[test]
 fn commands_change_nothing_in_the_project() {
-    for (temp, root) in [troubled(), misconfigured()] {
+    for (temp, root) in [troubled(), misconfigured(), annotated()] {
         backdate(snapshot(temp.path()).into_keys());
         let before = snapshot(temp.path());
         for args in RUNS {
@@ -304,7 +323,7 @@ fn commands_change_nothing_in_the_project() {
 
 #[test]
 fn two_runs_give_the_same_bytes() {
-    for (_temp, root) in [troubled(), misconfigured()] {
+    for (_temp, root) in [troubled(), misconfigured(), annotated()] {
         for args in RUNS {
             for format in FORMATS {
                 let args = [args, &["--format", format]].concat();
@@ -318,6 +337,16 @@ fn two_runs_give_the_same_bytes() {
                 });
                 assert_eq!(first, second, "{args:?}");
             }
+        }
+    }
+    // 注釈の報告が出ていないと、上の比較は空振りになる。
+    let (_temp, root) = annotated();
+    for name in COMMANDS {
+        for format in FORMATS {
+            let output = run(&root, &[name, "--format", format]);
+            let shown = [output.stdout, output.stderr].concat();
+            let shown = String::from_utf8(shown).unwrap();
+            assert!(shown.contains("rules/"), "{name} {format}: {shown}");
         }
     }
 }
