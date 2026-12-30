@@ -408,12 +408,8 @@ fn inherited_word<'a>(name: &Field<'a>, content: &Field<'a>) -> &'a str {
                 kind: TokenKind::Word(word),
                 ..
             },
-        ] if name.problem.is_none() && (attribute(word) || Name::new(*word).is_ok()) => {
-            if attribute(word) {
-                ""
-            } else {
-                word
-            }
+        ] if name.problem.is_none() && (attribute(word) || Name::new(word).is_ok()) => {
+            if attribute(word) { "" } else { word }
         }
         _ => {
             let joins = |at: Option<usize>| {
