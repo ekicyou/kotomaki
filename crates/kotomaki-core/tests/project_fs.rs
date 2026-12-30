@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use kotomaki_core::project::{
     Config, EditionLayers, EditionSetting, Exclusion, Inheritance, Layer, LayerOrigin,
-    LayerSetting, LocateError, Location, OpenError, Project, ReadingMode, locate,
+    LayerSetting, LocateError, Location, OpenError, Project, ReadingMode, ResolveError, locate,
 };
 use kotomaki_core::report::{ProjectPath, Report, Severity};
 use tempfile::TempDir;
@@ -374,6 +374,140 @@ fn inheritance_follows_folders_editions_and_stops() {
             folder_css[1],
             ("../共通/文庫.css", LayerOrigin::Edition),
         ]
+    );
+}
+
+#[test]
+fn inherited_rules_are_every_rules_file_in_path_order() {
+    let (_temp, base) = tree(&[
+        (
+            "kotomaki.toml",
+            "[[edition]]\nname = \"文庫\"\nrules = \"文庫.rules\"\n",
+        ),
+        ("文庫.rules", ""),
+        ("_kotomaki.rules", ""),
+        ("_kotomaki.css", ""),
+        ("a-b/_kotomaki.rules", ""),
+        ("a-b/010.md", ""),
+        ("a/_kotomaki.rules", ""),
+        ("a/_kotomaki.css", ""),
+        ("a/資料/_kotomaki.rules", ""),
+        ("b/_Kotomaki.rules", ""),
+        ("_下書き/_kotomaki.rules", ""),
+        ("別巻/kotomaki.toml", ""),
+        ("別巻/_kotomaki.rules", ""),
+    ]);
+    let (project, _) = open(&base);
+
+    assert_eq!(texts(project.text_files()), ["a-b/010.md"]);
+    assert_eq!(
+        texts(project.inherited_rules()),
+        [
+            "_kotomaki.rules",
+            "a/_kotomaki.rules",
+            "a/資料/_kotomaki.rules",
+            "a-b/_kotomaki.rules",
+        ]
+    );
+}
+
+#[test]
+fn resolve_file_starts_from_the_given_folder() {
+    let (_temp, base) = tree(&[
+        ("共通/人物.rules", ""),
+        ("共通/用語/地名.rules", ""),
+        ("作品/kotomaki.toml", ""),
+        ("作品/人物.rules", ""),
+        ("作品/第1部/人物.rules", ""),
+        ("作品/第1部/010_序章/Names.rules", ""),
+    ]);
+    let (project, _) = open(&base.join("作品"));
+    let resolve = |folder: &str, relative: &str| {
+        let found = project.resolve_file(&ProjectPath::new(folder), relative);
+        found.map(|path| path.as_str().to_owned())
+    };
+
+    for (folder, relative, expected) in [
+        (".", "人物.rules", "人物.rules"),
+        ("第1部", "人物.rules", "第1部/人物.rules"),
+        ("第1部", "../人物.rules", "人物.rules"),
+        ("第1部/010_序章", "../人物.rules", "第1部/人物.rules"),
+        (
+            "第1部",
+            "./010_序章/Names.rules",
+            "第1部/010_序章/Names.rules",
+        ),
+        ("第1部", "../../共通/人物.rules", "../共通/人物.rules"),
+        ("../共通", "用語/地名.rules", "../共通/用語/地名.rules"),
+        ("../共通/用語", "../人物.rules", "../共通/人物.rules"),
+        ("../共通", "../作品/第1部/人物.rules", "第1部/人物.rules"),
+    ] {
+        assert_eq!(
+            resolve(folder, relative),
+            Ok(expected.to_owned()),
+            "{folder} {relative}"
+        );
+    }
+    for (relative, reason) in [
+        ("/人物.rules", ResolveError::Absolute),
+        ("\\人物.rules", ResolveError::Absolute),
+        ("C:\\人物.rules", ResolveError::Absolute),
+        ("C:/人物.rules", ResolveError::Absolute),
+        ("..\\人物.rules", ResolveError::Backslash),
+        ("010_序章\\Names.rules", ResolveError::Backslash),
+        ("ない/a\\b.rules", ResolveError::Backslash),
+        ("", ResolveError::Missing),
+        ("ない.rules", ResolveError::Missing),
+        ("地名.rules", ResolveError::Missing),
+        ("010_序章", ResolveError::Missing),
+        ("010_序章/", ResolveError::Missing),
+        ("..", ResolveError::Missing),
+        ("010_序章/names.rules", ResolveError::Missing),
+        ("010_序章/Names.RULES", ResolveError::Missing),
+    ] {
+        assert_eq!(resolve("第1部", relative), Err(reason), "{relative}");
+    }
+}
+
+#[test]
+fn resolve_file_does_not_follow_links() {
+    let (_temp, base) = tree(&[
+        ("共通/人物.rules", ""),
+        ("作品/kotomaki.toml", ""),
+        ("作品/第1部/010.md", ""),
+    ]);
+    let root = base.join("作品");
+    let part = root.join("第1部");
+    link_folder(&base.join("共通"), &part.join("共通"));
+    link_folder(&base.join("共通"), &part.join("フォルダ.rules"));
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("../../共通/人物.rules", part.join("人物.rules")).unwrap();
+    let (project, _) = open(&root);
+
+    for relative in ["共通/人物.rules", "フォルダ.rules", "人物.rules"] {
+        assert_eq!(
+            project.resolve_file(&ProjectPath::new("第1部"), relative),
+            Err(ResolveError::Missing),
+            "{relative}"
+        );
+    }
+}
+
+#[test]
+fn edition_path_with_a_backslash_is_reported_as_missing() {
+    let config = "[[edition]]\nname = \"文庫\"\nrules = '判型\\文庫.rules'\n";
+    let (_temp, base) = tree(&[("kotomaki.toml", config), ("判型/文庫.rules", "")]);
+    let (project, _) = open(&base);
+
+    let (edition, reports) = project.edition_layers(&project.config().editions[0]);
+    assert_eq!(edition.rules, None);
+    assert_eq!(
+        codes(&reports),
+        [("kotomaki.toml", "layout/edition-file-missing")]
+    );
+    assert_eq!(
+        reports[0].message,
+        "注釈のファイル「判型\\文庫.rules」がありません"
     );
 }
 

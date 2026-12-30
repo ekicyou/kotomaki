@@ -14,10 +14,11 @@ use std::{fs, io};
 
 use crate::report::{ProjectPath, Report, sort_reports};
 use config::CONFIG_FILE;
+use names::RULES_FILE;
 use scan::Listing;
 
 pub use config::{Config, EditionSetting, LayerSetting, ReadingMode};
-pub use edition_layers::EditionLayers;
+pub use edition_layers::{EditionLayers, ResolveError};
 pub use inherit::{Inheritance, Layer, LayerOrigin};
 pub use locate::{LocateError, Location, locate};
 pub use scan::Exclusion;
@@ -73,6 +74,23 @@ impl Project {
     /// 設定と列挙で見つかった報告。出力の設定のパスの報告は含まない。
     pub fn reports(&self) -> &[Report] {
         &self.listing.reports
+    }
+
+    /// 列挙で見つかった `_kotomaki.rules`。パスの順。本文のファイルがないフォルダのものも含む。
+    pub fn inherited_rules(&self) -> impl Iterator<Item = &ProjectPath> {
+        let inherited = self.listing.inherited.iter();
+        inherited.filter(|path| path.file_name() == Some(RULES_FILE))
+    }
+
+    /// `folder` からの相対パスが指すファイルを探し、根からのパスを返す。根の外のファイルも指せる。
+    ///
+    /// `folder` は、列挙かこの関数で見つかったファイルのフォルダ。途中のリンクはたどらない。
+    pub fn resolve_file(
+        &self,
+        folder: &ProjectPath,
+        relative: &str,
+    ) -> Result<ProjectPath, ResolveError> {
+        edition_layers::resolve_file(&self.root, folder, relative)
     }
 
     /// 相対パスを、OS に渡せるパスに直す。
