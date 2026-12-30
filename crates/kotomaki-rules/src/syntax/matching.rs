@@ -29,6 +29,8 @@ const LEVEL_FORM: &str =
     "見出しのレベルは、`level=2` のように、1 から 6 までの整数で書いてください";
 const ANCHOR_FORM: &str =
     "固定ID は、`anchor=\"第1章\"` のように、`\"` で囲んだ文字列で書いてください";
+const EMPTY_ANCHOR: &str = "空の固定ID を持つブロックはありません。\
+    `anchor=\"第1章\"` のように、固定ID を1文字以上書いてください";
 const TARGET_FORM: &str = "定義名を1つ、`suppress=人物` のように書いてください";
 const RANGE_FORM: &str = "数の範囲は、`2..4`、`2..`、`..4` のどれかの形で書いてください。\
     ちょうど2は `2..2` です";
@@ -81,7 +83,12 @@ const CONDITIONS: &[(&str, bool, ReadValue)] = &[
         p.word(LEVEL_FORM, level).map(Condition::Level)
     }),
     ("anchor", ONCE, |p| {
-        p.cursor.text(ANCHOR_FORM).map(Condition::Anchor)
+        let at_value = p.cursor;
+        let anchor = p.cursor.text(ANCHOR_FORM)?;
+        if anchor.is_empty() {
+            return Err(at_value.problem(SYNTAX, EMPTY_ANCHOR));
+        }
+        Ok(Condition::Anchor(anchor))
     }),
     ("meta", ONCE, |p| p.cursor.filter().map(Condition::Meta)),
     ("scope", ONCE, |p| {
@@ -617,11 +624,15 @@ fn nth(word: &str) -> Result<Nth, String> {
     if word == "last" {
         return Ok(Nth::Last);
     }
-    match word.strip_suffix("..") {
-        Some(from) => uint(from).map(Nth::From),
-        None => uint(word).map(Nth::Exactly),
+    let (digits, nth): (_, fn(u32) -> Nth) = match word.strip_suffix("..") {
+        Some(from) => (from, Nth::From),
+        None => (word, Nth::Exactly),
+    };
+    match uint(digits) {
+        Ok(0) => Err(format!("何番目かは 1 から数えます。{NTH_FORM}")),
+        Ok(n) => Ok(nth(n)),
+        Err(message) => Err(format!("{message}。{NTH_FORM}")),
     }
-    .map_err(|message| format!("{message}。{NTH_FORM}"))
 }
 
 fn level(word: &str) -> Result<u8, String> {
@@ -1378,6 +1389,9 @@ mod tests {
             for value in ["..2", "1..2", "01", "-1", "..", "first", "１", r#""1""#] {
                 assert_value_problem(key, value, CONDITION_VALUE, value, "`last`");
             }
+            for value in ["0", "0.."] {
+                assert_value_problem(key, value, CONDITION_VALUE, value, "1 から数えます");
+            }
             let huge = "4294967296..";
             assert_value_problem(key, huge, CONDITION_VALUE, huge, "4294967295");
         }
@@ -1389,6 +1403,7 @@ mod tests {
     #[test]
     fn string_filter_and_name_values_are_checked() {
         assert_value_problem("anchor", "第1章", CONDITION_VALUE, "第1章", "文字列");
+        assert_value_problem("anchor", r#""""#, CONDITION_VALUE, r#""""#, "空の固定ID");
         assert_value_problem("meta", "status", CONDITION_VALUE, "status", "属性の条件");
         assert_match_problem("a meta=[]", CONDITION_VALUE, 8, "]", "属性の条件");
         assert_match_problem("a meta=[x-y]", NAME_INVALID, 9, "-", "「-」");

@@ -61,46 +61,58 @@ ends-with-newline: true
   Error rules/condition-value 16:29-16:30 «１»
     「１」は 0 以上の整数ではありません。半角の数字で、先頭に 0 や符号を付けずに書いてください。何番目かは、`1`、`2..`、`last` のどれかの形で書いてください
 
-17:1-17:28 «囲まない固定の番号 : 人物 anchor=第1章 :» invalid
-  Error rules/condition-value 17:23-17:26 «第1章»
+17:1-17:32 «回数が0 : 人物 scope=chapter nth=0 :» invalid
+  Error rules/condition-value 17:29-17:30 «0»
+    何番目かは 1 から数えます。何番目かは、`1`、`2..`、`last` のどれかの形で書いてください
+
+18:1-18:42 «番目が0から : 人物 scope=chapter block-nth=0.. :» invalid
+  Error rules/condition-value 18:37-18:40 «0..»
+    何番目かは 1 から数えます。何番目かは、`1`、`2..`、`last` のどれかの形で書いてください
+
+19:1-19:28 «囲まない固定の番号 : 人物 anchor=第1章 :» invalid
+  Error rules/condition-value 19:23-19:26 «第1章»
     固定ID は、`anchor="第1章"` のように、`"` で囲んだ文字列で書いてください
 
-18:1-18:28 «括弧のない文書の情報 : 人物 meta="小説" :» invalid
-  Error rules/condition-value 18:22-18:26 «"小説"»
+20:1-20:25 «空の固定の番号 : 人物 anchor="" :» invalid
+  Error rules/condition-value 20:21-20:23 «""»
+    空の固定ID を持つブロックはありません。`anchor="第1章"` のように、固定ID を1文字以上書いてください
+
+21:1-21:28 «括弧のない文書の情報 : 人物 meta="小説" :» invalid
+  Error rules/condition-value 21:22-21:26 «"小説"»
     属性の条件は、`[分類="人物" reading]` のように、名前か `名前="値"` を1つ以上、空白で区切って `[` と `]` のあいだに書いてください
 
-19:1-19:22 «値の中のラベル : 人物 in=敵$p :» invalid
-  Error rules/condition-value 19:19-19:20 «p»
+22:1-22:22 «値の中のラベル : 人物 in=敵$p :» invalid
+  Error rules/condition-value 22:19-22:20 «p»
     条件の値の中に、ラベルは付けられません。`$` とラベルの名前を消すか、条件の前の部品に付けてください
 
-20:1-20:27 «値の中の先読み : 人物 in=/a(?=b)/ :» invalid
-  Error rules/regex-unsupported 20:19-20:22 «(?=»
+23:1-23:27 «値の中の先読み : 人物 in=/a(?=b)/ :» invalid
+  Error rules/regex-unsupported 23:19-23:22 «(?=»
     先読みと後読みは使えません。前後の文字で一致を除くときは、条件 `not-preceded-by` か `not-followed-by` を書いてください
 
-21:1-21:37 «使えない定義名 : <"" "a" ""> suppress=人-物 :» invalid
-  Error rules/name-invalid 21:33-21:34 «-»
+24:1-24:37 «使えない定義名 : <"" "a" ""> suppress=人-物 :» invalid
+  Error rules/name-invalid 24:33-24:34 «-»
     「-」は名前に使えません。使えるのは、文字、数字、`_`、`.` です。文法の記号は半角で書いてください
 
-22:1-22:10 «# 一緒に書く条件» comment
+25:1-25:10 «# 一緒に書く条件» comment
 
-23:1-23:22 «数える範囲がない : 人物 nth=1 :» invalid
-  Error rules/condition-value 23:15-23:18 «nth»
+26:1-26:22 «数える範囲がない : 人物 nth=1 :» invalid
+  Error rules/condition-value 26:15-26:18 «nth»
     条件 `nth` は、`scope=chapter` のような、数える範囲の条件と一緒に書いてください
 
-24:1-24:41 «見出しでないレベル : 人物 block=paragraph level=2 :» invalid
-  Error rules/condition-value 24:32-24:37 «level»
+27:1-27:41 «見出しでないレベル : 人物 block=paragraph level=2 :» invalid
+  Error rules/condition-value 27:32-27:37 «level»
     条件 `level` は、`block=heading` と一緒に書いてください
 
-25:1-25:26 «引用のない抑止 : 人物 suppress=敵 :» invalid
-  Error rules/condition-value 25:14-25:22 «suppress»
+28:1-28:26 «引用のない抑止 : 人物 suppress=敵 :» invalid
+  Error rules/condition-value 28:14-28:22 «suppress»
     条件 `suppress` は、`<"前" "引用" "後">` の形の引用＋文脈と一緒に書いてください
 
-26:1-26:10 «# 2回書いた条件» comment
+29:1-29:10 «# 2回書いた条件» comment
 
-27:1-27:37 «同じキー : 人物 scope=chapter scope=part :» invalid
-  Error rules/condition-value 27:25-27:30 «scope»
+30:1-30:37 «同じキー : 人物 scope=chapter scope=part :» invalid
+  Error rules/condition-value 30:25-30:30 «scope»
     条件 `scope` を2回書いています。`scope` は1回だけ書いてください
 
-28:1-28:41 «同じ値 : 人物 fold=kana fold=case fold=kana :» invalid
-  Error rules/condition-value 28:30-28:34 «fold»
+31:1-31:41 «同じ値 : 人物 fold=kana fold=case fold=kana :» invalid
+  Error rules/condition-value 31:30-31:34 «fold»
     同じ値の条件 `fold` を2回書いています。片方を消すか、別の値にしてください

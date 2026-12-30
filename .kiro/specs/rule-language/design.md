@@ -294,6 +294,7 @@ WS         ::= #x20 | #x9
 | `force`・`suppress` | 定義名 | 引用＋文脈で選んだ1か所で、その定義を一致したものとして扱う・一致しなかったものとして扱う | `rule-context` |
 | `when`・`speaker` | − | 予約。書くとエラーにする | 後の段階 |
 
+- `nth` と `block-nth` は 1 から数え、`0` と `0..` はエラーにする。空の固定ID（`anchor=""`）もエラーにする
 - 数の範囲は `A..B`・`A..`・`..B` の3つの形で書く。1つの数だけは書けない（`2..2` と書く）
 - 括弧の内側と外側は `in=bracket`・`not-in=bracket`、括弧の種類は `in=bracket[kind="「」"]`、会話文は `in=dialogue`・`not-in=dialogue` と書く
 - `nth`・`count`・`interval`・`block-nth` は `scope` と一緒に書く。`level` は `block=heading` と、`force`・`suppress` は引用＋文脈のパターンと一緒に書く。そろっていなければエラーにする

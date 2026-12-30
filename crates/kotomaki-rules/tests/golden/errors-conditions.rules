@@ -14,7 +14,10 @@
 逆の範囲 : 人物 length=4..2 :
 先頭の0 : 人物 scope=chapter nth=01 :
 全角の数 : 人物 scope=chapter nth=１ :
+回数が0 : 人物 scope=chapter nth=0 :
+番目が0から : 人物 scope=chapter block-nth=0.. :
 囲まない固定の番号 : 人物 anchor=第1章 :
+空の固定の番号 : 人物 anchor="" :
 括弧のない文書の情報 : 人物 meta="小説" :
 値の中のラベル : 人物 in=敵$p :
 値の中の先読み : 人物 in=/a(?=b)/ :
