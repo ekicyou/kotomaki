@@ -338,6 +338,7 @@ WS         ::= #x20 | #x9
   - 禁則の定義：`kinsoku.line_start`、`kinsoku.line_end`、`kinsoku.inseparable`
   - 本文：`body.block`、`body.attr`、`body.word`
 - **指示が既定で読む情報の名前**：`reading`（`ruby` と `index`）、`formal_name`（`abbr`）。利用者が付けるほかの情報の名前（`分類`、`説明` など）は自由である
+- 組み込みの定義が付けるクラスの名前も、ASCII の語彙にする。中身を入れる `rule-matching` が、この決まりに従う
 - 組み込みの名前は定義名なので、利用者は同じ名前で定義し直せる。名前を後から足しても、利用者の同じ名前の定義が優先するので、読めていたファイルの意味は変わらない
 
 ### 正規化した書き出しの規則
