@@ -3,7 +3,7 @@
 use super::{Atom, AttributeTest, Name};
 
 /// 条件：定義の一致の全体に付く `キー=値`。
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Condition {
     /// 同じとみなす文字の違い。
     Fold(Fold),
@@ -140,7 +140,7 @@ macro_rules! word_values {
         $name:ident { $($(#[$value_doc:meta])* $value:ident => $word:literal,)+ }
     )+) => {$(
         $(#[$doc])*
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
         pub enum $name { $($(#[$value_doc])* $value,)+ }
 
         impl $name {
@@ -223,7 +223,7 @@ word_values! {
 }
 
 /// 何回目か、何番目か。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Nth {
     /// `N`：N 回目。
     Exactly(u32),
@@ -234,7 +234,7 @@ pub enum Nth {
 }
 
 /// 両端を含む数の範囲。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct NumberRange {
     /// 最小。`None` は下限なし。
     pub min: Option<u32>,

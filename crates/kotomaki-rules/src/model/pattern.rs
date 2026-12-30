@@ -3,21 +3,21 @@
 use super::{AttributeName, Name};
 
 /// パターン：`|` で区切った、どれか1つを選ぶ枝。書いた順に並ぶ。
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Pattern {
     /// 枝。
     pub branches: Vec<Sequence>,
 }
 
 /// 並び：続けて一致する部品。
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Sequence {
     /// 部品。
     pub items: Vec<Item>,
 }
 
 /// 並びの中の部品と、それに付けた繰り返しとラベル。
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Item {
     /// 部品。
     pub atom: Atom,
@@ -28,7 +28,7 @@ pub struct Item {
 }
 
 /// 部品。条件の値にも使う。
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Atom {
     /// 固定の文字列。エスケープを解いた文字の並び。
     Text(String),
@@ -55,7 +55,7 @@ pub enum Atom {
 }
 
 /// 繰り返しの回数。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Repeat {
     /// 最小の回数。
     pub min: u32,
@@ -64,7 +64,7 @@ pub struct Repeat {
 }
 
 /// 属性の条件：`[…]` の中の1つ。
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct AttributeTest {
     /// 属性の名前。
     pub name: AttributeName,
