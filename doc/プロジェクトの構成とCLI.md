@@ -2,7 +2,7 @@
 
 言巻が原稿のフォルダを読む規則と、`kotomaki` コマンドの使い方を定める。原稿を書く人と、`kotomaki` の出力を読む道具を作る人に向けた文書である。
 
-今のコマンドにできるのは、本文の並びと効く注釈・CSS の一覧（`list`）と、原稿の検査（`check`）である。組版の出力は、まだできない。本文の中身を読むのは `check` だけで、注釈と CSS の中身はどのコマンドも読まない。動作は Linux と Windows で確かめた。
+今のコマンドにできるのは、本文の並びと効く注釈・CSS の一覧（`list`）と、原稿の検査（`check`）である。組版の出力は、まだできない。本文の中身を読むのは `check` だけである。注釈ファイルは `list` と `check` が読む。CSS の中身はどのコマンドも読まない。注釈を本文に当てはめる処理は、まだない。動作は Linux と Windows で確かめた。
 
 crates.io の 0.0.3 までの版には、このコマンドがない。リポジトリを取得して、次のようにインストールする。
 
@@ -25,6 +25,7 @@ cargo install --path crates/kotomaki --locked
   kotomaki.toml
   _kotomaki.rules
   _kotomaki.css
+  人物.rules
   010_序章-2.md
   010_序章.md
   020_第一章/
@@ -33,6 +34,8 @@ cargo install --path crates/kotomaki --locked
   判型/
     文庫.rules
 ```
+
+根の `_kotomaki.rules` は、`@include "人物.rules"` で `人物.rules` を取り込んでいる。
 
 ## kotomaki.toml
 
@@ -98,12 +101,17 @@ css = "../共通/文庫.css"
 - ファイルがないフォルダは飛ばす。
 - 根より上のフォルダのファイルは、列に入らない。
 - 根より下のフォルダを対象にしても、根から対象までのファイルは列に入る。
-- `人物.rules` のような別の名前のファイルは、フォルダの継承では列に入らない。
+- `人物.rules` のような別の名前のファイルは、取り込むか、出力の設定で選んだときだけ効く。
 - 名前は大文字と小文字まで一致するものだけを認める。`_Kotomaki.css` のように大文字と小文字だけが違うファイルは、列に入れず警告になる。
 
 出力の設定を `--edition` で選ぶと、その `rules` と `css` が、すべての本文のファイルの列の最後に加わる。同じファイルがフォルダの継承でも列に入っているときは、列に2回現れる。
 
-コマンドが出すのは列だけで、重ねた結果は計算しない。上の階層の継承を打ち切る指定と、ほかのファイルを取り込む指定は、まだ読み取らない。
+注釈ファイルでは、次の2つの指定で、効くファイルを変えられる。書き方は [言巻_注釈ルール文法.md](./言巻_注釈ルール文法.md) にある。
+
+- `@include` は、ほかの注釈ファイルを取り込む。取り込んだファイルは、取り込む側と一緒に効く。
+- `@no-inherit` を `_kotomaki.rules` に書くと、そのフォルダとその下の本文のファイルに、それより上のフォルダの `_kotomaki.rules` と、そこから取り込むファイルが効かなくなる。出力の設定の層と CSS の継承は止まらない。
+
+`list` が出すのは効くファイルの並びだけで、定義を重ねた結果は出さない。重ねた結果の誤りは `check` が報告する。
 
 ## コマンド
 
@@ -135,15 +143,20 @@ css = "../共通/文庫.css"
 $ kotomaki list
 010_序章-2.md
   注釈  _kotomaki.rules
+  注釈  人物.rules（_kotomaki.rules から取り込み）
   CSS   _kotomaki.css
 010_序章.md
   注釈  _kotomaki.rules
+  注釈  人物.rules（_kotomaki.rules から取り込み）
   CSS   _kotomaki.css
 020_第一章/010_出会い.md
   注釈  _kotomaki.rules
+  注釈  人物.rules（_kotomaki.rules から取り込み）
   注釈  020_第一章/_kotomaki.rules
   CSS   _kotomaki.css
 ```
+
+取り込まれたファイルは、取り込む側のファイルの後に「（… から取り込み）」を付けて並ぶ。「…」は、直接取り込んでいるファイルである。出力の設定の層で取り込まれたファイルには、「（出力の設定、判型/文庫.rules から取り込み）」のように付く。
 
 ファイルを1つ指定すると、そのファイルの列だけが出る。`--edition` を付けると、出力の設定で加わったファイルに「（出力の設定）」が付く。
 
@@ -151,6 +164,7 @@ $ kotomaki list
 $ kotomaki list 020_第一章/010_出会い.md --edition 文庫
 020_第一章/010_出会い.md
   注釈  _kotomaki.rules
+  注釈  人物.rules（_kotomaki.rules から取り込み）
   注釈  020_第一章/_kotomaki.rules
   注釈  判型/文庫.rules（出力の設定）
   CSS   _kotomaki.css
@@ -159,9 +173,20 @@ $ kotomaki list 020_第一章/010_出会い.md --edition 文庫
 
 本文のファイルがないときは「本文のファイルはありません」と出る。
 
+開けない注釈ファイルと、UTF-8 として読めない注釈ファイルは、一覧に載らない。`list` は `_kotomaki.rules`、`--edition` で選んだ出力の設定の `rules`、それらが取り込むファイルを読み、次の6種だけを報告する。定義の行の誤りと `@no-inherit` の警告は、`check` が報告する。
+
+- `rules/invalid-utf8`
+- `rules/unreadable-file`
+- `rules/directive-syntax`
+- `rules/include-cycle`
+- `rules/include-missing`
+- `rules/include-path`
+
 ### check
 
 `check` は、対象の問題を集めて報告する。選んでいないものも含め、すべての出力の設定のパスを調べる。本文は、対象を絞ったときも、根の下のすべてのファイルを読んで調べる。そのため、対象の外のファイルにある固定ID への参照は、参照切れにならない。
+
+注釈ファイルは、すべての `_kotomaki.rules`、すべての出力の設定の `rules`、それらが取り込むファイルを調べる。定義の名前の参照は、本文のファイルごとに、出力の設定なしと、出力の設定のそれぞれで定義を重ねて調べる。同じ誤りは1件にまとめる。重ね方で結果が変わる誤りには、その誤りが起きる最初の本文のファイルを付ける。本文のファイルがないフォルダの `_kotomaki.rules` は、文法と取り込みだけを調べる。
 
 次は、`030_第二章` に `2_再会.md` と `10_別れ.md` を足し、`判型/文庫.rules` を消してから検査した例である。
 
@@ -183,6 +208,7 @@ kotomaki.toml:6:9: エラー: 注釈のファイル「判型/文庫.rules」が�
 - 対象と、対象の下についての報告
 - 根から対象までの各フォルダにある `kotomaki.toml`、`_kotomaki.rules`、`_kotomaki.css` についての報告（名前の大文字と小文字が違うファイルの警告も含む）
 - 根を読めないという報告
+- 対象の本文に効く注釈ファイルと、そこから取り込むファイルについての報告。`check` はすべての出力の設定で、`list` は `--edition` で選んだ出力の設定で、効くファイルを決める。対象の外の本文でだけ起きる誤りも、そのファイルについての報告なら残る
 
 `list` の報告も同じ規則で絞る。根を対象にしたときは、根の外のファイルについての報告もすべて残る。
 
@@ -245,6 +271,11 @@ $ kotomaki list 020_第一章/010_出会い.md --edition 文庫 --format json
         {
           "path": "_kotomaki.rules",
           "origin": "folder"
+        },
+        {
+          "path": "人物.rules",
+          "origin": "folder",
+          "included_from": "_kotomaki.rules"
         },
         {
           "path": "020_第一章/_kotomaki.rules",
@@ -328,7 +359,8 @@ $ kotomaki check --format json
 | `files` の要素 | `path` | ○ | 本文のファイル |
 | `files` の要素 | `rules`、`css` | ○ | 注釈と CSS の継承の列。空でも省かない |
 | 列の要素 | `path` | ○ | 注釈か CSS のファイル |
-| 列の要素 | `origin` | ○ | `folder`（フォルダの継承）か `edition`（出力の設定） |
+| 列の要素 | `origin` | ○ | `folder`（フォルダの継承）か `edition`（出力の設定）。取り込まれたファイルは、取り込みの元をたどった先の `_kotomaki.rules` か出力の設定のファイルと同じ値 |
+| 列の要素 | `included_from` | − | このファイルを直接取り込んでいるファイル。`rules` の列で、取り込まれたファイルにだけ付く |
 | 報告 | `code` | ○ | 報告の種別。`<区分>/<名前>` の形 |
 | 報告 | `severity` | ○ | `error` か `warning` |
 | 報告 | `message` | ○ | 人が読む日本語の説明 |
@@ -336,6 +368,8 @@ $ kotomaki check --format json
 | 報告 | `range` | − | ファイルの中の範囲。`start` と `end` を持つ。ファイルやフォルダの全体についての報告では省く |
 | 報告 | `related` | − | 関係するほかの場所の配列。要素は `path`、`message` と、省ける `range` を持つ |
 | 報告 | `data` | − | 道具が使う付加の情報のオブジェクト。項目は種別ごとに決まる |
+
+`rules` の列には取り込まれたファイルも要素として入るので、要素の数は層の数（`_kotomaki.rules` と出力の設定の `rules` の数）と一致しないことがある。
 
 ### 位置
 
@@ -347,7 +381,7 @@ $ kotomaki check --format json
 | `line` | 行の番号。1 から数える。LF、CRLF、単独の CR を、それぞれ1つの改行とする |
 | `column` | 行の中の Unicode スカラー値の番号。1 から数える。ファイルの先頭の BOM は数えない |
 
-`end` の位置の文字は、範囲に含まない。1つの位置を指す報告では、`start` と `end` が同じになる。UTF-8 として読めないファイルについての報告では、`range` を省く。
+`end` の位置の文字は、範囲に含まない。1つの位置を指す報告では、`start` と `end` が同じになる。UTF-8 として読めない本文のファイルと `kotomaki.toml` についての報告では、`range` を省く。`rules/invalid-utf8` は、読めなかった最初のバイトの位置を指し、`start` と `end` が同じになる。
 
 ### version の規則
 
@@ -356,7 +390,7 @@ $ kotomaki check --format json
 
 ## 報告の種別
 
-種別の区分は、プロジェクトの構成についての `layout` と、本文についての `body` の2つである。
+種別の区分は、プロジェクトの構成についての `layout`、本文についての `body`、注釈ファイルについての `rules` の3つである。
 
 ### layout
 
@@ -430,3 +464,43 @@ $ kotomaki check --format json
 - 区切りに `\` を使ったパス（`img\a.png`）の画像。区切りは `/` で書く
 
 URL で書いた画像は調べない。
+
+### rules
+
+区分が `rules` の種別は、次の24種である。`check` はすべてを報告し、`list` は「list」の節の6種だけを報告する。`path` は、問題のある注釈ファイルである。取り込めない行と循環の報告では、取り込みの行があるファイルになる。
+
+| `code` | 重要度 | 意味 |
+|---|---|---|
+| `rules/invalid-utf8` | エラー | 注釈ファイルを UTF-8 として読めない |
+| `rules/unreadable-file` | エラー | 注釈ファイルを開けない |
+| `rules/syntax` | エラー | 定義の行が文法に合わない（欄の数、使えない記号、エスケープ、後ろのコメントなど） |
+| `rules/directive-syntax` | エラー | 指定の行が文法に合わない |
+| `rules/name-invalid` | エラー | 定義名、ラベル、属性の名前に使えない文字がある |
+| `rules/name-reserved` | エラー | 定義名が予約語（`when`、`speaker`、指示の名前、`priority`）である |
+| `rules/regex-syntax` | エラー | 正規表現の書き方に誤りがある |
+| `rules/regex-unsupported` | エラー | 正規表現が、使える範囲の外の機能を使っている |
+| `rules/unknown-block` | エラー | 知らないブロックの種類の名前がある |
+| `rules/unknown-condition` | エラー | 知らない条件のキーか、予約されたキーがある |
+| `rules/condition-value` | エラー | 条件の値が形に合わない、一緒に書く条件や部品がない、同じ条件を2回書いている |
+| `rules/label-unknown` | エラー | 注釈内容か、引き継いだ属性が、マッチにないラベルを指している |
+| `rules/label-duplicate` | エラー | 同じラベルを2回付けている、または繰り返しの中に付けている |
+| `rules/attribute-value` | エラー | 指示、情報、優先度の値が形に合わない |
+| `rules/attribute-duplicate` | エラー | 同じ名前の属性を2回書いている |
+| `rules/empty-match` | エラー | マッチが空で、注釈内容が空でない |
+| `rules/self-reference-without-previous` | エラー | 自分の名前を参照しているが、1つ前の定義がない |
+| `rules/undefined-name` | エラー | 参照した名前の定義がなく、組み込みの名前でもない |
+| `rules/reference-cycle` | エラー | 定義の参照が循環している |
+| `rules/include-path` | エラー | 取り込みのパスが絶対パスか、`\` か制御文字を含むか、`.rules` で終わらない |
+| `rules/include-missing` | エラー | 取り込み先のファイルがない |
+| `rules/include-cycle` | エラー | 取り込みが循環している |
+| `rules/no-inherit-ineffective` | 警告 | `@no-inherit` が、効かないファイルに書かれている |
+| `rules/no-inherit-duplicate` | 警告 | 1つのファイルに `@no-inherit` が2回以上ある。2つ目からを報告する |
+
+`range` は、`unreadable-file` を除くすべての種別に付く。`data` はない。`related` が付くのは、次の場合である。
+
+| `code` | `related` |
+|---|---|
+| `rules/include-cycle` | 循環する取り込みの行 |
+| `rules/reference-cycle` | 循環する定義と、この誤りが起きる最初の本文のファイル |
+| `rules/undefined-name`、`rules/self-reference-without-previous` | この誤りが起きる最初の本文のファイル |
+| `rules/label-unknown`（引き継いだ属性のラベルがないとき） | この誤りが起きる最初の本文のファイル |
