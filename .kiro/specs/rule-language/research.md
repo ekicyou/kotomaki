@@ -223,3 +223,201 @@
 - 7 章の 1（記号の割り当て）のうち、行の後ろのコメント：書けない
 
 文法の大原則（diff を優先したテキストの表記、書きやすさより読み取りの正確さ）は、記号の割り当てと読み取りの作り方（4.1、4.5）を選ぶ基準にする。
+
+## 11. 設計フェーズの調査（2026-12-30）
+
+- **Feature**: `rule-language`
+- **Discovery Scope**: New Feature（`kotomaki-rules` は空で、文法に先例がない）。既存の CLI へのつなぎ込みは Extension として調べた
+- **Key Findings**:
+  - 調べた7種のうち、領域（注釈）を部品にして規則を重ねる考え方は JAPE と Ruta が同じである。言巻の「定義名の参照」「ラベル」「含む・中にある」「優先度」は、この2つに対応する記法がある。どれを採り、どれを採らないかは 11.2 の表に書いた
+  - `regex-syntax` 0.8.12 は、必須の依存がなく、先読み・後読み・後方参照を専用の誤り（`UnsupportedLookAround`・`UnsupportedBackreference`）として位置つきで返す。範囲の確認に使える
+  - 条件をすべて `キー=値` の形にすると、条件の語は定義名とぶつからない。予約語は、後から足す `when` と `speaker` の2つで済む
+  - 要件 5 の 4（差）と 5 の 5（中にあるの否定）は、同じ意味になる。要件 4 の 12 に従い、記法は1つにした（未決の論点 1）
+
+### 11.1 使ったスキルと指針
+
+- `kiro-spec-design` の `design-principles.md`・`design-discovery-full.md`・`design-synthesis.md`・`design-review-gate.md` に従った
+- 文章は `japanese-writing` のルールで書いた
+
+### 11.2 既存のルール言語の比較（要件 1 の 4）
+
+クラウドの環境から公式サイトには出られないので、各プロジェクトの公開リポジトリにある文書の原稿を `raw.githubusercontent.com` と `codeload.github.com` から取り、読んだ。読んだ範囲は次のとおりである。ここに書いていない箇所は読んでいない。
+
+| 言語 | 読んだもの（リポジトリとパス） | 読んだ範囲 |
+|---|---|---|
+| GATE JAPE | `GateNLP/userguide` の `jape.tex`（master） | 冒頭、LHS の組み立て（並び・選択・繰り返し・範囲）、複数の制約、文脈、否定の冒頭、演算子（等値・比較・正規表現・`contains`／`within`）、優先度と一致の取り方、段階。RHS の Java の節は読んでいない |
+| Apache UIMA Ruta | `apache/uima-ruta` の `ruta-documentation/src/docs/asciidoc/ruta/tools.ruta.language.syntax.adoc`、`…conditions.adoc`、`…actions.adoc`、`…quantifier.adoc`、`…language.adoc`（main） | 構文の定義の全体、条件と動作の名前の一覧、数量詞の一覧、ワイルドカード `#` と省略可の `_` の節、条件 `CONTEXTCOUNT`・`NEAR`・`PARTOF`・`POSITION` の本文。ほかの条件と動作の本文は読んでいない |
+| spaCy | `explosion/spaCy` の `website/docs/usage/rule-based-matching.mdx`（master） | トークンの属性の表、拡張の比較（`IN`・`NOT_IN` など）、`REGEX`、数量詞の表、PhraseMatcher の `attr`、EntityRuler のパターンと `id`。DependencyMatcher は読んでいない |
+| Semgrep | `semgrep/semgrep-interfaces` の `rule_schema_v1.yaml`（main） | 規則のスキーマのキーの名前。`semgrep/semgrep-docs` は取れなかった（404）。各キーの意味は記憶によるもので、**未確認**である |
+| Vale | `vale-cli/docs` の `website/docs/common/points/`（`existence`・`substitution`・`occurrence`・`consistency`・`conditional`・`sequence`・`repetition`）（main） | 例とキーの表、説明の冒頭 |
+| textlint と prh | `prh/prh` の `README.md` と `misc/prh.yml`（master）、`textlint-rule/textlint-rule-prh` の `README.md`、`textlint/textlint` の `docs/configuring.md`（見出しだけ） | prh の規則の書き方の見本の前半（`expected`・`pattern`・`patterns`・`specs`・`options.wordBoundary`・`imports`）。textlint の規則の作り方（`docs/rule.md`）は読んでいない |
+| Sudachi | `WorksApplications/Sudachi` の `README.md`（develop） | 「Normalized Form」「Character Normalization」「Prepared Plugins」の節 |
+
+規則の種類を比べた表を次に示す。「−」は、読んだ範囲に見当たらなかったことを表す。
+
+| 規則の種類 | JAPE | Ruta | spaCy | Semgrep | Vale | prh | Sudachi | 言巻 |
+|---|---|---|---|---|---|---|---|---|
+| 固定の文字列・辞書 | ガゼッティアの `Lookup` を参照 | 文字列、`WORDLIST` | PhraseMatcher、EntityRuler の文字列 | − | `existence` の `tokens` | `expected` と `pattern` | 辞書の正規化した表記 | 採る：文字列と、定義の選択 |
+| 正規表現 | 属性の値に `=~` `==~` | `REGEXP` の条件、正規表現の規則 | 属性に `REGEX` | `pattern-regex` | `raw`、各キーの値 | `/…/` | − | 採る：`/…/`。範囲を狭める |
+| 注釈（領域）を部品にする | 注釈の型と属性の制約 | 型の式と属性 | トークンの属性、`ENT_TYPE` | − | − | − | − | 採る：定義名の参照と `[属性="値"]` |
+| 並べる・選ぶ・繰り返す | 並び、`\|`、`? * +`、`[n,m]` | 並び、`\|`、`&`、`? * +`、`[x,y]`、最短一致 | 並び、`OP`（`! ? + *`、`{n,m}`） | `patterns`（かつ）、`pattern-either` | `sequence` | − | − | 採る：並び、`\|`、`{n,m}` だけ。`? * +` と最短一致は採らない |
+| ラベルで範囲を指す | `( … ):label` と RHS の `:label` | `label:` | − | `focus-metavariable` | − | − | − | 採る：`$ラベル` |
+| 前後の文脈 | 括弧の外に置いた並び（一致に含めない） | 条件 `AFTER`・`BEFORE`・`NEAR` | − | − | − | 正規表現の先読み・後読み | − | 肯定の文脈は並びとラベルで書く。除外だけを条件に持つ |
+| 含む・中にある | `contains`・`within` とその否定 | `CONTAINS`・`PARTOF` | − | `pattern-inside`・`pattern-not-inside`・`pattern-not` | − | − | − | 採る：`has`・`in` とその否定 |
+| 何回目か・出現数 | − | `CONTEXTCOUNT`・`POSITION`・`COUNT`・`TOTALCOUNT` | − | − | `occurrence`（`min`・`max`）、`repetition` | − | − | 採る：`scope`・`nth`・`count` |
+| 表記の統一・ゆれ | − | − | PhraseMatcher の `attr="LOWER"`、EntityRuler の `id` | − | `substitution`・`consistency` | `expected` に複数の `patterns` | 送り仮名・字種・異体字・誤記・縮約 | 採る：表記ごとの定義をまとめる定義と、`fold`。置き換えは採らない |
+| 初出の定義があるか | − | − | − | − | `conditional`（`first` があれば `second` がある） | − | − | 採らない：`nth=1` と `expect` で書く |
+| 大文字と小文字、語の境界 | 正規表現のフラグ | − | `LOWER` | − | `ignorecase`、`nonword` | 自動で大文字・小文字・全角・半角。`wordBoundary` | 小文字化と NFKC | 採る：`fold=case`、`boundary=none`。正規表現のフラグは採らない |
+| 一致の取り方 | `brill`・`all`・`first`・`once`・`appelt` を選ぶ | 数量詞ごとに最長と最短 | − | − | − | 長い語を先に書く | − | 選ばせない。「最も左で最も長い」に固定する |
+| 優先度 | `Priority`（大きいほど優先。既定は -1）。同じなら先に書いたほう | − | − | − | − | − | − | 採る：`priority`（整数、既定は 0）。同じなら選ばずに報告する |
+| 段階・依存 | `Phase` を順に動かす | スクリプトの順、`BLOCK` | パイプラインの順 | − | − | − | − | 段階は持たない。定義名の依存で順を決める |
+| 取り込み | `main.jape` に段階を並べる | `SCRIPT`・`IMPORT` | パターンのファイル | − | − | `imports`（`ignoreRules` で一部を外せる） | − | 採る：`@include`。一部を外すのは、定義し直しで書く |
+| 規則のテスト | − | − | − | − | − | `specs`（`from`・`to`） | − | 採らない：一致結果のスナップショットで確かめる |
+| 動作 | Java のコードも書ける | 40 を超える動作。注釈を消せる | コールバック | `fix` | メッセージと置き換えの候補 | 置き換え | − | 属性を付けるだけ。領域を消す動作と、任意のコードは持たない |
+
+採否の理由を次にまとめる。
+
+- **JAPE から採る**：注釈を部品にした規則、ラベル、`contains`・`within` に当たる条件、整数の優先度。**採らない**：一致の取り方の選択と段階。JAPE の文書は、優先度まで同じ規則がぶつかると「でたらめに1つを選ぶ」と書いている。言巻は「黙って決めない」ので、取り方を1つに固定し、ぶつかったら報告する。段階の順は行の並びに意味を持たせるので、定義名の依存に置き換える
+- **Ruta から採る**：範囲の中で何回目かを数える条件（`CONTEXTCOUNT`・`POSITION`）、型に付けた属性の条件。**採らない**：規則の要素ごとの条件と動作（`{条件 -> 動作}`）、最短一致の数量詞、注釈を消す動作（`UNMARK`）、変数、`BLOCK`。言巻の条件は定義の一致の全体にだけ付く。細かく付けたいときは、定義を分けて名前で参照する
+- **spaCy から採る**：辞書（PhraseMatcher）と規則（Matcher）を1つの入口（EntityRuler）で扱う考え方、同じ用語の複数のパターンを `id` でまとめる考え方。**採らない**：JSON の書式（要件 1 の 5）、トークン単位の照合。日本語では、トークンの分け方が解析器によって変わる
+- **Semgrep から採る**：「中にある」「中にない」「これではない」を、照合とは別の条件として重ねる書き方。**採らない**：YAML の入れ子。1行に1つの定義にならない
+- **Vale から採る**：規則の種類の整理（existence・occurrence・consistency・conditional）を、書けることの点検表として使った。existence は文字列と正規表現、occurrence は `count`、consistency と substitution は用語の定義と `fold` で書ける。**採らない**：置き換え（`swap`）。言巻は本文を書き換えない
+- **prh から採る**：1つの用語に複数の表記を並べる書き方、英数字の語の境界（`wordBoundary`）、取り込み（`imports`）。**採らない**：大文字・小文字・全角・半角を自動で同じとみなす既定（言巻は正規化プロファイルで決め、ひらがなとカタカナなどは定義ごとに明示する）、先読み・後読み、規則の中のテスト
+- **Sudachi から採る**：表記ゆれを「送り仮名・字種・異体字・誤記・縮約」に分ける見方。言巻が `fold` で扱うのは、字種（ひらがなとカタカナ）、長音、異体字、英字の大文字と小文字に限る。送り仮名・誤記・縮約は辞書がないと判定できないので、表記を並べて書く。NFKC をそのまま使わない方針（要件文書）も、Sudachi が `rewrite.def` で NFKC の例外を持つことと合う
+
+### 11.3 正規表現の解析（`regex-syntax`）
+
+- **Sources**：crates.io の索引（`index.crates.io/re/ge/regex-syntax`）、`rust-lang/regex` の `regex-syntax/Cargo.toml`・`src/lib.rs`・`src/ast/mod.rs`・`src/error.rs`・`src/parser.rs`（master）
+- **Findings**:
+  - 今の版は 0.8.12、`rust-version` は 1.65、ライセンスは MIT OR Apache-2.0 である。必須の依存はない（`arbitrary` は省ける依存）
+  - feature は `std` と `unicode-*`（`age`・`bool`・`case`・`gencat`・`perl`・`script`・`segment`）に分かれている。使う表だけを選べる
+  - `ast::Error` は `kind()` と `span()` を持ち、`Span` の `start`・`end` はパターンの中のバイトの位置である。`ErrorKind` に `UnsupportedBackreference` と `UnsupportedLookAround` がある。4.3 の見込みは正しかった
+  - `/` はメタ文字ではないが、`\/` と書ける（`is_escapeable_character`）。区切りを `/…/` にして中身をそのまま渡せる
+  - `regex-automata` 0.4.19 は `regex-syntax` を省ける依存として持つ。`Cargo.lock` には、どちらもまだない
+- **Implications**：範囲の確認には `regex-syntax` の構文木を使う。ただし、仕様書の「使える範囲」は crate の文法ではなく、言巻が書いた一覧とする。構文木をたどり、一覧にない構文をエラーにする。こうすると、crate の版が上がって構文が増えても、言巻の範囲は変わらない
+
+### 11.4 `rule-matching` との取り決め
+
+言巻の正規表現の範囲から、アンカー（`^`・`$`・`\b`）、フラグ、最短一致、名前つきのグループを外した。残るのは、文字・文字クラス・並び・選択・繰り返しだけで、どの一致が最も左で最も長いかが、実装によらず1つに決まる。`rule-matching` は、この範囲を評価できる実装を選べばよい。`regex-automata` で最も左で最も長い一致を得る方法は、この spec では確かめていない（`rule-matching` の設計で確かめる）。
+
+### 11.5 公開の手順と性能
+
+- `kotomaki-rules` が `kotomaki-core` に、`kotomaki` が `kotomaki-rules` に依存する。`[workspace.dependencies]` に `kotomaki-rules` を足す。`.github/workflows/crates-io.yml` は `cargo publish --workspace` を使っていて、今も `kotomaki` → `kotomaki-core` の依存を公開できている。依存が1段増えても同じ手順で公開できる見込みだが、Cargo の文書では確かめていない（**未確認**）。公開の予行（`cargo publish --workspace --dry-run`）が検査の job にあるので、PR の時点で分かる
+- 注釈ファイルは、1回の実行で1度だけ読み、パスで引いて使い回す。重ねた結果は、継承の列ごとに1度だけ作る。列の種類は「本文のファイルのあるフォルダの数 ×（出力の設定の数 + 1）」を超えない
+
+## 12. 設計の決定
+
+設計の結論は `design.md` に書いた。ここには、比べた案と理由を残す。
+
+### 決定：条件は `キー=値` の形だけにする
+- **Context**：要件 6 の 11・12。マッチの欄の裸の語を定義名として読むと、後から足す条件の語が定義名とぶつかる
+- **Alternatives**：1. 条件の語を予約する　2. 条件を記号で始める　3. 条件をいつも `キー=値` にする
+- **Selected**：3。値のない条件は持たない（`expect=match`、`group=term` のように、値に意味を持たせる）
+- **Rationale**：定義名の参照の後ろに `=` は来ないので、2語の先読みで見分けられる。新しい条件のキーは、足す前は必ずエラーだったので、それまで読めたファイルの意味が変わらない。記号を1つ使わずに済む
+- **Trade-offs**：`expect` だけで済むところに `=match` を書く。大原則（書きやすさより正確さ）に従った
+
+### 決定：語の字句を1種類にする
+- **Context**：`block-quote`、`not-in`、`2..`、`-1` と、日本語の定義名を、同じ字句の規則で読みたい
+- **Selected**：語は、Unicode の英字・数字と `.`・`_`・`-` の並びとする。定義名・ラベル・属性の名前は、先頭が英字（Unicode の Alphabetic）か `_` の語に限る。数や範囲は、位置で読み分ける
+- **Rationale**：字句解析が文脈によらない。`-` を演算子にしないので、差に `-` を使う案（要件文書の例）は採らない
+- **Trade-offs**：`・` などの記号は定義名に使えない。使える文字は後から広げられるが、狭めると利用者のファイルが壊れるので、狭いほうから始める
+
+### 決定：値はいつも引用符で囲む
+- **Context**：要件文書の例は `分類=人物` と `読み="…"` の両方を使う。裸の値を許すと、同じ値に2つの書き方ができ、正規化の規則が要る
+- **Selected**：注釈内容の値と、属性の条件の値は、いつも文字列で書く。整数を取るのは `priority` だけである
+- **Rationale**：要件 2 の 14（省略形を持たない）。値が定義名の参照に見えることもない
+
+### 決定：文字列のエスケープは独自の最小の組にする
+- **Alternatives**：1. JSON の文字列　2. 独自の最小の組
+- **Selected**：2。`\"`・`\\`・`\n`・`\r`・`\t`・`\u{…}` だけを持つ
+- **Rationale**：JSON は `\/`・`\b`・`\f`・サロゲートの組を持ち、同じ文字の書き方が増える。道具は言巻の書き出しを使うので、JSON の関数で書ける利点は小さい（4.2 の3つ目の案を採らない理由）
+
+### 決定：繰り返しは `{最小,最大}` だけにする
+- **Selected**：`{2,4}`・`{1,}` の2つの形。`?`・`*`・`+`・`{3}` は持たない
+- **Rationale**：どれも `{最小,最大}` の別の書き方である（要件 2 の 14）。記号 `? * +` を、後から足す記法のために空けておける
+
+### 決定：差・括弧の内外・会話文・近接に、専用の記法を作らない
+- **Selected**：差は `not-in`、括弧の内外は `in=括弧`・`not-in=括弧`、会話文は `in=会話文`、近接は `任意の1文字{0,N}` で書く
+- **Rationale**：要件 4 の 12。既にある記法（条件と、組み込みの定義の参照）で同じ意味を書ける。`design-synthesis.md` の「一般化」と「単純化」にも合う
+
+### 決定：crate の境界は案 A とし、書き出しも同じ spec に置く
+- **Selected**：読み取り・重ね合わせ・書き出しを `kotomaki-rules` に置く。ファイルを読む処理は、`RuleSource` を通して `kotomaki-rules` が行う。`kotomaki-core` には、公開の関数と定数を足すだけにする
+- **Rationale**：指定の行の文法を知るコードが1つの crate にまとまる（案 B を採らない理由）。読み取りと書き出しの往復のテストが、文法の曖昧さを見つける（案 C を今は採らない理由）。タスクが 30 を超えたら、要件の Boundary Context のとおり書き出しを分ける
+- **Trade-offs**：`RuleSource` の実装は今は1つだが、テストはメモリの上の実装を使い、`lsp-server` は保存前の文字列を渡す
+
+### 決定：読み取りは手で書く
+- **Selected**：字句解析と再帰下降を手で書く（4.5 の1つ目の案）
+- **Rationale**：行ごとに誤りから回復し、欄ごとの位置を取り、日本語の説明の文を作るには、手で書くのが短い。`markdown/extensions.rs` と同じ作り方である。文法の定義と実装の食い違いは、仕様書の例を読むテストと、往復のテストで見つける
+
+### 決定：書き出しは、書いた行を読み直して確かめる
+- **Selected**：`format_definition` は、行を作った後に `parse_line` で読み、渡された定義と同じかを比べる。違えばエラーを返す
+- **Rationale**：要件 12 の 3（読み取ると同じ定義になる）と 12 の 10（表せない定義はエラー）を、1つの仕組みで満たす
+
+### 決定：層の種類は `kotomaki-rules` に持つ
+- **Selected**：`LayerKind { Builtin, Folder, Edition }` を `kotomaki-rules` に置く。`kotomaki-core` の `LayerOrigin` は変えない
+- **Rationale**：`LayerOrigin` は一覧の JSON にそのまま出る。使われない値を足さない
+
+## 13. 7 章の項目と 8 章の調査の行き先
+
+「決定」は `design.md` に結論がある。「未決」は、設計ディスカッションの論点である（仮の案で設計を書いた）。
+
+| 7 章 | 項目 | 行き先 |
+|---|---|---|
+| 1 | 記号の割り当て | 決定（`design.md`「記号の割り当て」）。差と前後の条件は未決の論点 1・2 |
+| 2 | 1行の書式 | 決定（独自の記法。値に JSON の書き方は採らない） |
+| 3 | 後から足す条件と予約語 | 決定（条件は `キー=値`。予約語は `when`・`speaker`） |
+| 4 | 正規表現の範囲 | 決定（言巻の一覧。`regex-syntax` で確かめる）。細部は未決の論点 9 |
+| 5 | 文字クラスの略記と組み込みの名前 | 決定（一覧を持つ）。名前の言語と中身は未決の論点 3 |
+| 6 | ブロックの種類の名前 | 決定（`BlockKind::name()` の英語の名前。`BlockKind::NAMES` を足す） |
+| 7 | 属性の名前の文字 | 決定（語の形でなければ、引用符で囲んで書く） |
+| 8 | メタデータの条件 | 決定（`meta=[名前="値"]`。並びは要素のどれかと比べ、表は一致しない）。未決の論点 15 |
+| 9 | 範囲の語 | 決定（`document`・`part`・`chapter`・`section`・`scene`。見出しのレベルとの対応は `rule-context`） |
+| 10 | crate の境界 | 決定（案 A） |
+| 11 | `kotomaki-core` に足す公開の項目 | 決定（4つ。`design.md`「CoreAdditions」） |
+| 12 | 一覧での取り込まれたファイルの表し方 | 決定（`included_from`）。文言は未決の論点 16 |
+| 13 | `list` の報告の範囲と終了コード | 決定（6つの種別だけ。エラーがあれば 1） |
+| 14 | 対象を絞ったときの報告 | 決定（効く注釈ファイルの集合を渡す）。未決の論点 13 |
+| 15 | 未定義の名前と循環をどの列で調べるか | 決定（すべての列。同じ報告は1回）。未決の論点 12 |
+| 16 | 組み込みの層を渡す口 | 決定（読み取った注釈ファイルとして渡す。中身がなくてもエラーにしない） |
+| 17 | include の取り込み先の端の場合 | 決定（リンク・大文字と小文字の違い・フォルダは「ない」。`.rules` で終わらないパスはエラー）。未決の論点 10 |
+| 18 | 両方の役で入るファイルの警告 | 要件で決定（警告しない） |
+| 19 | BOM・単独の CR・改行の混在 | 決定（`LineIndex` と同じく3種の改行を読む。足す行は、ファイルの最後の改行に合わせる） |
+| 20 | 書き出しの関数の形と「位置」 | 決定（文字列を受けて文字列を返す。位置は行の番号と定義名） |
+| 21 | 無効にした後の自分の名前の参照 | 要件で決定 |
+| 22 | 層の種類の型 | 決定（`kotomaki-rules` に持つ） |
+| 23 | 仕様書の例をテストで読む仕組み | 決定（`doc/` のコードブロックを取り出す） |
+| 24 | 種別の名前と重さ | 決定（`design.md`「報告の種別」） |
+| 25 | `check/body` と本文を共有しない | 決定（本文を読まない。`Check` の型は変えない） |
+
+| 8 章 | 行き先 |
+|---|---|
+| 既存のルール言語の比較 | 11.2。Semgrep の各キーの意味と、textlint の規則の作り方は未確認 |
+| 正規表現の解析 | 11.3 |
+| `rule-matching` との取り決め | 11.4。実装の確認は `rule-matching` に送る |
+| 公開の手順 | 11.5。Cargo の文書は未確認 |
+| 性能 | 11.5 |
+
+## 14. 統合（synthesis）の結果
+
+- **一般化**：括弧の内外、会話文、本文の属性、語の宣言、ブロックの全体、文字クラスの略記は、どれも「領域を作る組み込みの定義」として、定義名の参照と属性の条件で書ける。条件の値は、マッチの部品（文字列・正規表現・参照・グループ）と同じ文法にした
+- **採用か自作か**：正規表現の解析は `regex-syntax` を採用する。1行の読み取りは自作する（12 章）。グラフの処理（依存の順、循環）は、crate を足さずに書く。節点は定義の数で、処理は数十行で済む
+- **単純化**：条件を付けられるのは定義の全体だけにした。一致の取り方の選択、段階、変数、動作は持たない。ファイルへの書き込みは、この spec の関数に含めない
+
+## 15. リスク
+
+- 文法は後から変えにくい。利用者のファイルと後の spec が従う。→ 仕様書の例をテストで読み、往復のテストを置く。未決の論点を設計ディスカッションで決めてから、タスクに進む
+- 定義名に使える文字は、Rust の標準ライブラリの Unicode の表（`char::is_alphabetic`・`is_alphanumeric`）で決まる。ツールチェーンの版が上がると、使える文字が増える。→ 増えるだけなので、読めたファイルは読めるままである。仕様書に、表の出どころを書く
+- `\p{…}` で使える名前は、`regex-syntax` の版の Unicode の表で決まる。→ `Cargo.lock` で版を固定し、仕様書に Unicode の版を書く
+- 対象を絞ったときに、注釈ファイルを2度読む（検査と、絞り込みに使う集合）。→ 注釈ファイルは小さく、根が対象のときは2度目を読まない
+- 組み込みの名前を後から足すと、利用者の同じ名前の定義と重なる。→ 下の層の定義が優先するので、利用者のファイルの意味は変わらない
+
+## 16. 参照
+
+- `GateNLP/userguide` `jape.tex` — JAPE の規則、優先度、一致の取り方
+- `apache/uima-ruta` `ruta-documentation/src/docs/asciidoc/ruta/` — Ruta の構文、条件、動作
+- `explosion/spaCy` `website/docs/usage/rule-based-matching.mdx` — Matcher・PhraseMatcher・EntityRuler
+- `semgrep/semgrep-interfaces` `rule_schema_v1.yaml` — 規則のキー
+- `vale-cli/docs` `website/docs/common/points/` — 規則の種類
+- `prh/prh` `README.md`・`misc/prh.yml`、`textlint-rule/textlint-rule-prh` `README.md` — 表記ゆれの辞書
+- `WorksApplications/Sudachi` `README.md` — 正規化した表記
+- `rust-lang/regex` `regex-syntax/` — 正規表現の構文木と誤り
