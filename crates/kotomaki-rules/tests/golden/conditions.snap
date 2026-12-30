@@ -1,0 +1,345 @@
+newline: lf
+ends-with-newline: true
+
+1:1-1:14 «# 文字の違いと前後の文字» comment
+
+2:1-2:62 «字の違い : "a" fold=case fold=kana fold=long-vowel fold=variant :» definition
+  canonical: true
+  name: "字の違い" 0..12 «字の違い»
+  match: 15..67 «"a" fold=case fold=kana fold=long-vowel fold=variant»
+    branch: 1 part(s)
+      part: Item { atom: Text("a") }
+    condition: Fold(Case)
+    condition: Fold(Kana)
+    condition: Fold(LongVowel)
+    condition: Fold(Variant)
+  content: 69..69 «»
+
+3:1-3:26 «境界 : "AI" boundary=none :» definition
+  canonical: true
+  name: "境界" 0..6 «境界»
+  match: 9..27 «"AI" boundary=none»
+    branch: 1 part(s)
+      part: Item { atom: Text("AI") }
+    condition: Boundary(None)
+  content: 29..29 «»
+
+4:1-4:12 «# 部品を値に書く条件» comment
+
+5:1-5:54 «中 : 人物 in=dialogue in=bracket[kind="「」"] not-in="a" :» definition
+  canonical: true
+  name: "中" 0..3 «中»
+  match: 6..61 «人物 in=dialogue in=bracket[kind="「」"] not-in="a"»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: In(Reference { name: Name("dialogue") })
+    condition: In(Reference { name: Name("bracket"), filter: [AttributeTest { name: AttributeName("kind"), value: Some("「」") }] })
+    condition: NotIn(Text("a"))
+  content: 63..63 «»
+  use: Part "人物" 6..12 «人物»
+  use: Condition "dialogue" 16..24 «dialogue»
+  use: Condition "bracket" 28..35 «bracket»
+
+6:1-6:47 «差 : line_start_prohibited not-in=("ー" | "ッ") :» definition
+  canonical: true
+  name: "差" 0..3 «差»
+  match: 6..50 «line_start_prohibited not-in=("ー" | "ッ")»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("line_start_prohibited") } }
+    condition: NotIn(Group(Pattern { branches: [Sequence { items: [Item { atom: Text("ー") }] }, Sequence { items: [Item { atom: Text("ッ") }] }] }))
+  content: 52..52 «»
+  use: Part "line_start_prohibited" 6..27 «line_start_prohibited»
+
+7:1-7:44 «含む : 人物 has=/[0-9]/ not-has=(敬称 "様"{1,2}) :» definition
+  canonical: true
+  name: "含む" 0..6 «含む»
+  match: 9..55 «人物 has=/[0-9]/ not-has=(敬称 "様"{1,2})»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Has(Regex("[0-9]"))
+    condition: NotHas(Group(Pattern { branches: [Sequence { items: [Item { atom: Reference { name: Name("敬称") } }, Item { atom: Text("様"), repeat: Some(Repeat { min: 1, max: Some(2) }) }] }] }))
+  content: 57..57 «»
+  use: Part "人物" 9..15 «人物»
+  use: Condition "敬称" 37..43 «敬称»
+
+8:1-8:33 «前 : 人物 before=敵 not-before="b" :» definition
+  canonical: true
+  name: "前" 0..3 «前»
+  match: 6..38 «人物 before=敵 not-before="b"»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Before(Reference { name: Name("敵") })
+    condition: NotBefore(Text("b"))
+  content: 40..40 «»
+  use: Part "人物" 6..12 «人物»
+  use: Condition "敵" 20..23 «敵»
+
+9:1-9:31 «後 : 人物 after=敵 not-after="b" :» definition
+  canonical: true
+  name: "後" 0..3 «後»
+  match: 6..36 «人物 after=敵 not-after="b"»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: After(Reference { name: Name("敵") })
+    condition: NotAfter(Text("b"))
+  content: 38..38 «»
+  use: Part "人物" 6..12 «人物»
+  use: Condition "敵" 19..22 «敵»
+
+10:1-10:48 «隣 : 人物 not-preceded-by="大" not-followed-by=敬称 :» definition
+  canonical: true
+  name: "隣" 0..3 «隣»
+  match: 6..57 «人物 not-preceded-by="大" not-followed-by=敬称»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: NotPrecededBy(Text("大"))
+    condition: NotFollowedBy(Reference { name: Name("敬称") })
+  content: 59..59 «»
+  use: Part "人物" 6..12 «人物»
+  use: Condition "敬称" 51..57 «敬称»
+
+11:1-11:8 «# 位置と長さ» comment
+
+12:1-12:50 «段落の始めから終わりまで : 人物 start=paragraph end=paragraph :» definition
+  canonical: true
+  name: "段落の始めから終わりまで" 0..36 «段落の始めから終わりまで»
+  match: 39..75 «人物 start=paragraph end=paragraph»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Start(Paragraph)
+    condition: End(Paragraph)
+  content: 77..77 «»
+  use: Part "人物" 39..45 «人物»
+
+13:1-13:47 «文の始めから終わりまで : 人物 start=sentence end=sentence :» definition
+  canonical: true
+  name: "文の始めから終わりまで" 0..33 «文の始めから終わりまで»
+  match: 36..70 «人物 start=sentence end=sentence»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Start(Sentence)
+    condition: End(Sentence)
+  content: 72..72 «»
+  use: Part "人物" 36..42 «人物»
+
+14:1-14:25 «文節 : 人物 start=bunsetsu :» definition
+  canonical: true
+  name: "文節" 0..6 «文節»
+  match: 9..30 «人物 start=bunsetsu»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Start(Bunsetsu)
+  content: 32..32 «»
+  use: Part "人物" 9..15 «人物»
+
+15:1-15:22 «長さ : 人物 length=2..4 :» definition
+  canonical: true
+  name: "長さ" 0..6 «長さ»
+  match: 9..27 «人物 length=2..4»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Length(NumberRange { min: Some(2), max: Some(4) })
+  content: 29..29 «»
+  use: Part "人物" 9..15 «人物»
+
+16:1-16:24 «長さの下限 : 人物 length=2.. :» definition
+  canonical: true
+  name: "長さの下限" 0..15 «長さの下限»
+  match: 18..35 «人物 length=2..»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Length(NumberRange { min: Some(2), max: None })
+  content: 37..37 «»
+  use: Part "人物" 18..24 «人物»
+
+17:1-17:24 «長さの上限 : 人物 length=..4 :» definition
+  canonical: true
+  name: "長さの上限" 0..15 «長さの上限»
+  match: 18..35 «人物 length=..4»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Length(NumberRange { min: None, max: Some(4) })
+  content: 37..37 «»
+  use: Part "人物" 18..24 «人物»
+
+18:1-18:27 «ちょうどの長さ : 人物 length=2..2 :» definition
+  canonical: true
+  name: "ちょうどの長さ" 0..21 «ちょうどの長さ»
+  match: 24..42 «人物 length=2..2»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Length(NumberRange { min: Some(2), max: Some(2) })
+  content: 44..44 «»
+  use: Part "人物" 24..30 «人物»
+
+19:1-19:10 «# ブロックと文書» comment
+
+20:1-20:41 «見出し : body.block block=heading level=2 :» definition
+  canonical: true
+  name: "見出し" 0..9 «見出し»
+  match: 12..44 «body.block block=heading level=2»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("body.block") } }
+    condition: Block("heading")
+    condition: Level(2)
+  content: 46..46 «»
+  use: Part "body.block" 12..22 «body.block»
+
+21:1-21:38 «場面転換 : body.block block=scene-break :» definition
+  canonical: true
+  name: "場面転換" 0..12 «場面転換»
+  match: 15..43 «body.block block=scene-break»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("body.block") } }
+    condition: Block("scene-break")
+  content: 45..45 «»
+  use: Part "body.block" 15..25 «body.block»
+
+22:1-22:26 «固定の番号 : 人物 anchor="第1章" :» definition
+  canonical: true
+  name: "固定の番号" 0..15 «固定の番号»
+  match: 18..41 «人物 anchor="第1章"»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Anchor("第1章")
+  content: 43..43 «»
+  use: Part "人物" 18..24 «人物»
+
+23:1-23:30 «文書の情報 : 人物 meta=[分類="小説" 題] :» definition
+  canonical: true
+  name: "文書の情報" 0..15 «文書の情報»
+  match: 18..51 «人物 meta=[分類="小説" 題]»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Meta([AttributeTest { name: AttributeName("分類"), value: Some("小説") }, AttributeTest { name: AttributeName("題"), value: None }])
+  content: 53..53 «»
+  use: Part "人物" 18..24 «人物»
+
+24:1-24:8 «# 数える条件» comment
+
+25:1-25:33 «文書の中 : 人物 scope=document nth=1 :» definition
+  canonical: true
+  name: "文書の中" 0..12 «文書の中»
+  match: 15..42 «人物 scope=document nth=1»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Scope(Document)
+    condition: Nth(Exactly(1))
+  content: 44..44 «»
+  use: Part "人物" 15..21 «人物»
+
+26:1-26:30 «部の中 : 人物 scope=part nth=2.. :» definition
+  canonical: true
+  name: "部の中" 0..9 «部の中»
+  match: 12..37 «人物 scope=part nth=2..»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Scope(Part)
+    condition: Nth(From(2))
+  content: 39..39 «»
+  use: Part "人物" 12..18 «人物»
+
+27:1-27:34 «章の中 : 人物 scope=chapter nth=last :» definition
+  canonical: true
+  name: "章の中" 0..9 «章の中»
+  match: 12..41 «人物 scope=chapter nth=last»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Scope(Chapter)
+    condition: Nth(Last)
+  content: 43..43 «»
+  use: Part "人物" 12..18 «人物»
+
+28:1-28:35 «節の中 : 人物 scope=section count=2.. :» definition
+  canonical: true
+  name: "節の中" 0..9 «節の中»
+  match: 12..42 «人物 scope=section count=2..»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Scope(Section)
+    condition: Count(NumberRange { min: Some(2), max: None })
+  content: 44..44 «»
+  use: Part "人物" 12..18 «人物»
+
+29:1-29:39 «場面の中 : 人物 scope=scene interval=..400 :» definition
+  canonical: true
+  name: "場面の中" 0..12 «場面の中»
+  match: 15..48 «人物 scope=scene interval=..400»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Scope(Scene)
+    condition: Interval(NumberRange { min: None, max: Some(400) })
+  content: 50..50 «»
+  use: Part "人物" 15..21 «人物»
+
+30:1-30:42 «何番目のブロック : 人物 scope=chapter block-nth=1 :» definition
+  canonical: true
+  name: "何番目のブロック" 0..24 «何番目のブロック»
+  match: 27..59 «人物 scope=chapter block-nth=1»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Scope(Chapter)
+    condition: BlockNth(Exactly(1))
+  content: 61..61 «»
+  use: Part "人物" 27..33 «人物»
+
+31:1-31:26 «範囲だけ : 人物 scope=chapter :» definition
+  canonical: true
+  name: "範囲だけ" 0..12 «範囲だけ»
+  match: 15..35 «人物 scope=chapter»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Scope(Chapter)
+  content: 37..37 «»
+  use: Part "人物" 15..21 «人物»
+
+32:1-32:45 «用語 : "勇者岡本" | "岡本" group=term expect=match :» definition
+  canonical: true
+  name: "用語" 0..6 «用語»
+  match: 9..58 «"勇者岡本" | "岡本" group=term expect=match»
+    branch: 1 part(s)
+      part: Item { atom: Text("勇者岡本") }
+    branch: 1 part(s)
+      part: Item { atom: Text("岡本") }
+    condition: Group(Term)
+    condition: Expect(Match)
+  content: 60..60 «»
+
+33:1-33:11 «# 1か所だけの指定» comment
+
+34:1-34:31 «強制 : <"" "岡本" "太郎"> force=人物 :» definition
+  canonical: true
+  name: "強制" 0..6 «強制»
+  match: 9..44 «<"" "岡本" "太郎"> force=人物»
+    branch: 1 part(s)
+      part: Item { atom: Quote { prefix: "", exact: "岡本", suffix: "太郎" } }
+    condition: Force(Name("人物"))
+  content: 46..46 «»
+  use: Existence "人物" 38..44 «人物»
+
+35:1-35:51 «抑止 : <"" "岡本" "太郎"> suppress=ルビ.人物初出 suppress=人物 :» definition
+  canonical: true
+  name: "抑止" 0..6 «抑止»
+  match: 9..76 «<"" "岡本" "太郎"> suppress=ルビ.人物初出 suppress=人物»
+    branch: 1 part(s)
+      part: Item { atom: Quote { prefix: "", exact: "岡本", suffix: "太郎" } }
+    condition: Suppress(Name("ルビ.人物初出"))
+    condition: Suppress(Name("人物"))
+  content: 78..78 «»
+  use: Existence "ルビ.人物初出" 41..60 «ルビ.人物初出»
+  use: Existence "人物" 70..76 «人物»
+
+36:1-36:21 «# 一緒に書く条件は、後ろにあってもよい» comment
+
+37:1-37:53 «順の入れ替え : 人物 nth=1 level=1 scope=part block=heading :» definition
+  canonical: true
+  name: "順の入れ替え" 0..18 «順の入れ替え»
+  match: 21..66 «人物 nth=1 level=1 scope=part block=heading»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: Nth(Exactly(1))
+    condition: Level(1)
+    condition: Scope(Part)
+    condition: Block("heading")
+  content: 68..68 «»
+  use: Part "人物" 21..27 «人物»

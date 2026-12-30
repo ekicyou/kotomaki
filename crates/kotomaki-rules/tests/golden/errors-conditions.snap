@@ -1,0 +1,106 @@
+newline: lf
+ends-with-newline: true
+
+1:1-1:5 «# キー» comment
+
+2:1-2:24 «知らないキー : 人物 color="赤" :» invalid
+  Error rules/unknown-condition 2:13-2:18 «color»
+    「color」という条件のキーはありません。書けるキーは `fold`、`boundary`、`in`、`not-in`、`has`、`not-has`、`before`、`not-before`、`after`、`not-after`、`not-preceded-by`、`not-followed-by`、`start`、`end`、`length`、`block`、`level`、`anchor`、`meta`、`scope`、`nth`、`count`、`interval`、`block-nth`、`group`、`expect`、`force`、`suppress` です
+
+3:1-3:20 «話者 : 人物 speaker=敵 :» invalid
+  Error rules/unknown-condition 3:9-3:16 «speaker»
+    条件のキー `speaker` は、後から足す条件のために予約してあり、まだ書けません。書けるキーは `fold`、`boundary`、`in`、`not-in`、`has`、`not-has`、`before`、`not-before`、`after`、`not-after`、`not-preceded-by`、`not-followed-by`、`start`、`end`、`length`、`block`、`level`、`anchor`、`meta`、`scope`、`nth`、`count`、`interval`、`block-nth`、`group`、`expect`、`force`、`suppress` です
+
+4:1-4:19 «場合 : 人物 when="a" :» invalid
+  Error rules/unknown-condition 4:9-4:13 «when»
+    条件のキー `when` は、後から足す条件のために予約してあり、まだ書けません。書けるキーは `fold`、`boundary`、`in`、`not-in`、`has`、`not-has`、`before`、`not-before`、`after`、`not-after`、`not-preceded-by`、`not-followed-by`、`start`、`end`、`length`、`block`、`level`、`anchor`、`meta`、`scope`、`nth`、`count`、`interval`、`block-nth`、`group`、`expect`、`force`、`suppress` です
+
+5:1-5:26 «部品のない条件 : scope=chapter :» invalid
+  Error rules/syntax 5:11-5:16 «scope»
+    ここに部品がありません。文字列 `"…"`、正規表現 `/…/`、定義名、まとめ `(…)` のどれかを書いてください
+
+6:1-6:34 «条件の後ろの部品 : 人物 scope=chapter "a" :» invalid
+  Error rules/syntax 6:29-6:32 «"a"»
+    条件の後ろに書けるのは、`キー=値` の形の条件だけです。部品は、すべての条件の前に書いてください。条件の値に、並び、選択、繰り返しを書くときは、`not-in=("ー" | "ッ")` のように括弧で囲んでください
+
+7:1-7:6 «# 値の形» comment
+
+8:1-8:24 «知らない値 : 人物 scope=book :» invalid
+  Error rules/condition-value 8:18-8:22 «book»
+    この条件に書ける値は `document`、`part`、`chapter`、`section`、`scene` です
+
+9:1-9:32 «引用符で囲んだ値 : 人物 scope="chapter" :» invalid
+  Error rules/condition-value 9:21-9:30 «"chapter"»
+    この条件に書ける値は `document`、`part`、`chapter`、`section`、`scene` です
+
+10:1-10:19 «値がない : 人物 scope= :» invalid
+  Error rules/condition-value 10:18-10:18 «»
+    この条件に書ける値は `document`、`part`、`chapter`、`section`、`scene` です
+
+11:1-11:31 «知らないブロック : 人物 block=headings :» invalid
+  Error rules/unknown-block 11:21-11:29 «headings»
+    この名前のブロックの種類はありません。書ける種類は `heading`、`paragraph`、`block-quote`、`alert`、`list`、`list-item`、`code-block`、`table`、`table-row`、`table-cell`、`thematic-break`、`scene-break`、`figure`、`figure-caption`、`footnote`、`html-block`、`metadata` です
+
+12:1-12:37 «範囲外のレベル : 人物 block=heading level=7 :» invalid
+  Error rules/condition-value 12:34-12:35 «7»
+    見出しのレベルは、`level=2` のように、1 から 6 までの整数で書いてください
+
+13:1-13:22 «範囲が1つ : 人物 length=2 :» invalid
+  Error rules/condition-value 13:19-13:20 «2»
+    数の範囲は、`2..4`、`2..`、`..4` のどれかの形で書いてください。ちょうど2は `2..2` です
+
+14:1-14:24 «逆の範囲 : 人物 length=4..2 :» invalid
+  Error rules/condition-value 14:18-14:22 «4..2»
+    範囲の最小 4 が、最大 2 より大きくなっています。`2..4` のように、最小を先に書いてください
+
+15:1-15:33 «先頭の0 : 人物 scope=chapter nth=01 :» invalid
+  Error rules/condition-value 15:29-15:31 «01»
+    「01」は 0 以上の整数ではありません。半角の数字で、先頭に 0 や符号を付けずに書いてください。何番目かは、`1`、`2..`、`last` のどれかの形で書いてください
+
+16:1-16:32 «全角の数 : 人物 scope=chapter nth=１ :» invalid
+  Error rules/condition-value 16:29-16:30 «１»
+    「１」は 0 以上の整数ではありません。半角の数字で、先頭に 0 や符号を付けずに書いてください。何番目かは、`1`、`2..`、`last` のどれかの形で書いてください
+
+17:1-17:28 «囲まない固定の番号 : 人物 anchor=第1章 :» invalid
+  Error rules/condition-value 17:23-17:26 «第1章»
+    固定ID は、`anchor="第1章"` のように、`"` で囲んだ文字列で書いてください
+
+18:1-18:28 «括弧のない文書の情報 : 人物 meta="小説" :» invalid
+  Error rules/condition-value 18:22-18:26 «"小説"»
+    属性の条件は、`[分類="人物" reading]` のように、名前か `名前="値"` を1つ以上、空白で区切って `[` と `]` のあいだに書いてください
+
+19:1-19:22 «値の中のラベル : 人物 in=敵$p :» invalid
+  Error rules/condition-value 19:19-19:20 «p»
+    条件の値の中に、ラベルは付けられません。`$` とラベルの名前を消すか、条件の前の部品に付けてください
+
+20:1-20:27 «値の中の先読み : 人物 in=/a(?=b)/ :» invalid
+  Error rules/regex-unsupported 20:19-20:22 «(?=»
+    先読みと後読みは使えません。前後の文字で一致を除くときは、条件 `not-preceded-by` か `not-followed-by` を書いてください
+
+21:1-21:37 «使えない定義名 : <"" "a" ""> suppress=人-物 :» invalid
+  Error rules/name-invalid 21:33-21:34 «-»
+    「-」は名前に使えません。使えるのは、文字、数字、`_`、`.` です。文法の記号は半角で書いてください
+
+22:1-22:10 «# 一緒に書く条件» comment
+
+23:1-23:22 «数える範囲がない : 人物 nth=1 :» invalid
+  Error rules/condition-value 23:15-23:18 «nth»
+    条件 `nth` は、`scope=chapter` のような、数える範囲の条件と一緒に書いてください
+
+24:1-24:41 «見出しでないレベル : 人物 block=paragraph level=2 :» invalid
+  Error rules/condition-value 24:32-24:37 «level»
+    条件 `level` は、`block=heading` と一緒に書いてください
+
+25:1-25:26 «引用のない抑止 : 人物 suppress=敵 :» invalid
+  Error rules/condition-value 25:14-25:22 «suppress»
+    条件 `suppress` は、`<"前" "引用" "後">` の形の引用＋文脈と一緒に書いてください
+
+26:1-26:10 «# 2回書いた条件» comment
+
+27:1-27:37 «同じキー : 人物 scope=chapter scope=part :» invalid
+  Error rules/condition-value 27:25-27:30 «scope»
+    条件 `scope` を2回書いています。`scope` は1回だけ書いてください
+
+28:1-28:41 «同じ値 : 人物 fold=kana fold=case fold=kana :» invalid
+  Error rules/condition-value 28:30-28:34 «fold»
+    同じ値の条件 `fold` を2回書いています。片方を消すか、別の値にしてください

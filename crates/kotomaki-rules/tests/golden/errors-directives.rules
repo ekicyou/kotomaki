@@ -1,0 +1,12 @@
+@include
+@include "a.rules" "b.rules"
+@include "a.rules" # 説明
+@include"a.rules"
+@include 人物.rules
+@include "a\.rules"
+@include "a.rules
+@no-inherit "a.rules"
+@ include "a.rules"
+@import "a.rules"
+@
+@include "正しい.rules"

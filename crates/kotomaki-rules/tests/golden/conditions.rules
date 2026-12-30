@@ -1,0 +1,37 @@
+# 文字の違いと前後の文字
+字の違い : "a" fold=case fold=kana fold=long-vowel fold=variant :
+境界 : "AI" boundary=none :
+# 部品を値に書く条件
+中 : 人物 in=dialogue in=bracket[kind="「」"] not-in="a" :
+差 : line_start_prohibited not-in=("ー" | "ッ") :
+含む : 人物 has=/[0-9]/ not-has=(敬称 "様"{1,2}) :
+前 : 人物 before=敵 not-before="b" :
+後 : 人物 after=敵 not-after="b" :
+隣 : 人物 not-preceded-by="大" not-followed-by=敬称 :
+# 位置と長さ
+段落の始めから終わりまで : 人物 start=paragraph end=paragraph :
+文の始めから終わりまで : 人物 start=sentence end=sentence :
+文節 : 人物 start=bunsetsu :
+長さ : 人物 length=2..4 :
+長さの下限 : 人物 length=2.. :
+長さの上限 : 人物 length=..4 :
+ちょうどの長さ : 人物 length=2..2 :
+# ブロックと文書
+見出し : body.block block=heading level=2 :
+場面転換 : body.block block=scene-break :
+固定の番号 : 人物 anchor="第1章" :
+文書の情報 : 人物 meta=[分類="小説" 題] :
+# 数える条件
+文書の中 : 人物 scope=document nth=1 :
+部の中 : 人物 scope=part nth=2.. :
+章の中 : 人物 scope=chapter nth=last :
+節の中 : 人物 scope=section count=2.. :
+場面の中 : 人物 scope=scene interval=..400 :
+何番目のブロック : 人物 scope=chapter block-nth=1 :
+範囲だけ : 人物 scope=chapter :
+用語 : "勇者岡本" | "岡本" group=term expect=match :
+# 1か所だけの指定
+強制 : <"" "岡本" "太郎"> force=人物 :
+抑止 : <"" "岡本" "太郎"> suppress=ルビ.人物初出 suppress=人物 :
+# 一緒に書く条件は、後ろにあってもよい
+順の入れ替え : 人物 nth=1 level=1 scope=part block=heading :

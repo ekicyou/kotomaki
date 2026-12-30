@@ -34,7 +34,7 @@ pub(super) fn parse_directive(tokens: &[Token<'_>], end: usize) -> Result<Direct
             let Some(TokenKind::Text(path)) = cursor.peek() else {
                 return Err(cursor.problem(
                     DIRECTIVE_SYNTAX,
-                    "取り込むファイルのパスを、`@include \"用語.rules\"` のように\
+                    "取り込むファイルのパスを、`@include \"用語.rules\"` のように \
                      `\"` で囲んで書いてください",
                 ));
             };
@@ -53,7 +53,7 @@ pub(super) fn parse_directive(tokens: &[Token<'_>], end: usize) -> Result<Direct
         }
         Some(TokenKind::Word("no-inherit")) => {
             cursor.bump();
-            (Directive::NoInherit, "`@no-inherit`")
+            (Directive::NoInherit, "`@no-inherit` ")
         }
         _ => {
             let end = if adjacent && !word.is_empty() {

@@ -1,0 +1,5 @@
+@include "人物.rules"
+@include "../共通/用語.rules"
+@no-inherit
+	@include  "a\"b.rules" 
+ @no-inherit	

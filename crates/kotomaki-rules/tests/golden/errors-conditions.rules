@@ -1,0 +1,28 @@
+# キー
+知らないキー : 人物 color="赤" :
+話者 : 人物 speaker=敵 :
+場合 : 人物 when="a" :
+部品のない条件 : scope=chapter :
+条件の後ろの部品 : 人物 scope=chapter "a" :
+# 値の形
+知らない値 : 人物 scope=book :
+引用符で囲んだ値 : 人物 scope="chapter" :
+値がない : 人物 scope= :
+知らないブロック : 人物 block=headings :
+範囲外のレベル : 人物 block=heading level=7 :
+範囲が1つ : 人物 length=2 :
+逆の範囲 : 人物 length=4..2 :
+先頭の0 : 人物 scope=chapter nth=01 :
+全角の数 : 人物 scope=chapter nth=１ :
+囲まない固定の番号 : 人物 anchor=第1章 :
+括弧のない文書の情報 : 人物 meta="小説" :
+値の中のラベル : 人物 in=敵$p :
+値の中の先読み : 人物 in=/a(?=b)/ :
+使えない定義名 : <"" "a" ""> suppress=人-物 :
+# 一緒に書く条件
+数える範囲がない : 人物 nth=1 :
+見出しでないレベル : 人物 block=paragraph level=2 :
+引用のない抑止 : 人物 suppress=敵 :
+# 2回書いた条件
+同じキー : 人物 scope=chapter scope=part :
+同じ値 : 人物 fold=kana fold=case fold=kana :

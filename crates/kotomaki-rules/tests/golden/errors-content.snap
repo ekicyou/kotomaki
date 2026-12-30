@@ -1,0 +1,102 @@
+newline: lf
+ends-with-newline: true
+
+1:1-1:6 «# 値の形» comment
+
+2:1-2:22 «値のないクラス : "a" : class» invalid
+  Error rules/attribute-value 2:17-2:22 «class»
+    `class` には、`class="tcy 人名"` のように、クラスの名前を半角の空白1つで区切った文字列を書いてください。ほかの空白と制御文字は書けません
+
+3:1-3:30 «続く空白のクラス : "a" : class="a  b"» invalid
+  Error rules/attribute-value 3:24-3:30 «"a  b"»
+    `class` には、`class="tcy 人名"` のように、クラスの名前を半角の空白1つで区切った文字列を書いてください。ほかの空白と制御文字は書けません
+
+4:1-4:32 «空のグループの読み : "a" : ruby="ゆう||しゃ"» invalid
+  Error rules/attribute-value 4:24-4:32 «"ゆう||しゃ"»
+    `ruby` の値は、`ruby="ゆうしゃ"` か `ruby="ゆう|しゃ"` のように、空でない読みの文字列で書いてください。`|` で区切った1つ1つも空にできません。情報 `reading` を使うときは、`ruby` とだけ書いてください
+
+5:1-5:22 «空の索引 : "a" : index=""» invalid
+  Error rules/attribute-value 5:20-5:22 «""»
+    `index` の値は、`index="ゆうしゃ"` のように、空でない文字列で書いてください。情報 `reading` を使うときは、`index` とだけ書いてください
+
+6:1-6:21 «空の略語 : "a" : abbr=""» invalid
+  Error rules/attribute-value 6:19-6:21 «""»
+    `abbr` の値は、`abbr="World Wide Web"` のように、空でない文字列で書いてください。情報 `formal_name` を使うときは、`abbr` とだけ書いてください
+
+7:1-7:26 «値のある圏点 : "a" : kenten="a"» invalid
+  Error rules/attribute-value 7:23-7:26 «"a"»
+    `kenten` に値は書けません。`kenten` とだけ書いてください
+
+8:1-8:23 «値のある縦中横 : "a" : tcy=""» invalid
+  Error rules/attribute-value 8:21-8:23 «""»
+    `tcy` に値は書けません。`tcy` とだけ書いてください
+
+9:1-9:28 «値のある分割の禁止 : "a" : nobreak=1» invalid
+  Error rules/attribute-value 9:27-9:28 «1»
+    `nobreak` に値は書けません。`nobreak` とだけ書いてください
+
+10:1-10:18 «数の情報 : "a" : 分類=1» invalid
+  Error rules/attribute-value 10:17-10:18 «1»
+    情報の値は、`reading="よみ"` のように、`"` で囲んだ文字列で書いてください
+
+11:1-11:23 «値のない情報 : "a" : reading» invalid
+  Error rules/attribute-value 11:16-11:23 «reading»
+    情報「reading」に値がありません。`reading="よみ"` のように、`=` と文字列を続けて書いてください。名前だけで書けるのは、`ruby`、`index`、`abbr`、`kenten`、`tcy`、`nobreak` と、引き継ぎを表すこの行の定義名だけです
+
+12:1-12:25 «優先度が0 : "a" : priority=0» invalid
+  Error rules/attribute-value 12:24-12:25 «0»
+    優先度は、`priority=10` や `priority=-1` のように、-2147483648 から 2147483647 までの、0 でない整数で書いてください。半角の数字で、先頭に 0 を付けません
+
+13:1-13:29 «符号のある優先度 : "a" : priority=+1» invalid
+  Error rules/syntax 13:27-13:28 «+»
+    「+」は、文字列と正規表現の外に書けません。1回以上の繰り返しは `{1,}` と書いてください。正の数に符号は付けません
+
+14:1-14:37 «大きすぎる優先度 : "a" : priority=2147483648» invalid
+  Error rules/attribute-value 14:27-14:37 «2147483648»
+    優先度は、`priority=10` や `priority=-1` のように、-2147483648 から 2147483647 までの、0 でない整数で書いてください。半角の数字で、先頭に 0 を付けません
+
+15:1-15:21 «文字列だけ : "a" : "ゆうしゃ"» invalid
+  Error rules/syntax 15:15-15:21 «"ゆうしゃ"»
+    この文字列は、属性の名前とも値とも読めません。値は、`ruby="よみ"` のように、名前と `=` の後ろに書いてください
+
+16:1-16:8 «# 属性の名前» comment
+
+17:1-17:25 «囲んだ名前 : "a" : "ruby"="あ"» invalid
+  Error rules/syntax 17:15-17:21 «"ruby"»
+    属性の名前「ruby」は、`"` で囲まずに書いてください。囲むのは、空白や記号を含む名前だけです
+
+18:1-18:26 «使えない名前 : "a" : data-x="1"» invalid
+  Error rules/name-invalid 18:20-18:21 «-»
+    「-」は名前に使えません。使えるのは、文字、数字、`_`、`.` です。文法の記号は半角で書いてください
+
+19:1-19:10 «# 2回書いた属性» comment
+
+20:1-20:27 «同じ指示 : "a" : ruby ruby="あ"» invalid
+  Error rules/attribute-duplicate 20:19-20:23 «ruby»
+    同じ名前の属性「ruby」を2回書いています。ラベルが違っても、1つの定義に1回だけ書けます。片方を消すか、別の定義に分けてください
+
+21:1-21:41 «ラベルの違う同じ属性 : "a"$p "b"$q : ruby$p ruby$q» invalid
+  Error rules/attribute-duplicate 21:35-21:39 «ruby»
+    同じ名前の属性「ruby」を2回書いています。ラベルが違っても、1つの定義に1回だけ書けます。片方を消すか、別の定義に分けてください
+
+22:1-22:23 «引き継ぎ : "a" : 引き継ぎ 引き継ぎ» invalid
+  Error rules/attribute-duplicate 22:19-22:23 «引き継ぎ»
+    引き継ぎ `引き継ぎ` を2回書いています。1回だけ書いてください
+
+23:1-23:6 «# ラベル» comment
+
+24:1-24:43 «マッチにないラベル : 人物$p 敬称 : ruby$p class$k="tcy"» invalid
+  Error rules/label-unknown 24:36-24:37 «k»
+    ラベル「k」が、この行のマッチにありません。マッチの部品に `人物$k` のように付けるか、注釈内容の `$k` を消してください
+
+25:1-25:23 «ラベルのない部品 : 人物 : ruby$p» invalid
+  Error rules/label-unknown 25:22-25:23 «p»
+    ラベル「p」が、この行のマッチにありません。マッチの部品に `人物$p` のように付けるか、注釈内容の `$p` を消してください
+
+26:1-26:30 «優先度のラベル : 人物$p : priority$p=1» invalid
+  Error rules/syntax 26:26-26:27 «$»
+    優先度は定義の全体に付くので、ラベルは付けられません。`priority=10` のように書いてください
+
+27:1-27:17 «自分 : 人物$p : 自分$p» invalid
+  Error rules/syntax 27:15-27:16 «$»
+    引き継ぎにラベルは付けられません。1つ前の定義を引き継ぐときは `自分` とだけ、情報を付けるときは `自分$ラベル="値"` のように書いてください
