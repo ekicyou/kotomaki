@@ -108,7 +108,7 @@ const CONDITIONS: &[(&str, bool, ReadValue)] = &[
 ];
 
 /// 括弧の入れ子の上限。構文木をたどる再帰の深さも、これで決まる。
-const MAX_DEPTH: usize = 250;
+pub(crate) const MAX_DEPTH: usize = 250;
 
 /// マッチの欄を読んだ結果。
 #[derive(Debug)]

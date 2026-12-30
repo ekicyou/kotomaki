@@ -10,6 +10,7 @@ use self::content::parse_content;
 use self::cursor::Cursor;
 use self::directive::{Directive, parse_directive};
 use self::lexer::{Token, TokenKind, lex};
+pub(crate) use self::matching::MAX_DEPTH;
 use self::matching::{Match, parse_match};
 use crate::codes::{EMPTY_MATCH, INVALID_UTF8, LABEL_UNKNOWN, NAME_RESERVED, RuleCode, SYNTAX};
 use crate::model::{Definition, Name, RESERVED};

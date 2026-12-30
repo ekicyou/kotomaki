@@ -99,7 +99,7 @@ impl Condition {
     }
 
     /// 値に書いた部品。
-    pub(super) fn atom(&self) -> Option<&Atom> {
+    pub(crate) fn atom(&self) -> Option<&Atom> {
         match self {
             Self::In(atom)
             | Self::NotIn(atom)
