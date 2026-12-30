@@ -41,12 +41,12 @@ pub struct LayerInfo {
     /// 層の種類。
     pub kind: LayerKind,
     /// 層のファイル。入口のファイルが先頭で、取り込んだファイルが、取り込みの行の順に、深さを優先して続く。
-    /// 組み込みの定義の層では空。
+    /// 組み込みの定義の層と、`RuleSet::load` で入口にしなかったファイルの層では空。
     pub files: Vec<LayerFile>,
 }
 
 /// 層の種類。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum LayerKind {
     /// 組み込みの定義。
     Builtin,

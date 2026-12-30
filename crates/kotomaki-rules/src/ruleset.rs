@@ -1,16 +1,17 @@
 //! 注釈ファイルの集まりを読み、include を展開する。
 
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
-use kotomaki_core::project::{EditionLayers, Project};
+use kotomaki_core::project::{EditionLayers, Layer, LayerOrigin, Project};
 use kotomaki_core::report::{ProjectPath, Related, Report, sort_reports};
 
 use crate::codes::{
     INCLUDE_CYCLE, INCLUDE_MISSING, INCLUDE_PATH, NO_INHERIT_DUPLICATE, NO_INHERIT_INEFFECTIVE,
     RuleCode, UNREADABLE_FILE,
 };
-use crate::overlay::{IncludeSite, LayerFile};
+use crate::overlay::{DefinitionList, IncludeSite, LayerFile, LayerInfo, LayerKind, overlay};
 use crate::source::{ResolveError, RuleSource};
 use crate::syntax::{LineKind, RuleFile, parse_file};
 use crate::writer::include_path_problem;
@@ -23,6 +24,8 @@ pub struct RuleSet {
     layers: BTreeMap<ProjectPath, Vec<LayerFile>>,
     stops: BTreeSet<ProjectPath>,
     reports: Vec<Report>,
+    /// 継承の列ごとの、重ねた結果。
+    lists: HashMap<Vec<(ProjectPath, LayerKind)>, Arc<DefinitionList>>,
 }
 
 struct Loaded {
@@ -83,6 +86,7 @@ impl RuleSet {
             layers,
             stops,
             reports,
+            lists: HashMap::new(),
         }
     }
 
@@ -106,6 +110,35 @@ impl RuleSet {
     /// 継承の列によって変わらない報告。`sort_reports` の順。
     pub fn reports(&self) -> Vec<Report> {
         self.reports.clone()
+    }
+
+    /// 継承の列 `chain`（`Inheritance::rules`）を組み込みの定義の下に重ねた一覧。同じ列には、同じ一覧を返す。
+    ///
+    /// `load` で入口にしなかったファイルは、ファイルのない層になる。
+    pub fn definitions(&mut self, chain: &[Layer]) -> Arc<DefinitionList> {
+        let key: Vec<_> = chain
+            .iter()
+            .map(|layer| {
+                let kind = match layer.origin {
+                    LayerOrigin::Folder => LayerKind::Folder,
+                    LayerOrigin::Edition => LayerKind::Edition,
+                };
+                (layer.path.clone(), kind)
+            })
+            .collect();
+        if let Some(list) = self.lists.get(&key) {
+            return Arc::clone(list);
+        }
+        let layers = key.iter().map(|(path, kind)| LayerInfo {
+            kind: *kind,
+            files: self.layer_files(path).to_vec(),
+        });
+        let list = overlay(self.builtin.as_ref(), layers.collect(), |path| {
+            self.file(path)
+        });
+        let list = Arc::new(list);
+        self.lists.insert(key, Arc::clone(&list));
+        list
     }
 }
 
@@ -275,7 +308,6 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::overlay::{LayerInfo, LayerKind, overlay};
 
     /// メモリの上のファイル。中身のないファイルは、あるが開けない。
     struct Memory {
