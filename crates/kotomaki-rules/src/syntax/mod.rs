@@ -5,6 +5,7 @@ use std::ops::Range;
 use crate::codes::RuleCode;
 
 mod content;
+mod cursor;
 mod directive;
 mod lexer;
 mod matching;
