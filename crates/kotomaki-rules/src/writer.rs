@@ -111,7 +111,7 @@ pub fn replace_line(text: &str, target: LineTarget<'_>, line: &str) -> Result<St
 }
 
 /// 読み取れても、取り込みには必ず失敗するパスの理由。
-fn include_path_problem(path: &str) -> Option<&'static str> {
+pub(crate) fn include_path_problem(path: &str) -> Option<&'static str> {
     if path.chars().any(char::is_control) {
         Some("取り込むファイルのパスに、制御文字は書けません")
     } else if path.starts_with('/')
