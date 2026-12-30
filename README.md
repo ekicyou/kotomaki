@@ -18,7 +18,7 @@ Kotomaki is a Japanese typesetting system that composes plain text with annotati
 | crate | 役割 |
 |---|---|
 | `kotomaki` | CLI（`kotomaki` コマンド） |
-| `kotomaki-core` | 共通モデルと本文のパース、報告の形式、プロジェクトの構成 |
+| `kotomaki-core` | 共通モデル、本文のパースとリンター、報告の形式、プロジェクトの構成 |
 | `kotomaki-rules` | 注釈ルールの評価エンジン |
 | `kotomaki-lsp` | LSP サーバー |
 
