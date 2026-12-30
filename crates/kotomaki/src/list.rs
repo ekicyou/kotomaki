@@ -1,12 +1,11 @@
 //! 本文の並びと、効く注釈と CSS を表示する一覧のコマンド。
 
-use std::collections::BTreeSet;
-
 use kotomaki_core::project::Inheritance;
 use kotomaki_core::report::Report;
 
 use crate::cli::{Format, ListArgs};
 use crate::output::{FileEntry, Outcome, list_json, list_text, reports_text};
+use crate::rules::{affecting, list_entries, list_reports, load};
 use crate::target::{Failure, find_edition, open, scoped};
 
 /// 一覧を作る。処理を実行できなければ、日本語の理由を返す。
@@ -42,14 +41,22 @@ fn collect(args: &ListArgs) -> Result<(Vec<FileEntry>, Vec<Report>), Failure> {
         }
         None => None,
     };
+    let editions: Vec<_> = edition.iter().collect();
+    let rule_set = load(project, &editions);
+    reports.extend(list_reports(&rule_set));
     let files = opened
         .files
-        .into_iter()
+        .iter()
         .map(|path| {
             let Inheritance { rules, css } =
-                project.inheritance(&path, edition.as_ref(), &BTreeSet::new());
-            FileEntry { path, rules, css }
+                project.inheritance(path, edition.as_ref(), rule_set.stops());
+            FileEntry {
+                path: path.clone(),
+                rules: list_entries(&rule_set, &rules),
+                css,
+            }
         })
         .collect();
-    Ok((files, scoped(reports, &opened.target, &BTreeSet::new())))
+    let keep = affecting(&opened, &editions);
+    Ok((files, scoped(reports, &opened.target, &keep)))
 }
