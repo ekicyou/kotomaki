@@ -448,7 +448,10 @@ mod tests {
             .collect();
         for (index, entry) in list.entries.iter().enumerate() {
             let reported = found.iter().any(|(line, _)| *line == index + 1);
-            assert_eq!(entry.evaluable, !reported, "{text}");
+            let uses_broken = entry.references.iter().any(|used| {
+                matches!(used.target, Target::Entry(EntryId(id)) if !list.entries[id as usize].evaluable)
+            });
+            assert_eq!(entry.evaluable, !reported && !uses_broken, "{text}");
         }
         found
     }

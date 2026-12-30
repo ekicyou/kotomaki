@@ -18,7 +18,8 @@ pub struct DefinitionList {
     pub layers: Vec<LayerInfo>,
     /// 重ねた順の、すべての定義。定義し直される前の定義と、無効にする定義も含む。
     pub entries: Vec<Entry>,
-    /// 有効な定義。参照される側が先になる。
+    /// 有効な定義。参照される側が先になる。先に並べるものがなくなった定義のうち、重ねた順で最も前のものから並べる。
+    /// 循環する定義は、循環の中の最初の定義の位置に、重ねた順でまとめる。
     pub order: Vec<EntryId>,
     /// 重ねて初めて分かる誤りの報告。`sort_reports` の順。組み込みの定義の誤りは、指すファイルがないので入らない。
     pub reports: Vec<Report>,
@@ -194,11 +195,13 @@ pub(crate) fn overlay<'a>(
     let mut reports = resolve::resolve(&mut entries, builtin.is_some(), |at, bytes| {
         indexes[index_of[at]].range(bytes)
     });
+    let (order, cycles) = order::order(&mut entries);
+    reports.extend(cycles);
     sort_reports(&mut reports);
     DefinitionList {
         layers: all,
         entries,
-        order: Vec::new(),
+        order,
         reports,
     }
 }
