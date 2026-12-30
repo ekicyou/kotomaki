@@ -47,15 +47,6 @@ GATE の JAPE、UIMA Ruta、spaCy、Semgrep、Vale、textlint と prh、Sudachi 
 - `when` と話者の条件は、後の段階で文法を壊さずに足せること
 - 要件の参照元：`doc/言巻_注釈ルール要件.md` の「ルールファイルの書式」「定義の要素」「注釈ファイルの構成と重ね方」「参考にする既存のルール言語」
 
-## 2026-12-25 棚卸1の再測定（main `c06c5d7`）
-
-- 触るファイル: `crates/kotomaki-rules/`、`crates/kotomaki/` の注釈の検査をつなぐフォルダ（分担はサブフォルダの単位で決める。継承しない指定、include で取り込んだファイルの一覧、注釈の検査を CLI につなぐ。2026-12-25 `project-layout` の要件ディスカッションで決定）、`doc/` の仕様書（新規）、`Cargo.lock`
-- 規模: L（24〜28）タスク（見込み）
-- 先に要るもの: `document-model`・`project-layout`
-- 優先度の区分: A（開発者が要件文書で求めた）
-- 要件定義のモデル: Fable。理由: 先例のない注釈ファイルの文法。後の全 spec と利用者のファイルが従う
-- クラウド: 可
-
 ## 申し送り（`project-layout` より、2026-12-25）
 
 - 継承の列は `Project::inheritance` で得る。継承しない指定は、それが書かれた `_kotomaki.rules` のパスの集合（引数 `stops`）で渡す。型は`.kiro/specs/completed/project-layout/design.md` の「ほかの spec に渡す契約」に書いた。
@@ -70,3 +61,16 @@ GATE の JAPE、UIMA Ruta、spaCy、Semgrep、Vale、textlint と prh、Sudachi 
 - ブロックの種類は `BlockKind`、固定ID とアンカーは `Document::ids`、本文の属性は `InlineKind::Attributes`、語の宣言は `Document::word_declarations` で得る。型と関数は`.kiro/specs/completed/document-model/design.md` の「Service Interface」に書いた。
 - 本文に書くと警告する「指示」の名前は、`crates/kotomaki-core/src/markdown/extensions.rs` の `INSTRUCTIONS` にある英語の7つ（`class`・`ruby`・`kenten`・`tcy`・`nobreak`・`index`・`abbr`）だけである。`縦中横` や `ルビ` のような日本語の名前は、情報として共通モデルに載る。指示の名前を決めるときに、この表をどうそろえるかを論点にする。
 - `kotomaki` の `check/body` は、本文のファイルをすべて読んで検査した後に `Document` を捨てる。注釈の検査も本文を読むなら、2回読むか、読んだ結果を共有するかを決める。
+
+## 2026-12-30 棚卸2の再測定（main `d094623`）
+
+- 前提の変化: 先に要る `project-layout` と `document-model` が `main` に入った。申し送りに書かれた型・関数・ファイルは、今の `main` にある
+- 触るファイル: `crates/kotomaki-rules/`（中身はまだ見出しの説明だけ）、`crates/kotomaki/src/` の `check/rules/`（新規）・`check/mod.rs`（登録の1行）・`list.rs`・`output.rs`、`crates/kotomaki-core/src/markdown/extensions.rs`（指示の名前の表をそろえる場合）、`doc/` の仕様書（新規）と `doc/プロジェクトの構成とCLI.md`、`Cargo.toml` と `Cargo.lock`
+- 規模: L（26〜30）タスク。完了した2本の実績は 21 と 30
+- 先に要るもの: なし。今すぐ始められる
+- 優先度の区分: A（開発者が要件文書で求めた）
+- 要件定義のモデル: Fable。先例のない注釈ファイルの文法で、後の全 spec と利用者のファイルが従う
+- クラウド: 可
+- 分割の案: タスクが 30 を超えたら、正規化した書き出しと1行の追加・差し替えを別の spec に分ける。これを使うのは `aozora-import` と `lsp-server` だけである
+- 見つけた穴: 検査の関数は `Check = fn(&Project) -> Vec<Report>` で、読んだ本文を受け取れない。本文を共有するなら、この型を変える
+- 見つけた穴: 指示の名前の表 `INSTRUCTIONS` は非公開の定数である。注釈の側と1つの表を使うなら、置く場所を決めて公開する

@@ -1,6 +1,6 @@
 ---
 inclusion: manual
-updated_at: 2026-12-26
+updated_at: 2026-12-30
 ---
 
 # Roadmap
@@ -39,7 +39,7 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 - BudouX の Rust 版は複数ある。`budoux` crate は 2022 年から更新がない。更新が続いているのは `budoux-phf-rs`、`celesta-budoux`、`budouy`。固定したモデルの JSON を読めるかを `rule-context` の設計で比べる。日本語のモデル `ja.json` は約 20KB で、npm の `budoux` のライセンスは Apache-2.0。
 - `tower-lsp` は 2023 年から更新がない。`tower-lsp-server`、`async-lsp`、`lsp-server` は 2026 年に更新がある。
 - `lightningcss` と `cssparser` は MPL-2.0。依存として使えるが、ソースを変えて配るときは変えたファイルの公開が要る。
-- `pulldown-cmark`（MIT）と `comrak`（BSD-2-Clause）は 2026 年に更新がある。
+- Markdown のパーサーは、`document-model` が `pulldown-cmark`（MIT）に決めた。
 
 ## Boundary Strategy
 
@@ -79,7 +79,7 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 | C1 | 2026-12-25 | `project-layout`（PR #13） | `kotomaki.toml`、本文の並び、フォルダの継承、報告の形式と、CLI の `list`・`check` |
 | C1 | 2026-12-26 | `document-model`（PR #15） | 共通モデル、論理テキストと元の位置の対応、Markdown の読み込み（技術文書と小説）、本文のリンター |
 
-## ウェーブ編成（着手順の基準・2026-12-25 棚卸1）
+## ウェーブ編成（着手順の基準・2026-12-30 棚卸2）
 
 - 1ウェーブは最大6本。同じソースのファイルを触る spec は、同じウェーブに入れない。
 - `Cargo.lock` を触れるのは、同時に1本だけとする。2本目は、1本目が `main` に入ってから実装を始める。要件・設計・タスクは待たずに進めてよい。
@@ -90,9 +90,9 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 
 | Wave | ユニット（並べた順） | 開始コマンド | 編成根拠 |
 |---|---|---|---|
-| **C2**（1 本・**Fable**） | `rule-language`（v0.1.0） | `/kiro-start rule-language` | `crates/kotomaki-rules/` と、`crates/kotomaki/src/` の注釈の検査のフォルダ。先に要る `project-layout` と `document-model` は `main` に入った |
+| **C2**（1 本・**Fable**） | ① `rule-language`（v0.1.0） | `/kiro-start rule-language` | 触るファイルは `crates/kotomaki-rules/`、`crates/kotomaki/src/` の `check/rules/`（新規）・`check/mod.rs`・`list.rs`・`output.rs`、`crates/kotomaki-core/src/markdown/extensions.rs` の指示の名前の表、`doc/` の仕様書、`Cargo.lock`。残りの7本はどれも、直接か間接にこの spec を待つ |
 
-**C2 の開始コマンド**（`rule-language` は Fable のセッションで開発者が始める）:
+**C2 の開始コマンド**（`rule-language` は、開発者がモデルを Fable にして始める）:
 
 ```
 Wave C2 1本（v0.1.0 1本＋割り込み 0本）
@@ -101,14 +101,15 @@ Fable
 /kiro-start rule-language
 ```
 
-### その先のウェーブ（2026-12-25 の見込み）
+### その先のウェーブ（2026-12-30 の見込み）
 
-見込みなので、次の棚卸で確かめ直す。C4 の後は、`match-snapshot` のウェーブと v0.1.0 のリリースが残る。
+見込みなので、次の棚卸で確かめ直す。C5 が終わると v0.1.0 の spec はなくなり、`/release 0.1.0` に進める。
 
 | ウェーブ | spec | 入る条件 | 要件定義 |
 |---|---|---|---|
-| C3 | `rule-matching`・`aozora-import` | `rule-language` が `main` に入った後 | Opus |
+| C3 | `rule-matching`・`aozora-import` | `rule-language` が `main` に入った後。`rule-matching` の規模を測り直し、分割するかを決める | Opus |
 | C4 | `rule-context`・`html-output` | `rule-matching` が `main` に入った後 | Opus |
+| C5 | `match-snapshot` | `rule-context` と `aozora-import` が `main` に入った後 | Opus |
 
 ```
 Wave C3（見込み）2本（v0.1.0 2本）
@@ -124,6 +125,13 @@ Wave C4（見込み）2本（v0.1.0 2本）
 Opus
 /kiro-start rule-context
 /kiro-start html-output
+```
+
+```
+Wave C5（見込み）1本（v0.1.0 1本）
+【本来の次の版 v0.1.0】
+Opus
+/kiro-start match-snapshot
 ```
 
 ### クラウドでは進めない spec
@@ -142,7 +150,7 @@ Opus
 |---|---|---|---|---|---|---|
 | `completed/document-model` | ✅ 完了 | 本文を共通モデルと論理テキストにし、元の位置に戻せるようにする | L（30） | − | − | − |
 | `completed/project-layout` | ✅ 完了 | 原稿のファイルの並べ方とフォルダの継承を決め、CLI の土台を作る | M（21） | − | − | − |
-| `rule-language` | 優先・区分 A | 注釈ファイルの文法、定義し直し、重ね方、正規化した書き出しを決める | L（24〜28） | 先頭 | − | ○（先例のない注釈ファイルの文法。後の全 spec と利用者のファイルが従う） |
+| `rule-language` | 優先・区分 A | 注釈ファイルの文法、定義し直し、重ね方、正規化した書き出しを決める | L（26〜30） | 先頭 | − | ○（先例のない注釈ファイルの文法。後の全 spec と利用者のファイルが従う） |
 | `rule-matching` | 優先・区分 A | 段落の中で注釈ルールを照合し、情報と指示の付いた領域を作る | L（28〜34） | `rule-language` の後 | `rule-language` | − |
 | `aozora-import` | 優先・区分 A | 青空文庫形式を本文と注釈に分けて取り込み、検証用のコーパスを作る | M（15〜20） | `rule-language` の後（`rule-matching` と並行） | `rule-language` | − |
 | `rule-context` | 優先・区分 A | 何回目の出現か、会話文、文節の境界、個別の上書きを条件にする | M（20〜24） | `rule-matching` の後 | `rule-matching` | − |
@@ -153,22 +161,31 @@ Opus
 
 ## テーマ別の決めごと
 
+### 棚卸2の分割と起票（2026-12-30）
+
+なし。
+
 ### 段階1（2026-12-25 `/kiro-discovery` で起票）
 
 - **決めたこと**: 「Approach Decision」「Boundary Strategy」のとおり。本文の属性は、起票の後の要件ディスカッションで決めた（「本文の属性（2026-12-25 決定）」）。
 
 ## 覚え書き
 
-- `focus.md` と `roadmap-history.md` はまだない。棚卸で退避する記録が出たときに作る。
+- `focus.md` はまだない。件数と優先順位は「版の段」と「spec 台帳」で分かるので、必要になるまで作らない。
+- `document-model` のテストは、Windows ではまだ動かしていない。最後に `test-windows` が成功したのは、`project-layout` が入った `60456a2`（2026-12-25）である。`/release 0.1.0` の前に、GitHub Actions の `crates.io` を `publish` をオフにして1回動かす。
 
-## 棚卸1の裁定（2026-12-25・main `c06c5d7`）
+## 直接修正候補
 
-- 初回の棚卸。10本の brief は同じ日に、ソースのない同じ `main` をもとに書いたので、brief の中身と crate のひな形を見比べて、規模・触るファイル・モデルを見積もった。規模は、実績のない見込みである。
-- 分割・まとめ・新しい起票はなし。`rule-matching` は30タスクを超えるおそれがあるので、`rule-language` の後に測り直す。
-- `document-model` のリンターが `project-layout` の報告の形式を使うことが分かり、C1 に実装の順番の約束を置いた。
-- 棚卸の後、`project-layout` の要件ディスカッションで分担をサブフォルダの単位に変えた。C1 の「相手の crate は触らない」という約束は取り消し、上の表を直した。
-- 版の区切りは、要件定義の段階1の 1 と 2 を v0.1.0、エディタの段階0を v0.2.0 とした。
-- v0.2.0 の2本は `rule-context` を待つので、C1 の空いた席には入れられない。
+なし。棚卸2で見つけた文書の古い記述3件は、その場で直した（「棚卸2の裁定」）。
+
+## 棚卸2の裁定（2026-12-30・main `d094623`）
+
+- C1 の2本（`project-layout`・`document-model`）が `main` に入った。その後に新しい起票はなく、次のウェーブの見込みも残っていたので、C2 の `rule-language` だけを測り直した。ほかの7本は、棚卸1の見積もりと、完了した2本からの申し送りをそのまま使う。
+- `rule-language` の規模を L（26〜30）に直した。完了した2本の実績（21 と 30）と、`list`・指示の名前の表・`doc/` の修正が加わったことによる。30 以内なので分割しない。
+- 要件定義のモデルは Fable のままとする。注釈ファイルの文法は先例のない公開の書式で、後の全 spec と利用者のファイルが従うためである。
+- C2 は1本だけとする。残りの7本は、直接か間接に `rule-language` を待つ。v0.2.0 の2本も `rule-context` を待つので、割り込みに使えない。
+- その場で直したもの：`structure.md` と `README.md` の `kotomaki-core` の役割に、本文のリンターを足した。`tech.md` の未決定の項目に、Markdown のパーサーは決定済みと書いた。上の「使う技術の候補」も同じように直した。
+- 分割・まとめ・新しい起票はなし。
 
 ## Specs (dependency order)
 
