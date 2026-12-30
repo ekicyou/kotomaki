@@ -401,6 +401,7 @@ crates/kotomaki-rules/
 │   │   ├── mod.rs             # parse_file、parse_line、RuleFile、ParsedLine
 │   │   ├── lexer.rs           # 1行を字句に分ける
 │   │   ├── matching.rs        # マッチの欄を読む
+│   │   ├── cursor.rs          # 欄の字句を順に読む。整数と属性の条件も読む
 │   │   ├── content.rs         # 注釈内容の欄を読む
 │   │   └── directive.rs       # 指定の行を読む
 │   ├── writer.rs              # format_definition、format_directive、append_line、replace_line
@@ -844,7 +845,7 @@ impl RuleSet {
 - `reports` は、読めないファイル、文法の誤り、include の誤り、`@no-inherit` の警告を返す。継承の列によって変わる報告（未定義の名前など）は含まない
 - State: `definitions` の結果を、継承の列を鍵にして持つ。`load` の後は、ファイルを読み直さない
 - 組み込みの層は、読み取った注釈ファイル（`RuleFile`）として `load` に渡す。`rule-matching` が中身を入れるまでは `None` を渡す。`None` のときも、組み込みの名前の一覧にある名前への参照はエラーにならない
-- include の誤り：パスが絶対パスか `\` を含むか `.rules` で終わらなければ `rules/include-path`、ファイルがなければ `rules/include-missing`、取り込みの途中のファイルなら `rules/include-cycle`（`related` に、循環するファイルを取り込みの順に並べる）。どれも include の行に付け、その行を取り込まない
+- include の誤り：パスが絶対パスか `\` か制御文字を含むか `.rules` で終わらなければ `rules/include-path`、ファイルがなければ `rules/include-missing`、取り込みの途中のファイルなら `rules/include-cycle`（`related` に、循環するファイルを取り込みの順に並べる）。どれも include の行に付け、その行を取り込まない
 
 #### Overlay
 
@@ -1037,7 +1038,7 @@ erDiagram
 | `rules/self-reference-without-previous` | エラー | 自分の名前を参照しているが、1つ前の定義がない |
 | `rules/undefined-name` | エラー | 参照した名前の定義がなく、組み込みの名前でもない |
 | `rules/reference-cycle` | エラー | 定義の参照が循環している |
-| `rules/include-path` | エラー | include のパスが絶対パスか、`\` を含むか、`.rules` で終わらない |
+| `rules/include-path` | エラー | include のパスが絶対パスか、`\` か制御文字を含むか、`.rules` で終わらない |
 | `rules/include-missing` | エラー | 取り込み先のファイルがない |
 | `rules/include-cycle` | エラー | 取り込みが循環している |
 | `rules/no-inherit-ineffective` | 警告 | 継承を止める指定が、効かないファイルに書かれている |
