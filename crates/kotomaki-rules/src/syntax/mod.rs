@@ -122,6 +122,16 @@ pub enum Newline {
     Cr,
 }
 
+impl Newline {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Newline::Lf => "\n",
+            Newline::CrLf => "\r\n",
+            Newline::Cr => "\r",
+        }
+    }
+}
+
 /// 注釈ファイルを読む。誤りのある行の後も読み続け、UTF-8 として読めなければ行を1つも返さない。
 pub fn parse_file(path: &ProjectPath, bytes: &[u8]) -> RuleFile {
     let text = match str::from_utf8(bytes) {
@@ -133,17 +143,9 @@ pub fn parse_file(path: &ProjectPath, bytes: &[u8]) -> RuleFile {
     let mut reports = Vec::new();
     let mut newline = Newline::Lf;
     let mut ends_with_newline = false;
-    let mut start = if text.starts_with(BOM) {
-        BOM.len_utf8()
-    } else {
-        0
-    };
-    while start < text.len() {
-        let rest = &text[start..];
-        let found = rest.find(['\n', '\r']);
-        let line = &rest[..found.unwrap_or(rest.len())];
-        let end = start + line.len();
-        let kind = parse_line(line).unwrap_or_else(|problems| {
+    for (range, found) in split_lines(text) {
+        let start = range.start;
+        let kind = parse_line(&text[range.clone()]).unwrap_or_else(|problems| {
             reports.extend(problems.into_iter().map(|problem| {
                 let range = start + problem.range.start..start + problem.range.end;
                 let report = problem.code.report(path.clone(), problem.message);
@@ -153,21 +155,11 @@ pub fn parse_file(path: &ProjectPath, bytes: &[u8]) -> RuleFile {
         });
         lines.push(ParsedLine {
             number: lines.len() + 1,
-            range: index.range(start..end),
+            range: index.range(range),
             kind,
         });
         ends_with_newline = found.is_some();
-        start = end;
-        if ends_with_newline {
-            newline = if text[end..].starts_with("\r\n") {
-                Newline::CrLf
-            } else if text[end..].starts_with('\r') {
-                Newline::Cr
-            } else {
-                Newline::Lf
-            };
-            start += if newline == Newline::CrLf { 2 } else { 1 };
-        }
+        newline = found.unwrap_or(newline);
     }
     sort_reports(&mut reports);
     RuleFile {
@@ -177,6 +169,25 @@ pub fn parse_file(path: &ProjectPath, bytes: &[u8]) -> RuleFile {
         newline,
         ends_with_newline,
     }
+}
+
+/// 行ごとに、先頭の BOM と改行を除いた範囲と、行の終わりの改行を返す。ファイルの終わりの改行の後ろは、行に数えない。
+pub(crate) fn split_lines(text: &str) -> impl Iterator<Item = (Range<usize>, Option<Newline>)> {
+    let mut start = if text.starts_with(BOM) {
+        BOM.len_utf8()
+    } else {
+        0
+    };
+    std::iter::from_fn(move || {
+        let rest = text.get(start..).filter(|rest| !rest.is_empty())?;
+        let length = rest.find(['\n', '\r']).unwrap_or(rest.len());
+        let newline = [Newline::CrLf, Newline::Cr, Newline::Lf]
+            .into_iter()
+            .find(|newline| rest[length..].starts_with(newline.as_str()));
+        let line = start..start + length;
+        start = line.end + newline.map_or(0, |newline| newline.as_str().len());
+        Some((line, newline))
+    })
 }
 
 fn invalid_utf8(path: &ProjectPath, bytes: &[u8], valid_up_to: usize) -> RuleFile {

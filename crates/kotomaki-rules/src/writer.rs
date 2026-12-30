@@ -3,9 +3,9 @@
 use std::ops::Range;
 
 use crate::codes::{INCLUDE_PATH, RuleCode, SYNTAX};
-use crate::model::{Atom, Condition, Definition, Pattern};
+use crate::model::{Atom, Condition, Definition, Name, Pattern};
 use crate::render;
-use crate::syntax::{LineKind, LineProblem, MAX_DEPTH, parse_line};
+use crate::syntax::{LineKind, LineProblem, MAX_DEPTH, Newline, parse_line, split_lines};
 
 /// 書き出しの誤り。
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -13,6 +13,26 @@ pub enum FormatError {
     /// 文法で表せない。理由が1つ以上入る。範囲は、書き出そうとした行の中のバイトの範囲で、
     /// 行を組み立てる前に断ったときは `0..0`。
     NotRepresentable(Vec<LineProblem>),
+}
+
+/// 差し替える行。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct LineTarget<'a> {
+    /// 1 から数える行の番号。`ParsedLine::number` と同じ数え方。
+    pub line: usize,
+    /// その行にあるはずの定義名。
+    pub name: &'a Name,
+}
+
+/// 行を差し替えられない理由。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EditError {
+    /// その番号の行がない。
+    LineNotFound,
+    /// 定義の行ではない。誤りのある行も含む。
+    NotADefinition,
+    /// 別の定義名の行である。
+    NameMismatch,
 }
 
 /// 定義を、正規化した1行にする。
@@ -57,6 +77,36 @@ pub fn format_include(path: &str) -> Result<String, FormatError> {
     match include_path_problem(path) {
         Some(message) => Err(refused(INCLUDE_PATH, range, message.to_owned())),
         None => Ok(line),
+    }
+}
+
+/// 末尾に1行を足す。改行は `text` の最後の改行に合わせ、なければ LF にする。
+///
+/// `line` には、`format_definition` か `format_include` の結果を渡す。
+pub fn append_line(text: &str, line: &str) -> String {
+    let mut newline = Newline::Lf;
+    let mut ended = true;
+    for (_, found) in split_lines(text) {
+        ended = found.is_some();
+        newline = found.unwrap_or(newline);
+    }
+    let newline = newline.as_str();
+    let missing = if ended { "" } else { newline };
+    format!("{text}{missing}{line}{newline}")
+}
+
+/// 1つの定義の行の中身を差し替える。その行の改行と、ほかの行は変えない。
+///
+/// `line` には、`format_definition` か `format_include` の結果を渡す。
+pub fn replace_line(text: &str, target: LineTarget<'_>, line: &str) -> Result<String, EditError> {
+    let at = target.line.checked_sub(1).ok_or(EditError::LineNotFound)?;
+    let (range, _) = split_lines(text).nth(at).ok_or(EditError::LineNotFound)?;
+    match parse_line(&text[range.clone()]) {
+        Ok(LineKind::Definition(read)) if read.definition.name == *target.name => {
+            Ok([&text[..range.start], line, &text[range.end..]].concat())
+        }
+        Ok(LineKind::Definition(_)) => Err(EditError::NameMismatch),
+        _ => Err(EditError::NotADefinition),
     }
 }
 
@@ -284,6 +334,69 @@ mod tests {
             ("a\nb.rules", "制御文字"),
         ] {
             assert_refused(format_include(path), INCLUDE_PATH, hint);
+        }
+    }
+
+    #[test]
+    fn a_line_is_added_at_the_end_with_the_last_line_ending() {
+        for (before, after) in [
+            ("", "NEW\n"),
+            ("a : :", "a : :\nNEW\n"),
+            ("a : :\n", "a : :\nNEW\n"),
+            ("a : :\r\n", "a : :\r\nNEW\r\n"),
+            ("a : :\r", "a : :\rNEW\r"),
+            ("a : :\r\nb : :", "a : :\r\nb : :\r\nNEW\r\n"),
+            ("a : :\r\nb : :\n", "a : :\r\nb : :\nNEW\n"),
+            ("a : :\nb : :\r\nc", "a : :\nb : :\r\nc\r\nNEW\r\n"),
+            ("# x\n\n", "# x\n\nNEW\n"),
+            ("\u{feff}", "\u{feff}NEW\n"),
+            ("\u{feff}a : :", "\u{feff}a : :\nNEW\n"),
+        ] {
+            assert_eq!(append_line(before, "NEW"), after, "{before:?}");
+        }
+    }
+
+    const MIXED: &str = "\u{feff}人物:\"岡本\":  \r\n\
+                         # 人物 : :\n\
+                         \t\r\
+                         @include  \"a.rules\"\r\n\
+                         壊れた行 :\n\
+                         \n\
+                         地名   :   \"東京\"   :\r\
+                         組織 : :";
+
+    fn replace(line: usize, defined: &str) -> Result<String, EditError> {
+        let name = name(defined);
+        replace_line(MIXED, LineTarget { line, name: &name }, "NEW")
+    }
+
+    #[test]
+    fn only_the_content_of_the_target_line_is_replaced() {
+        for (line, defined, old) in [
+            (1, "人物", "人物:\"岡本\":  "),
+            (7, "地名", "地名   :   \"東京\"   :"),
+            (8, "組織", "組織 : :"),
+        ] {
+            assert_eq!(MIXED.matches(old).count(), 1, "{old}");
+            assert_eq!(replace(line, defined), Ok(MIXED.replace(old, "NEW")));
+        }
+    }
+
+    #[test]
+    fn a_line_that_is_not_the_definition_is_not_replaced() {
+        for line in [0, 9, usize::MAX] {
+            assert_eq!(replace(line, "人物"), Err(EditError::LineNotFound));
+        }
+        for line in 2..=6 {
+            let result = replace(line, "人物");
+            assert_eq!(result, Err(EditError::NotADefinition), "{line}");
+        }
+        assert_eq!(replace(7, "人物"), Err(EditError::NameMismatch));
+
+        let a = name("a");
+        for (text, line) in [("", 1), ("\u{feff}", 1), ("a : :\n", 2)] {
+            let result = replace_line(text, LineTarget { line, name: &a }, "NEW");
+            assert_eq!(result, Err(EditError::LineNotFound), "{text:?}");
         }
     }
 }
