@@ -87,6 +87,7 @@ graph TB
         Syntax[syntax]
         RegexScope[regex scope]
         Model[model]
+        Render[render]
         Writer[writer]
         Source[source]
         RuleSet[ruleset]
@@ -108,6 +109,9 @@ graph TB
     RuleSet --> Syntax
     Overlay --> Model
     Syntax --> Model
+    Syntax --> Render
+    Writer --> Render
+    Render --> Model
     Syntax --> RegexScope
     Writer --> Syntax
     Writer --> Model
@@ -122,7 +126,7 @@ graph TB
 **Architecture Integration**:
 
 - **選んだ形**：1つの crate の中を、モデル → 読み取り → 書き出し、読み込み元 → ファイルの集まり → 重ね合わせ、の向きに分ける。`research.md` の案 A である
-- **依存の向き**：`codes` → `model` → `regex_scope` → `syntax` → `writer` → `source` → `overlay` → `ruleset`。右の層は左の層だけを使う。逆向きの参照は誤りとして扱う
+- **依存の向き**：`codes` → `model` → `render` → `regex_scope` → `syntax` → `writer` → `source` → `overlay` → `ruleset`。右の層は左の層だけを使う。逆向きの参照は誤りとして扱う
 - **境界**：`syntax` と `writer` は文字列だけを扱い、ファイルを読まない。ファイルを読むのは `source` だけである。`overlay` は、読み取った結果と継承の列だけから定義の一覧を作る
 - **残す既存の形**：`Check = fn(&Project) -> Vec<Report>`、`CHECKS` への1行の登録、`sort_reports` の順、`//!` と公開の項目の1行目を日本語で書く決まり
 - **新しい部品の理由**：`RuleSource` は、ファイルを読む処理を差し替える口である。テストはメモリの上の実装を使い、`lsp-server` は保存前の文字列を渡す
@@ -255,6 +259,7 @@ WS         ::= #x20 | #x9
 - 近接（あいだが N 文字以内）は、`any{0,N}` をあいだに置いて書く
 - 本文の属性は、組み込みの定義 `body.attr`（その箇所だけの属性の付いた範囲）と `body.word`（語の宣言で宣言された語）の参照に、属性の条件を付けて書く（`body.word[分類="人物"]`）
 - ブロックの全体は、組み込みの定義 `body.block` で書く（`body.block block=heading level=2`）
+- 括弧の入れ子は 250 段までとする。超えた行は `rules/syntax` のエラーにする（正規表現の入れ子の上限と同じ値。どんな入力でも読み取りが止まらないようにするため）
 - 同じラベルを2回付けるとエラーにする。繰り返しの中の部品にラベルを付けるとエラーにする（どの回の範囲かが決まらない）。選択の枝の中のラベルは、その枝が一致したときだけ範囲を持つ
 - 一致の後ろに何が続くかを条件にする記法は持たない。並びに書き、効果を付ける部品にラベルを付ける
 
@@ -380,7 +385,7 @@ line_start_prohibited : line_start_prohibited not-in=("ー" | "ッ") :
 
 ```
 crates/kotomaki-rules/
-├── Cargo.toml                 # 依存に kotomaki-core と regex-syntax を足す
+├── Cargo.toml                 # 依存の3つの crate と kotomaki-core、テスト用の tempfile を足す
 ├── src/
 │   ├── lib.rs                 # 公開の入口
 │   ├── codes.rs               # rules/… の種別と重さの表、報告を作る関数
@@ -390,6 +395,7 @@ crates/kotomaki-rules/
 │   │   ├── condition.rs       # Condition と値の型、キーの表
 │   │   ├── content.rs         # Content、Instruction、Info
 │   │   └── names.rs           # 予約語と、組み込みの定義の名前の一覧
+│   ├── render.rs              # 構文木を正規化した1行に組み立てる（確かめない。非公開）
 │   ├── regex_scope.rs         # 正規表現の範囲の確認
 │   ├── syntax/
 │   │   ├── mod.rs             # parse_file、parse_line、RuleFile、ParsedLine
@@ -723,6 +729,7 @@ pub fn parse_file(path: &ProjectPath, bytes: &[u8]) -> RuleFile;
 pub fn parse_line(line: &str) -> Result<LineKind, Vec<LineProblem>>;
 
 pub struct RuleFile {
+    pub text: String,                      // 読んだ中身（BOM を含む）。範囲を位置に直すときに使う
     pub lines: Vec<ParsedLine>,
     pub reports: Vec<Report>,
     pub newline: Newline,                  // ファイルの最後の改行。なければ Lf
@@ -741,14 +748,16 @@ pub struct IncludeLine { pub path: String, pub path_range: Range<usize> }
 pub struct DefinitionLine {
     pub definition: Definition,
     pub fields: FieldRanges,               // 定義名・マッチ・注釈内容の、行の中のバイトの範囲
+    pub uses: Vec<Range<usize>>,           // 使っている名前の、行の中のバイトの範囲。Definition::references() と同じ順
     pub canonical: bool,
 }
 pub struct LineProblem { pub code: RuleCode, pub range: Range<usize>, pub message: String }
 pub enum Newline { Lf, CrLf, Cr }
 ```
 
+- `overlay` は、`ParsedLine::range` の始まりに `fields` と `uses` の範囲を足し、`RuleFile::text` の `LineIndex` で `TextRange` に直す。`Definition` は位置を持たないままである
 - Preconditions: `parse_line` の `line` は改行を含まない
-- Postconditions: `parse_file` は、UTF-8 として読めなければ `lines` を空にし、`rules/invalid-utf8` を1つ返す。`reports` は `sort_reports` の順である。`canonical` は、`format_definition` の結果が行と同じときだけ真になる
+- Postconditions: `parse_file` は、UTF-8 として読めなければ `text` と `lines` を空にし、`rules/invalid-utf8` を1つ返す。`reports` は `sort_reports` の順である。`canonical` は、`render` の結果（`format_definition` が返す行と同じ）が行と同じときだけ真になる
 - Invariants: 同じバイト列からは、同じ結果を返す
 
 **Implementation Notes**
@@ -777,7 +786,8 @@ pub enum FormatError { NotRepresentable(Vec<LineProblem>) }
 pub enum EditError { LineNotFound, NotADefinition, NameMismatch }
 ```
 
-- `format_definition` は、行を作った後に `parse_line` で読み、渡された定義と等しいかを比べる。読めないか、違う定義になれば `NotRepresentable` を返す（指示の値の形の誤り、範囲の外の正規表現、空の文字列の部品など）
+- 行を組み立てる処理は、非公開の `render` に置く。`syntax` は `canonical` を求めるために `render` だけを使い、`writer` を使わない（`syntax` と `writer` が互いに呼び合う形を避ける）
+- `format_definition` は、`render` で行を作った後に `parse_line` で読み、渡された定義と等しいかを比べる。読めないか、違う定義になれば `NotRepresentable` を返す（指示の値の形の誤り、範囲の外の正規表現、空の文字列の部品など）
 - `append_line` は、`text` の最後の改行と同じ改行で行を足す。`text` に改行が1つもなければ LF を使う。`text` が改行で終わっていなければ、先に改行を補う。空の `text` には、行と LF だけを書く
 - `replace_line` は、`target.line` の行が `target.name` の定義であるときだけ、その行の中身を差し替える。その行の改行と、ほかの行のバイトは変えない。そうでなければ `text` を変えずにエラーを返す
 - どの関数もファイルを読み書きしない。ファイルに書くのは利用する側である（`kotomaki` のコマンドは、プロジェクトのファイルを変えない約束を保つ）
@@ -877,8 +887,8 @@ impl DefinitionList { pub fn effective(&self, name: &str) -> Option<&Entry>; }
 - `Origin::file` は、組み込みの層の定義では `None` になる。`FieldTextRanges` は、定義名・マッチ・注釈内容の、ファイルの中の範囲（`TextRange`）である
 - `EntryState::Disabling` は、マッチと注釈内容の両方が空の定義である。その名前の最後の定義が `Disabling` なら、その名前への参照は `Target::Nothing` になる
 - 自分の名前の参照は `previous` を指す。`previous` が `Disabling` なら `Target::Nothing` になる。`previous` がないときは、その名前が組み込みの名前の一覧にあり、組み込みの層が渡されていなければ `Target::BuiltinWithoutBody`、そうでなければ `rules/self-reference-without-previous` になる（`line_start_prohibited : line_start_prohibited not-in=("ー" | "ッ") :` が、中身が入る前からエラーにならない）
-- `evaluable` は、その定義に未定義の名前・前のない自分の名前・循環のどれかがあるとき、または `evaluable` が偽の定義を参照しているときに偽になる
-- 報告：`rules/undefined-name`（参照の位置）、`rules/reference-cycle`（循環に入る定義ごとに1つ。`related` に、循環する定義を参照の順に並べる）、`rules/self-reference-without-previous`
+- `evaluable` は、その定義に未定義の名前・前のない自分の名前・循環・引き継いだ属性が指すラベルの欠けのどれかがあるとき、または `evaluable` が偽の定義を参照しているときに偽になる
+- 報告：`rules/undefined-name`（参照の位置）、`rules/reference-cycle`（循環に入る定義ごとに1つ。`related` に、循環する定義を参照の順に並べる）、`rules/self-reference-without-previous`、`rules/label-unknown`（引き継いだ属性が指すラベルが、この定義のマッチにないとき。引き継ぎの名前の位置）
 - 値がぶつかったときの判定はしない。`layer`・`kind`・`priority` を返すだけである
 - 並びはすべて、重ねた順か `BTreeMap` の順で決める。`HashMap` の順に頼らない
 
@@ -905,7 +915,7 @@ pub enum ResolveError { Absolute, Backslash, Missing }
 
 - `BlockKind::NAMES` は、`name()` が返す名前のすべてである。テストで、どの種類の `name()` も `NAMES` にあることを確かめる
 - `inherited_rules` は、列挙で見つかった `_kotomaki.rules` を、パスの順に返す。本文のファイルがないフォルダのものも含む
-- `resolve_file` は、`edition_layers.rs` の `find_file` を、起点のフォルダを受け取る形に広げたものである。フォルダの一覧にある名前だけをつなぐので、リンク、フォルダ、大文字と小文字だけが違う名前は `Missing` になる。出力の設定のパスは、根を起点にして同じ関数を通す（出力の設定では、`Absolute` と `Backslash` を今までどおり `layout/edition-path-absolute` に、`Missing` を `layout/edition-file-missing` にし、報告の文は変えない）
+- `resolve_file` は、`edition_layers.rs` の `find_file` を、起点のフォルダを受け取る形に広げたものである。フォルダの一覧にある名前だけをつなぐので、リンク、フォルダ、大文字と小文字だけが違う名前は `Missing` になる。出力の設定のパスは、根を起点にして同じ関数を通す（出力の設定では、今までどおり `Absolute` を `layout/edition-path-absolute` に、`Backslash` と `Missing` を `layout/edition-file-missing` にし、報告の文は変えない。絶対パスかを先に調べるので、`\` で始まるパスは `Absolute` になる）
 
 ### kotomaki
 
@@ -921,7 +931,7 @@ pub enum ResolveError { Absolute, Backslash, Missing }
 - Trigger: `kotomaki check`。`CHECKS` に `rules::check` を足す。型は `fn(&Project) -> Vec<Report>` のままである
 - Input: すべての出力の設定の注釈ファイルを入口に足して `RuleSet::load` を呼ぶ。組み込みの層は渡さない（`rule-matching` が入るまで）
 - Output: `RuleSet::reports` と、継承の列ごとの `DefinitionList::reports` を合わせる。継承の列は、本文のファイルごとに、出力の設定なしと、出力の設定のそれぞれについて作る。同じ列は1度だけ調べる
-- 種別・パス・範囲・説明が同じ報告は1つにする。継承の列によって変わる報告（`rules/undefined-name`・`rules/reference-cycle`・`rules/self-reference-without-previous`）には、その誤りが起きる最初の本文のファイルを `related` に1つ付ける（本文の順、出力の設定なしが先）
+- 種別・パス・範囲・説明が同じ報告は1つにする。継承の列によって変わる報告（`rules/undefined-name`・`rules/reference-cycle`・`rules/self-reference-without-previous`・重ね合わせの `rules/label-unknown`）には、その誤りが起きる最初の本文のファイルを `related` に1つ付ける（本文の順、出力の設定なしが先）
 - 本文のファイルがないフォルダの `_kotomaki.rules` は、文法と include だけを検査する。重ねる列がないので、名前の解決は調べない
 - Idempotency: ファイルを変えない。同じ入力から同じ報告を返す
 
