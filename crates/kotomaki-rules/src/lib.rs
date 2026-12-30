@@ -1,4 +1,11 @@
-//! 言巻（kotomaki）の注釈ルールの評価エンジン。
-//!
-//! 本文の範囲を選び、クラス・ルビ・縦中横などを付けるルールを評価する。
-//! 開発中で、まだ機能はない。
+//! 言巻（kotomaki）の注釈ルールの文法を受け持ち、読み取り・重ね合わせ・書き出しをする。
+
+pub mod codes;
+pub mod model;
+pub mod overlay;
+pub mod regex_scope;
+mod render;
+pub mod ruleset;
+pub mod source;
+pub mod syntax;
+pub mod writer;

@@ -7,7 +7,7 @@
 > - 仕様書と利用者向けの文書は、要件 1 と要件 14 の成果物なので、タスクに含める。
 > - どのタスクも、作った処理の単体テストを同じタスクの中で書く。
 
-- [ ] 1. 土台：依存と crate の形を整える
+- [x] 1. 土台：依存と crate の形を整える
   - ワークスペースの依存に `kotomaki-rules` を版つきで足し、`kotomaki` の依存に加える。`kotomaki-rules` に、設計の「Technology Stack」の表の依存と機能、テスト用の `tempfile` を加える
   - `kotomaki-rules` に、設計のファイル構成どおりのモジュールを宣言し、中身のない形で置く。crate の見出しの説明を、注釈の文法を受け持つ crate に直す
   - 完了の状態：`cargo build --workspace --locked` が通り、`cargo tree -p kotomaki-rules -e normal --depth 1` の依存が、`kotomaki-core` と設計の3つの crate だけになる

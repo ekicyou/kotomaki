@@ -15,3 +15,4 @@ keywords = ["typesetting", "japanese", "ruby", "vertical-writing", "annotation"]
 
 [workspace.dependencies]
 kotomaki-core = { path = "crates/kotomaki-core", version = "0.0.3" }
+kotomaki-rules = { path = "crates/kotomaki-rules", version = "0.0.3" }
