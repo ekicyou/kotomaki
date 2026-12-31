@@ -3,15 +3,15 @@
 #![allow(dead_code)]
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::iter;
 
-use crate::model::Repeat;
+use crate::model::{Name, Repeat};
 use crate::normalize::{Folds, Stream};
 use crate::overlay::EntryId;
 
 use super::literals::StreamKey;
-use super::pattern::{Leaf, Node};
+use super::pattern::{Leaf, Node, ReferenceId};
 use super::positions::{PositionSet, run_ends_from, run_starts};
 use super::regex::Regex;
 
@@ -37,6 +37,58 @@ pub(super) struct Search<'a> {
     pub references: &'a [Cow<'a, [Span]>],
 }
 
+/// 1つの一致の中の、範囲を持つラベル。
+#[derive(Debug)]
+pub(super) struct Label<'n> {
+    pub label: &'n Name,
+    pub span: Span,
+    /// 部品の中の参照が一致した領域。前から順。
+    pub used: Vec<Used>,
+}
+
+/// 参照が一致した領域。
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Used {
+    /// `Search::references` の中の、参照の `at` 番目の領域。
+    Region { reference: ReferenceId, at: usize },
+    /// 組み込みの文字クラスの、`at` 番目の1文字。
+    Unit { class: EntryId, at: u32 },
+}
+
+/// 1つの参照だけで一致の全体を覆える領域。すべての枝から集める。
+pub(super) struct SameRanges<'a> {
+    /// 範囲の昇順に並ぶ。
+    regions: Vec<SameRange>,
+    /// 繰り返しの付いていない、組み込みの文字クラスの参照。
+    classes: Vec<&'a PositionSet>,
+}
+
+/// 1つの参照だけで一致の全体を覆う領域。
+#[derive(Debug)]
+pub(super) struct SameRange {
+    span: Span,
+    pub reference: ReferenceId,
+    /// `Search::references` の中の、参照の何番目の領域か。
+    pub at: usize,
+    repeated: bool,
+}
+
+impl SameRanges<'_> {
+    /// 一致と範囲の等しい領域。同じ領域が、別の参照として2回以上入ることがある。組み込みの文字クラスは入れない。
+    pub fn regions(&self, span: Span) -> &[SameRange] {
+        let first = self.regions.partition_point(|region| region.span < span);
+        let same = &self.regions[first..];
+        &same[..same.partition_point(|region| region.span == span)]
+    }
+
+    /// 繰り返しの付いていない参照の領域に、一致と範囲の等しいものがあるか。組み込みの文字クラスの1文字も数える。
+    pub fn has_unrepeated(&self, span: Span) -> bool {
+        let (start, end) = span;
+        self.regions(span).iter().any(|region| !region.repeated)
+            || end == start + 1 && self.classes.iter().any(|units| units.contains(start))
+    }
+}
+
 /// 照合の木に、このブロックでの範囲の一覧と文字の集合を結び付けたもの。
 enum Part<'a> {
     /// すべての枝の範囲。始まり、終わりの昇順に並ぶ。
@@ -59,7 +111,11 @@ enum Part<'a> {
         repeat: Repeat,
     },
     /// 繰り返しの入れ子。
-    Nested(Relation),
+    Nested {
+        relation: Relation,
+        /// 繰り返す部品。一致を部品に分けるときだけ持つ。
+        part: Option<Box<Part<'a>>>,
+    },
 }
 
 /// 部品1つが一致しうる、すべての範囲。
@@ -187,6 +243,13 @@ impl Relation {
         joined
     }
 
+    /// この部品か `other` に一致する範囲。
+    fn or(mut self, other: &Self) -> Self {
+        self.empty |= other.empty;
+        self.add(other);
+        self
+    }
+
     /// 部品を `repeat` の回数だけ並べた部品に一致する範囲。
     fn repeated(mut self, repeat: Repeat) -> Self {
         let min = if self.empty { 0 } else { repeat.min };
@@ -249,18 +312,20 @@ impl Relation {
 }
 
 impl<'a> Search<'a> {
-    /// 最も左で最も長い一致を、前の一致の終わりから順に探してすべて返す。空の範囲は一致としない。
+    /// 最も左で最も長い一致を、前の一致の終わりから順に探してすべて返す。
+    ///
+    /// 空の範囲は、文字のない本文で、範囲の等しい領域があるときだけ一致とする。
     pub fn matches(&self, node: &Node) -> Vec<Span> {
         let mut found = Vec::new();
         if !self.can_match(node) {
             return found;
         }
-        let part = self.part(node);
+        let part = self.part(node, false);
         let mut from = 0;
         for start in self.starts(&part, &PositionSet::full(self.len)).iter() {
             if start >= from
                 && let Some(&end) = self.ends(&part, &[start]).last()
-                && end > start
+                && (end > start || self.len == 0 && !self.same_ranges(node).regions.is_empty())
             {
                 found.push((start, end));
                 from = end;
@@ -269,9 +334,191 @@ impl<'a> Search<'a> {
         found
     }
 
+    /// `node` の一致ごとに、部品への分け方を1つに決め、範囲を持つラベルを、書いた順に返す。
+    pub fn labels<'n>(&self, node: &'n Node, matches: &[Span]) -> Vec<Vec<Label<'n>>> {
+        if matches.is_empty() || !has_result(node, false) {
+            return matches.iter().map(|_| Vec::new()).collect();
+        }
+        let part = self.part(node, true);
+        let labels = matches.iter().map(|&span| {
+            let mut divided = Divided::default();
+            self.divide(node, &part, span, false, &mut divided);
+            divided.labels
+        });
+        labels.collect()
+    }
+
+    /// `node` の一致の全体を、1つの参照だけで覆える領域。
+    pub fn same_ranges(&self, node: &Node) -> SameRanges<'a> {
+        let mut found = SameRanges {
+            regions: Vec::new(),
+            classes: Vec::new(),
+        };
+        self.add_same_ranges(node, false, &mut found);
+        let key = |region: &SameRange| (region.span, region.reference.0, region.at);
+        found.regions.sort_unstable_by_key(key);
+        found
+    }
+
+    fn add_same_ranges(&self, node: &Node, repeated: bool, found: &mut SameRanges<'a>) {
+        match node {
+            Node::Spans(leaves) => {
+                for &leaf in leaves {
+                    let Leaf::Reference(reference) = leaf else {
+                        continue;
+                    };
+                    let spans = self.spans(leaf).iter().enumerate();
+                    found.regions.extend(spans.map(|(at, &span)| SameRange {
+                        span,
+                        reference,
+                        at,
+                        repeated,
+                    }));
+                }
+            }
+            Node::Regex(_) => {}
+            Node::Class { class, repeat } => {
+                if !repeated && *repeat == ONCE {
+                    found.classes.push(&self.classes[class]);
+                }
+            }
+            Node::Sequence(nodes) => {
+                let mut filled = nodes.iter().filter(|node| !self.matches_empty(node));
+                match (filled.next(), filled.next()) {
+                    (None, _) => {
+                        for node in nodes {
+                            self.add_same_ranges(node, repeated, found);
+                        }
+                    }
+                    (Some(node), None) => self.add_same_ranges(node, repeated, found),
+                    (Some(_), Some(_)) => {}
+                }
+            }
+            Node::Choice(nodes) => {
+                for node in nodes {
+                    self.add_same_ranges(node, repeated, found);
+                }
+            }
+            Node::Repeat { node, repeat, .. } => {
+                if repeat.max != Some(0) && (repeat.min <= 1 || self.matches_empty(node)) {
+                    self.add_same_ranges(node, true, found);
+                }
+            }
+            Node::Labelled { node, .. } => self.add_same_ranges(node, repeated, found),
+        }
+    }
+
+    /// 範囲が `span` の部品を分け、ラベルと、ラベルの中の参照の領域を `found` に足す。
+    fn divide<'n>(
+        &self,
+        node: &'n Node,
+        part: &Part,
+        span: Span,
+        in_label: bool,
+        found: &mut Divided<'n>,
+    ) {
+        let (start, end) = span;
+        if start == end || !has_result(node, in_label) {
+            return;
+        }
+        match (node, part) {
+            (Node::Labelled { label, node }, part) => {
+                let first = found.used.len();
+                self.divide(node, part, span, true, found);
+                let used = found.used[first..].to_vec();
+                found.labels.push(Label { label, span, used });
+            }
+            (Node::Spans(leaves), _) => {
+                let mut places = leaves.iter().filter_map(|&leaf| {
+                    let spans = self.spans(leaf);
+                    let at = spans.partition_point(|other| *other < span);
+                    (spans.get(at) == Some(&span)).then_some((leaf, at))
+                });
+                if let Some((Leaf::Reference(reference), at)) = places.next() {
+                    found.used.push(Used::Region { reference, at });
+                }
+            }
+            (&Node::Class { class, .. }, _) => {
+                let units = (start..end).map(|at| Used::Unit { class, at });
+                found.used.extend(units);
+            }
+            (Node::Sequence(nodes), Part::Sequence(parts)) => {
+                let count = nodes.len() as u32;
+                let cuts = self.cuts(|at| &parts[at].1, count, Some(count), span);
+                for ((node, (_, part)), cut) in nodes.iter().zip(parts).zip(cuts.windows(2)) {
+                    self.divide(node, part, (cut[0], cut[1]), in_label, found);
+                }
+            }
+            (Node::Choice(nodes), Part::Choice(parts)) => {
+                let mut branches = nodes.iter().zip(parts);
+                let branch = branches
+                    .find(|(_, part)| self.ends(part, &[start]).binary_search(&end).is_ok());
+                let (node, part) = branch.expect("一致した範囲の枝がある");
+                self.divide(node, part, span, in_label, found);
+            }
+            (
+                Node::Repeat { node, repeat, .. },
+                Part::Repeat { part, .. }
+                | Part::Nested {
+                    part: Some(part), ..
+                },
+            ) => {
+                let min = if self.matches_empty(node) {
+                    0
+                } else {
+                    repeat.min
+                };
+                // 1回に1文字以上進むので、範囲の長さ以上の上限は、ないのと同じになる。
+                let max = repeat.max.filter(|&max| max < end - start);
+                for cut in self.cuts(|_| part, min, max, span).windows(2) {
+                    self.divide(node, part, (cut[0], cut[1]), in_label, found);
+                }
+            }
+            _ => unreachable!("部品は木と同じ形をしている"),
+        }
+    }
+
+    /// `min` 個以上、`max` 個以下の部品の並びで `span` を分けた、境の位置。前の部品から順に最も長くする。
+    fn cuts<'p>(
+        &self,
+        part: impl Fn(usize) -> &'p Part<'p>,
+        min: u32,
+        max: Option<u32>,
+        (start, end): Span,
+    ) -> Vec<u32> {
+        let mut cuts = vec![start];
+        // 境ごとの、まだ試していない次の境。昇順に並ぶ。
+        let mut rests: Vec<Vec<u32>> = Vec::new();
+        // 同じ数の部品で同じ位置に来れば、先も同じになる。もう一度来るのは、前に終わりへ届かなかったときだけである。
+        let mut tried = HashSet::new();
+        loop {
+            let at = cuts[cuts.len() - 1];
+            let count = rests.len() as u32;
+            if at == end && count >= min {
+                return cuts;
+            }
+            let state = if max.is_some() { count } else { count.min(min) };
+            let mut next = Vec::new();
+            if max.is_none_or(|max| count < max) && tried.insert((state, at)) {
+                next = self.ends(part(count as usize), &[at]);
+                next.truncate(next.partition_point(|&next| next <= end));
+            }
+            rests.push(next);
+            loop {
+                let rest = rests.last_mut().expect("一致した範囲には、分け方がある");
+                if let Some(next) = rest.pop() {
+                    cuts.push(next);
+                    break;
+                }
+                rests.pop();
+                cuts.pop();
+            }
+        }
+    }
+
     /// 条件の値の部品が一致しうる、空でないすべての範囲を、始まりごとに、終わりを昇順に並べて返す。
     pub fn all_ranges(&self, node: &Node) -> impl Iterator<Item = (u32, Vec<u32>)> {
-        let part = self.can_match(node).then(|| self.part(node));
+        let part = self.can_match(node).then(|| self.part(node, false));
         part.into_iter().flat_map(move |part| {
             let starts = self.starts(&part, &PositionSet::full(self.len));
             let starts: Vec<u32> = starts.iter().collect();
@@ -303,7 +550,8 @@ impl<'a> Search<'a> {
         }
     }
 
-    fn part(&self, node: &Node) -> Part<'a> {
+    /// `keep` が真なら、入れ子の繰り返しにも、繰り返す部品を残す。
+    fn part(&self, node: &Node, keep: bool) -> Part<'a> {
         match node {
             Node::Spans(leaves) => Part::Spans(match leaves[..] {
                 [leaf] => Cow::Borrowed(self.spans(leaf)),
@@ -330,7 +578,7 @@ impl<'a> Search<'a> {
             Node::Sequence(nodes) => {
                 let mut rest = PositionSet::full(self.len);
                 let parts = nodes.iter().rev().map(|node| {
-                    let part = self.part(node);
+                    let part = self.part(node, keep);
                     rest = self.starts(&part, &rest);
                     (rest.clone(), part)
                 });
@@ -338,17 +586,30 @@ impl<'a> Search<'a> {
                 parts.reverse();
                 Part::Sequence(parts)
             }
-            Node::Choice(nodes) => Part::Choice(nodes.iter().map(|node| self.part(node)).collect()),
-            Node::Repeat { nested: true, .. } => Part::Nested(self.relation(node)),
+            Node::Choice(nodes) => {
+                Part::Choice(nodes.iter().map(|node| self.part(node, keep)).collect())
+            }
+            Node::Repeat {
+                node: inner,
+                repeat,
+                nested: true,
+            } => {
+                let part = keep.then(|| Box::new(self.part(inner, keep)));
+                let relation = match &part {
+                    Some(part) => self.part_relation(part).repeated(*repeat),
+                    None => self.relation(node),
+                };
+                Part::Nested { relation, part }
+            }
             Node::Repeat { node, repeat, .. } => {
-                let part = Box::new(self.part(node));
+                let part = Box::new(self.part(node, keep));
                 let mut repeat = *repeat;
-                if self.matches_empty(&part) {
+                if self.matches_empty(node) {
                     repeat.min = 0;
                 }
                 Part::Repeat { part, repeat }
             }
-            Node::Labelled { node, .. } => self.part(node),
+            Node::Labelled { node, .. } => self.part(node, keep),
         }
     }
 
@@ -356,13 +617,9 @@ impl<'a> Search<'a> {
     fn relation(&self, node: &Node) -> Relation {
         match node {
             Node::Sequence(nodes) | Node::Choice(nodes) => {
-                let join = |mut left: Relation, right: Relation| match node {
+                let join = |left: Relation, right: Relation| match node {
                     Node::Sequence(_) => left.then(&right),
-                    _ => {
-                        left.empty |= right.empty;
-                        left.add(&right);
-                        left
-                    }
+                    _ => left.or(&right),
                 };
                 // 大きい部品から求めると、途中の結果を同時に持つ数が、木の深さでなく、大きさの対数で済む。
                 let largest = (0..nodes.len()).max_by_key(|&at| size(&nodes[at]));
@@ -378,19 +635,38 @@ impl<'a> Search<'a> {
             }
             Node::Repeat { node, repeat, .. } => self.relation(node).repeated(*repeat),
             Node::Labelled { node, .. } => self.relation(node),
+            Node::Spans(_) | Node::Regex(_) | Node::Class { .. } => {
+                self.part_relation(&self.part(node, false))
+            }
+        }
+    }
+
+    fn part_relation(&self, part: &Part) -> Relation {
+        match part {
+            Part::Sequence(parts) => {
+                let relations = parts.iter().rev().map(|(_, part)| self.part_relation(part));
+                let joined = relations.reduce(|rest, first| first.then(&rest));
+                joined.expect("子は2つ以上ある")
+            }
+            Part::Choice(parts) => {
+                let relations = parts.iter().map(|part| self.part_relation(part));
+                let joined = relations.reduce(|found, more| found.or(&more));
+                joined.expect("子は2つ以上ある")
+            }
+            Part::Repeat { part, repeat } => self.part_relation(part).repeated(*repeat),
+            Part::Nested { relation, .. } => relation.clone(),
             // 終わりを1つずつ入れると、長さの2乗の回数になる。
-            Node::Class { class, repeat } if repeat.max.is_none() => {
+            Part::Class { units, repeat } if repeat.max.is_none() => {
                 let mut once = Relation::new(self.len);
-                for at in self.classes[class].iter() {
+                for at in units.iter() {
                     once.ends[at as usize].insert(at + 1);
                 }
                 once.repeated(*repeat)
             }
-            Node::Spans(_) | Node::Regex(_) | Node::Class { .. } => {
-                let part = self.part(node);
+            Part::Spans(_) | Part::Regex { .. } | Part::Class { .. } => {
                 let mut found = Relation::new(self.len);
-                for start in self.starts(&part, &PositionSet::full(self.len)).iter() {
-                    for end in self.ends(&part, &[start]) {
+                for start in self.starts(part, &PositionSet::full(self.len)).iter() {
+                    for end in self.ends(part, &[start]) {
                         if start == end {
                             found.empty = true;
                         } else {
@@ -403,15 +679,22 @@ impl<'a> Search<'a> {
         }
     }
 
-    fn matches_empty(&self, part: &Part) -> bool {
-        match part {
-            Part::Spans(spans) => self.len == 0 && !spans.is_empty(),
+    fn matches_empty(&self, node: &Node) -> bool {
+        match node {
+            Node::Spans(leaves) => {
+                self.len == 0 && leaves.iter().any(|&leaf| !self.spans(leaf).is_empty())
+            }
             // 本文の終わりから始まる一致は、空の範囲だけである。
-            Part::Regex { starts, .. } => starts.contains(self.len),
-            Part::Class { repeat, .. } | Part::Repeat { repeat, .. } => repeat.min == 0,
-            Part::Sequence(parts) => parts.iter().all(|(_, part)| self.matches_empty(part)),
-            Part::Choice(parts) => parts.iter().any(|part| self.matches_empty(part)),
-            Part::Nested(relation) => relation.empty,
+            Node::Regex(id) => {
+                let regex = &self.regexes[id.0 as usize];
+                let ends = regex.ends(&self.streams[&(self.folds, false)], self.len);
+                !ends.is_empty()
+            }
+            Node::Class { repeat, .. } => repeat.min == 0,
+            Node::Sequence(nodes) => nodes.iter().all(|node| self.matches_empty(node)),
+            Node::Choice(nodes) => nodes.iter().any(|node| self.matches_empty(node)),
+            Node::Repeat { node, repeat, .. } => repeat.min == 0 || self.matches_empty(node),
+            Node::Labelled { node, .. } => self.matches_empty(node),
         }
     }
 
@@ -450,7 +733,7 @@ impl<'a> Search<'a> {
                 found
             }
             Part::Repeat { part, repeat } => self.repeat_starts(part, *repeat, ends),
-            Part::Nested(relation) => {
+            Part::Nested { relation, .. } => {
                 let mut found = if relation.empty {
                     ends.clone()
                 } else {
@@ -549,7 +832,7 @@ impl<'a> Search<'a> {
                 }
             }
             Part::Repeat { part, repeat } => return self.repeat_ends(part, *repeat, starts),
-            Part::Nested(relation) => {
+            Part::Nested { relation, .. } => {
                 let mut found = Ends::new(starts.first().copied().unwrap_or_default());
                 for &start in starts {
                     if relation.empty {
@@ -594,6 +877,35 @@ impl<'a> Search<'a> {
     }
 }
 
+/// 1つの一致を部品に分けた結果。
+#[derive(Default)]
+struct Divided<'n> {
+    labels: Vec<Label<'n>>,
+    /// ラベルの中の参照の領域。
+    used: Vec<Used>,
+}
+
+/// 部品の中に、ラベルか、ラベルの中の参照があるか。
+fn has_result(node: &Node, in_label: bool) -> bool {
+    match node {
+        Node::Labelled { .. } => true,
+        Node::Spans(leaves) => {
+            in_label && leaves.iter().any(|leaf| matches!(leaf, Leaf::Reference(_)))
+        }
+        Node::Regex(_) => false,
+        Node::Class { .. } => in_label,
+        Node::Sequence(nodes) | Node::Choice(nodes) => {
+            nodes.iter().any(|node| has_result(node, in_label))
+        }
+        Node::Repeat { node, .. } => has_result(node, in_label),
+    }
+}
+
+const ONCE: Repeat = Repeat {
+    min: 1,
+    max: Some(1),
+};
+
 /// 部品の数。
 fn size(node: &Node) -> usize {
     match node {
@@ -609,7 +921,7 @@ mod tests {
     use std::fmt;
 
     use super::super::pattern::{Collector, Parts, Translated, is_class};
-    use super::super::plan::plan;
+    use super::super::plan::{is_placeholder, plan};
     use super::super::testing::{entry_id, load};
     use super::*;
     use crate::normalize::UnitText;
@@ -627,7 +939,18 @@ mod tests {
     struct Found {
         matches: HashMap<EntryId, Vec<Span>>,
         values: HashMap<EntryId, Vec<Vec<Span>>>,
+        labels: HashMap<EntryId, Vec<Labels>>,
+        same: HashMap<EntryId, Vec<Same>>,
     }
+
+    /// 名前と範囲。
+    type Named = (String, Span);
+
+    /// 1つの一致の、ラベルごとの範囲と、部品の中の参照の領域。
+    type Labels = Vec<(Named, Vec<Named>)>;
+
+    /// 1つの一致の、範囲の等しい領域を持つ定義の名前と、その中に繰り返しの付いていない参照があるか。
+    type Same = (BTreeSet<String>, bool);
 
     impl Rules {
         fn new(rules: &str) -> Self {
@@ -670,6 +993,12 @@ mod tests {
             let mut found = Found {
                 matches: HashMap::new(),
                 values: HashMap::new(),
+                labels: HashMap::new(),
+                same: HashMap::new(),
+            };
+            let name = |id: EntryId| {
+                let entry = &self.list.entries[id.0 as usize];
+                entry.definition.definition.name.as_str().to_owned()
             };
             for id in &self.order {
                 let translated = &self.translated[id];
@@ -690,7 +1019,40 @@ mod tests {
                     classes: &classes,
                     references: &references,
                 };
-                let matches = search.matches(&translated.pattern);
+                let matches = if is_placeholder(&self.list.entries[id.0 as usize]) {
+                    // 本文の全体を1つの領域にする `body.block` だけを使う。
+                    vec![(0, search.len)]
+                } else {
+                    search.matches(&translated.pattern)
+                };
+                let target =
+                    |id: ReferenceId| name(translated.references[id.0 as usize].target.unwrap());
+                let labels = search.labels(&translated.pattern, &matches);
+                let labels = labels.into_iter().map(|labels| {
+                    let labels = labels.into_iter().map(|label| {
+                        let used = label.used.iter().map(|&used| match used {
+                            Used::Region { reference, at } => {
+                                (target(reference), references[reference.0 as usize][at])
+                            }
+                            Used::Unit { class, at } => (name(class), (at, at + 1)),
+                        });
+                        (
+                            (label.label.as_str().to_owned(), label.span),
+                            used.collect(),
+                        )
+                    });
+                    labels.collect()
+                });
+                found.labels.insert(*id, labels.collect());
+                let same_ranges = search.same_ranges(&translated.pattern);
+                let same = matches.iter().map(|&span| {
+                    let regions = same_ranges.regions(span).iter().map(|region| {
+                        assert_eq!(references[region.reference.0 as usize][region.at], span);
+                        target(region.reference)
+                    });
+                    (regions.collect(), same_ranges.has_unrepeated(span))
+                });
+                found.same.insert(*id, same.collect());
                 let values = translated.values.iter().flatten().map(|value| {
                     let ranges = search.all_ranges(value);
                     ranges
@@ -883,6 +1245,198 @@ mod tests {
         );
     }
 
+    const PEOPLE: &str = "人物 : \"岡本\" | \"保本\" :\n敵 : \"保本\" | \"魔王\" :\n\
+        短 : \"a\" :\n長 : \"aa\" :\n";
+
+    /// `x` の一致ごとに、`ラベル=範囲(参照先=範囲 …)` を書いた順に並べる。
+    #[track_caller]
+    fn assert_labels(pattern: &str, body: &str, expected: &[&str]) {
+        let rules = Rules::new(&format!("{PEOPLE}x : {pattern} :\n"));
+        let found = rules.find(body);
+        let show = |(name, span): &Named| format!("{name}={}", texts(body, &[*span])[0]);
+        let labels = found.labels[&entry_id(&rules.list, "x")].iter();
+        let labels = labels.map(|labels| {
+            let labels = labels.iter().map(|(label, used)| {
+                let used: Vec<_> = used.iter().map(show).collect();
+                format!("{}({})", show(label), used.join(" "))
+            });
+            labels.collect::<Vec<_>>().join(" ")
+        });
+        assert_eq!(labels.collect::<Vec<_>>(), expected, "{pattern} {body:?}");
+    }
+
+    #[test]
+    fn a_label_on_a_repetition_covers_all_of_it_and_returns_every_region() {
+        assert_labels(
+            "人物{1,3}$p",
+            "岡本保本岡本保本",
+            &[
+                "p=岡本保本岡本(人物=岡本 人物=保本 人物=岡本)",
+                "p=保本(人物=保本)",
+            ],
+        );
+        assert_labels(
+            r#"(人物 "、"{0,1}){1,}$p "様""#,
+            "岡本、保本岡本様",
+            &["p=岡本、保本岡本(人物=岡本 人物=保本 人物=岡本)"],
+        );
+        assert_labels("kanji{1,}$p", "岡本と", &["p=岡本(kanji=岡 kanji=本)"]);
+        assert_labels("(any{1,2}){1,1}$p", "岡本", &["p=岡本(any=岡 any=本)"]);
+    }
+
+    #[test]
+    fn earlier_parts_take_as_much_as_the_rest_allows() {
+        assert_labels(
+            "any{0,2}$a any{0,2}$b",
+            "いろは",
+            &["a=いろ(any=い any=ろ) b=は(any=は)"],
+        );
+        assert_labels(r#"/a+/$a "ab"$b"#, "aaab", &["a=aa() b=ab()"]);
+        // `a` を長く取ると、後ろの部品が終わりに届かない。
+        assert_labels(
+            r#"("a" | "ab")$a ("bcd" | "c")$b"#,
+            "abcd",
+            &["a=a() b=bcd()"],
+        );
+        assert_labels(
+            r#"("a" | "ab" | "abc")$a ("c" | "cd" | "bcd")$b"#,
+            "abcd",
+            &["a=ab() b=cd()"],
+        );
+        // 1回ずつの長さも、前から順に長くする。
+        assert_labels("(短 | 長){3,3}$p", "aaaa", &["p=aaaa(長=aa 短=a 短=a)"]);
+        assert_labels("(短 | 長){1,3}$p", "aaaa", &["p=aaaa(長=aa 長=aa)"]);
+        assert_labels(
+            r#"(短 | 長){2,} $p "ab""#,
+            "aaaaab",
+            &["p=aaaa(長=aa 長=aa)"],
+        );
+    }
+
+    #[test]
+    fn the_first_written_branch_of_the_same_range_is_used_for_labels() {
+        for (pattern, expected) in [
+            (r#"(人物 | "岡本")$p"#, "p=岡本(人物=岡本)"),
+            (r#"("岡本" | 人物)$p"#, "p=岡本()"),
+            ("(any{2,2} | 人物)$p", "p=岡本(any=岡 any=本)"),
+            ("(人物 | any{2,2})$p", "p=岡本(人物=岡本)"),
+            // 範囲が先に決まるので、先に書いた短い枝は使わない。
+            (r#"("岡"$q | 人物$p)"#, "p=岡本(人物=岡本)"),
+            (r#"人物$p | "岡本"$q"#, "p=岡本(人物=岡本)"),
+            (r#""岡本"$q | 人物$p"#, "q=岡本()"),
+        ] {
+            assert_labels(pattern, "岡本", &[expected]);
+        }
+    }
+
+    #[test]
+    fn a_label_without_a_range_is_not_returned() {
+        assert_labels(
+            r#"(人物$p "様"{0,1}$s) | "殿"$t"#,
+            "岡本様、岡本、殿",
+            &["p=岡本(人物=岡本) s=様()", "p=岡本(人物=岡本)", "t=殿()"],
+        );
+        assert_labels(r#"(人物{0,1} "a"{0,1})$p "様""#, "様", &[""]);
+        assert_labels("人物", "岡本", &[""]);
+        assert_labels("body.block$p", "", &[""]);
+    }
+
+    #[test]
+    fn an_outer_label_includes_the_regions_of_inner_labels() {
+        assert_labels(
+            r#"人物 (人物$p "と" (敵 | "魔")$q)$r"#,
+            "岡本岡本と保本",
+            &["p=岡本(人物=岡本) q=保本(敵=保本) r=岡本と保本(人物=岡本 敵=保本)"],
+        );
+    }
+
+    /// `x` の一致ごとに、範囲の等しい領域の定義の名前と、`has_unrepeated` の結果を比べる。
+    #[track_caller]
+    fn assert_same(pattern: &str, body: &str, expected: &[(&[&str], bool)]) {
+        let rules = Rules::new(&format!("{PEOPLE}x : {pattern} :\n"));
+        let found = rules.find(body);
+        let expected = expected.iter().map(|&(names, unrepeated)| {
+            let names = names.iter().map(|name| name.to_string());
+            (names.collect(), unrepeated)
+        });
+        let expected: Vec<Same> = expected.collect();
+        let x = entry_id(&rules.list, "x");
+        assert_eq!(found.same[&x], expected, "{pattern} {body:?}");
+    }
+
+    #[test]
+    fn regions_of_the_same_range_come_from_every_branch_in_any_order() {
+        let branches = [r#""保本""#, "敵", r#"人物 "様"{0,1}"#, "kanji{2,2}"];
+        for shift in 0..branches.len() {
+            let mut order = branches;
+            order.rotate_left(shift);
+            for _ in 0..2 {
+                assert_same(
+                    &order.join(" | "),
+                    "保本、岡本様、魔王",
+                    &[(&["人物", "敵"], true), (&[], false), (&["敵"], true)],
+                );
+                order.reverse();
+            }
+        }
+    }
+
+    #[test]
+    fn a_reference_covers_the_match_when_the_other_parts_can_be_empty() {
+        let covered: &[(&[&str], bool)] = &[(&["人物"], true)];
+        assert_same(r#""、"{0,1} (人物 /ｶﾞ?/)$p any{0,3}"#, "岡本", covered);
+        assert_same(r#"人物 any{0,2} 人物"#, "岡本、保本", &[(&[], false)]);
+        assert_same(r#"人物 "様""#, "岡本様", &[(&[], false)]);
+        assert_same("人物 (敵 | 人物{0,1})", "岡本", covered);
+    }
+
+    #[test]
+    fn a_reference_in_a_repetition_is_told_apart() {
+        for (pattern, body, names, unrepeated) in [
+            ("人物{1,}", "岡本", &["人物"][..], false),
+            ("人物{1,1}", "岡本", &["人物"], false),
+            (r#"(人物 | "、"){0,4}"#, "岡本", &["人物"], false),
+            ("(人物 敵{0,1}){1,2}", "岡本", &["人物"], false),
+            (r#"(人物 | "、"{0,1}){3,3}"#, "岡本", &["人物"], false),
+            ("(短 | 長){2,3}", "aa", &[], false),
+            (r#"敵{0,0} | "魔王""#, "魔王", &[], false),
+            ("人物{1,} | 敵", "保本", &["人物", "敵"], true),
+            ("人物{1,} | 敵", "岡本", &["人物"], false),
+            ("digit | 人物", "1", &[], true),
+            ("(digit$n \"番\"{0,1})", "1", &[], true),
+            ("digit \"番\"{0,1}", "1番", &[], false),
+            ("digit{1,}", "1", &[], false),
+            ("digit{1,1}", "1", &[], false),
+            ("(digit | 人物){1,}", "1", &[], false),
+            ("digit | \"a\"", "a", &[], false),
+        ] {
+            assert_same(pattern, body, &[(names, unrepeated)]);
+        }
+    }
+
+    #[test]
+    fn an_empty_match_needs_a_region_of_the_same_range() {
+        for (pattern, expected) in [
+            ("body.block", true),
+            ("body.block{1,}", true),
+            (r#"any{0,} | body.block"#, true),
+            (r#""a"{0,1} body.block$p any{0,}"#, true),
+            ("人物 | any{0,}", false),
+            (r#"body.block "a""#, false),
+            ("/ｶﾞ?/", false),
+        ] {
+            let rules = Rules::new(&format!("{PEOPLE}x : {pattern} :\ny : x \"a\"{{0,1}} :\n"));
+            let found = rules.find("");
+            for name in ["x", "y"] {
+                let matches = &found.matches[&entry_id(&rules.list, name)];
+                assert_eq!(matches.len(), usize::from(expected), "{name} {pattern}");
+                assert!(matches.iter().all(|&span| span == (0, 0)));
+            }
+        }
+        assert_hits("body.block | any{0,}", "岡本", &["岡本"]);
+        assert_same("body.block | any{0,}", "", &[(&["body.block"], true)]);
+    }
+
     #[test]
     fn a_condition_value_gives_every_range_except_empty_ones() {
         for (value, body, expected) in [
@@ -928,6 +1482,23 @@ mod tests {
             starts.flat_map(move |start| (start + 1..=to).map(move |end| (start, end)))
         });
         assert!(ranges.eq(found.values[&x][0].iter().copied()));
+    }
+
+    #[test]
+    fn labels_on_the_deepest_nesting_end_in_a_long_paragraph() {
+        let body = "ab".repeat(400);
+        for layer in [r#"(@ "b"{0,1}){1,}"#, "(@){1,2}", r#"(@ | "b"){0,}"#] {
+            let core = "(短 | \"b\"){1,}";
+            let pattern = tower(core, layer, 248);
+            let rules = Rules::new(&format!("{PEOPLE}x : ({pattern})$p :"));
+            let found = rules.find(&body);
+            let labels = &found.labels[&entry_id(&rules.list, "x")];
+            let [labels] = &labels[..] else {
+                panic!("{layer}")
+            };
+            assert_eq!(labels[0].0, ("p".to_owned(), (0, 800)));
+            assert_eq!(labels[0].1.len(), 400, "{layer}");
+        }
     }
 
     #[test]
@@ -1103,18 +1674,92 @@ mod tests {
             tree
         }
 
+        /// 範囲が `span` の一致を分けたときの、参照の領域。
+        fn used(&self, body: &[char], span: Span) -> Vec<Named> {
+            let (mut at, end) = span;
+            if at == end {
+                return Vec::new();
+            }
+            // `once` の範囲のうち、残りが `rests` のどれかで終わりに届く、最も長いもの。
+            let next = |at: u32, once: &BTreeSet<Span>, rests: &[BTreeSet<Span>]| {
+                let from_here = once.iter().rev().filter(|range| range.0 == at);
+                let mut ends = from_here.map(|range| range.1);
+                ends.find(|&middle| rests.iter().any(|rest| rest.contains(&(middle, end))))
+            };
+            let mut found = Vec::new();
+            match self {
+                Tree::Written(name @ ("r" | "s"), _) => found.push((name.to_string(), span)),
+                Tree::Written(..) | Tree::Text(_) => {}
+                Tree::Kanji => found.push(("kanji".into(), span)),
+                Tree::Any => found.push(("any".into(), span)),
+                Tree::Sequence(trees) => {
+                    let parts: Vec<_> = trees.iter().map(|tree| tree.ranges(body)).collect();
+                    for (count, tree) in trees.iter().enumerate() {
+                        let rest = parts[count + 1..].iter();
+                        let rest = rest.fold(empty(body), |left, right| join(&left, right));
+                        let middle = next(at, &parts[count], &[rest]).unwrap();
+                        found.extend(tree.used(body, (at, middle)));
+                        at = middle;
+                    }
+                }
+                Tree::Choice(trees) => {
+                    let mut trees = trees.iter();
+                    let tree = trees.find(|tree| tree.ranges(body).contains(&span));
+                    found = tree.unwrap().used(body, span);
+                }
+                Tree::Repeat(tree, min, max) => {
+                    let once = tree.ranges(body);
+                    let max = max.unwrap_or(min + end);
+                    let mut times = vec![empty(body)];
+                    for count in 0..max as usize {
+                        times.push(join(&times[count], &once));
+                    }
+                    for count in 1.. {
+                        if at == end {
+                            break;
+                        }
+                        let rests = min.saturating_sub(count)..=max - count;
+                        let rests = &times[*rests.start() as usize..=*rests.end() as usize];
+                        let middle = next(at, &once, rests).unwrap();
+                        found.extend(tree.used(body, (at, middle)));
+                        at = middle;
+                    }
+                }
+            }
+            found
+        }
+
+        /// 1つだけで `span` を覆える参照の名前と、繰り返しが付いているか。
+        fn same(&self, body: &[char], span: Span) -> BTreeSet<(String, bool)> {
+            let is_empty = |tree: &Tree| tree.ranges(body).contains(&(0, 0));
+            match self {
+                Tree::Sequence(trees) => (0..trees.len())
+                    .filter(|&at| {
+                        (0..trees.len()).all(|other| other == at || is_empty(&trees[other]))
+                    })
+                    .flat_map(|at| trees[at].same(body, span))
+                    .collect(),
+                Tree::Choice(trees) => trees
+                    .iter()
+                    .flat_map(|tree| tree.same(body, span))
+                    .collect(),
+                Tree::Repeat(tree, min, _) if *min > 1 && !is_empty(tree) => BTreeSet::new(),
+                Tree::Repeat(tree, ..) => {
+                    let found = tree.same(body, span).into_iter();
+                    found.map(|(name, _)| (name, true)).collect()
+                }
+                Tree::Written("r" | "s", _) | Tree::Kanji | Tree::Any => {
+                    let mut found = self.used(body, span);
+                    found.retain(|_| self.ranges(body).contains(&span));
+                    found.into_iter().map(|(name, _)| (name, false)).collect()
+                }
+                Tree::Written(..) | Tree::Text(_) => BTreeSet::new(),
+            }
+        }
+
         /// 一致しうる範囲をすべて並べる。
         fn ranges(&self, body: &[char]) -> BTreeSet<Span> {
             let len = body.len() as u32;
-            let empty = || (0..=len).map(|at| (at, at)).collect::<BTreeSet<_>>();
-            let join = |left: BTreeSet<Span>, right: &BTreeSet<Span>| -> BTreeSet<Span> {
-                left.iter()
-                    .flat_map(|&(start, middle)| {
-                        let next = right.iter().filter(move |right| right.0 == middle);
-                        next.map(move |right| (start, right.1))
-                    })
-                    .collect()
-            };
             match self {
                 Tree::Written(name @ ("r" | "s"), _) => {
                     longest(&reference(name).ranges(body)).into_iter().collect()
@@ -1132,23 +1777,38 @@ mod tests {
                 Tree::Any => (0..len).map(|at| (at, at + 1)).collect(),
                 Tree::Sequence(trees) => {
                     let parts = trees.iter().map(|tree| tree.ranges(body));
-                    parts.fold(empty(), |left, right| join(left, &right))
+                    parts.fold(empty(body), |left, right| join(&left, &right))
                 }
                 Tree::Choice(trees) => trees.iter().flat_map(|tree| tree.ranges(body)).collect(),
                 Tree::Repeat(tree, min, max) => {
                     let once = tree.ranges(body);
-                    let mut layer = empty();
+                    let mut layer = empty(body);
                     let mut found = BTreeSet::new();
                     for count in 0..=max.unwrap_or(min + len) {
                         if count >= *min {
                             found.extend(&layer);
                         }
-                        layer = join(layer, &once);
+                        layer = join(&layer, &once);
                     }
                     found
                 }
             }
         }
+    }
+
+    /// どの位置でも空の範囲。
+    fn empty(body: &[char]) -> BTreeSet<Span> {
+        (0..=body.len() as u32).map(|at| (at, at)).collect()
+    }
+
+    /// `left` と `right` を並べた範囲。
+    fn join(left: &BTreeSet<Span>, right: &BTreeSet<Span>) -> BTreeSet<Span> {
+        left.iter()
+            .flat_map(|&(start, middle)| {
+                let next = right.iter().filter(move |right| right.0 == middle);
+                next.map(move |right| (start, right.1))
+            })
+            .collect()
     }
 
     /// すべての範囲から、最も左で最も長い一致を順に選ぶ。
@@ -1197,6 +1857,45 @@ mod tests {
             }
         }
         assert!(nonempty > 5000, "{nonempty}");
+    }
+
+    #[test]
+    fn random_labels_and_equal_ranges_agree_with_dividing_by_the_rule() {
+        let mut random = Random(7);
+        let mut trees: Vec<_> = (0..300).map(|_| Tree::random(&mut random, 3)).collect();
+        trees.extend((0..150).map(|at| Tree::nested(&mut random, 2 + at % 3)));
+        let mut rules = REFERENCES.to_owned();
+        for (at, tree) in trees.iter().enumerate() {
+            rules += &format!("x{at} : ({tree})$p :\n");
+        }
+        let rules = Rules::new(&rules);
+        let (mut several, mut same) = (0, 0);
+        for _ in 0..16 {
+            let chars: Vec<char> = (0..3 + random.below(6))
+                .map(|_| random.pick(&['あ', 'あ', 'い', '漢', 'ガ']))
+                .collect();
+            let body: String = chars.iter().collect();
+            let found = rules.find(&body);
+            for (at, tree) in trees.iter().enumerate() {
+                let id = entry_id(&rules.list, &format!("x{at}"));
+                let labels = found.labels[&id].iter().zip(&found.same[&id]);
+                for (&span, (labels, (names, unrepeated))) in found.matches[&id].iter().zip(labels)
+                {
+                    let used = tree.used(&chars, span);
+                    several += usize::from(used.len() > 1);
+                    let label = (("p".to_owned(), span), used);
+                    assert_eq!(*labels, [label], "{tree} {body:?}");
+                    let mut expected = tree.same(&chars, span);
+                    let any = expected.iter().any(|(_, repeated)| !repeated);
+                    assert_eq!(*unrepeated, any, "{tree} {body:?} {span:?}");
+                    expected.retain(|(name, _)| name == "r" || name == "s");
+                    let expected: BTreeSet<_> = expected.into_iter().map(|same| same.0).collect();
+                    assert_eq!(*names, expected, "{tree} {body:?} {span:?}");
+                    same += usize::from(!expected.is_empty());
+                }
+            }
+        }
+        assert!(several > 500 && same > 200, "{several} {same}");
     }
 
     /// すべての繰り返しを、入れ子でないものとして求めさせる。
