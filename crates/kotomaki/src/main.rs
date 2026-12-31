@@ -1,12 +1,12 @@
 //! 言巻（kotomaki）の CLI。
 //!
 //! git で管理できるテキストに、注釈とスタイル（CSS）を合成して組版を出力する。
-//! 今あるのは、本文の並びと効く注釈・CSS の一覧（`list`）と、原稿の検査（`check`）。
+//! 今あるのは、本文の並びと効く注釈・CSS の一覧（`list`）、原稿の検査（`check`）、
+//! 青空文庫のテキストの取り込み（`import`）。
 //! 組版の出力は、まだない。
 
 mod check;
 mod cli;
-#[allow(dead_code)]
 mod import;
 mod list;
 mod output;
@@ -26,6 +26,7 @@ fn main() -> ExitCode {
         Ok(cli) => match cli.command {
             Command::List(args) => finish(list::run(&args)),
             Command::Check(args) => finish(check::run(&args)),
+            Command::Import(args) => finish(import::run(&args)),
         },
         Err(error) if is_display(&error) => match error.print() {
             Err(cause) if cause.kind() != ErrorKind::BrokenPipe => {

@@ -45,10 +45,12 @@ const HELP: &str = "\
 
 使い方: kotomaki list [対象] [--edition <名前>] [--format <形式>]
         kotomaki check [対象] [--format <形式>]
+        kotomaki import <元のファイル> <出力先> [--format <形式>]
 
 サブコマンド:
-  list   本文の並びと、効く注釈と CSS を表示する
-  check  問題を報告する
+  list    本文の並びと、効く注釈と CSS を表示する
+  check   問題を報告する
+  import  青空文庫のテキストを、言巻の作品として取り込む
 
 オプション:
   -h, --help     ヘルプを表示する
@@ -89,6 +91,24 @@ const CHECK_HELP: &str = "\
           ヘルプを表示する
 ";
 
+const IMPORT_HELP: &str = "\
+青空文庫のテキストを、言巻の作品として取り込む
+
+使い方: kotomaki import <元のファイル> <出力先> [--format <形式>]
+
+引数:
+  <元のファイル>
+          青空文庫のテキストのファイル。ルビと注記の付いた .txt を指定する
+  <出力先>
+          作品を書き出すフォルダ。空のフォルダか、まだないフォルダを指定する
+
+オプション:
+      --format <形式>
+          出力の形式。text（人が読む形式）か json（機械で読む形式）。省略すると text
+  -h, --help
+          ヘルプを表示する
+";
+
 #[test]
 fn help_lists_subcommands_with_their_arguments() {
     assert_stdout(["--help"], HELP);
@@ -100,6 +120,7 @@ fn subcommand_help_describes_its_arguments() {
     assert_stdout(["list", "--help"], LIST_HELP);
     assert_stdout(["list", "-h"], LIST_HELP);
     assert_stdout(["check", "--help"], CHECK_HELP);
+    assert_stdout(["import", "--help"], IMPORT_HELP);
 }
 
 #[test]
@@ -137,6 +158,7 @@ fn unknown_option_is_rejected() {
 #[test]
 fn extra_argument_is_rejected() {
     assert_rejected(["list", "甲", "乙"], "引数「乙」は余分です");
+    assert_rejected(["import", "甲", "乙", "丙"], "引数「丙」は余分です");
 }
 
 #[test]
@@ -177,6 +199,21 @@ fn control_characters_in_a_value_are_escaped() {
 #[test]
 fn empty_target_is_rejected() {
     assert_rejected(["list", ""], "対象のパスが空です");
+}
+
+#[test]
+fn import_needs_two_paths_that_are_not_empty() {
+    let how = "元のファイルと、出力先のフォルダを指定してください";
+    assert_rejected(
+        ["import"],
+        &format!("<元のファイル> と <出力先> の指定がありません。{how}"),
+    );
+    assert_rejected(
+        ["import", "猫.txt", "--format", "json"],
+        &format!("<出力先> の指定がありません。{how}"),
+    );
+    assert_rejected(["import", "", "猫"], "元のファイルのパスが空です");
+    assert_rejected(["import", "猫.txt", ""], "出力先のパスが空です");
 }
 
 #[test]

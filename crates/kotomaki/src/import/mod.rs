@@ -1,10 +1,15 @@
 //! 青空文庫のテキストの取り込み。
 
+use std::fs;
+use std::io::ErrorKind;
+
 use kotomaki_core::report::{ProjectPath, Report, TextRange, sort_reports};
 
-use self::convert::Counts;
+pub(crate) use self::convert::Counts;
 use self::decode::Undecodable;
 use self::parts::Parts;
+use crate::cli::{Format, ImportArgs};
+use crate::output::{Outcome, count_line, import_count_line, import_json, reports_text};
 
 mod accent;
 mod codes;
@@ -25,6 +30,53 @@ struct Imported {
     files: Option<[(&'static str, String); 3]>,
     reports: Vec<Report>,
     counts: Counts,
+}
+
+/// 元のファイルを取り込み、出力先に作品を書き出す。処理を実行できなければ、日本語の理由を返す。
+pub(crate) fn run(args: &ImportArgs) -> Result<Outcome, String> {
+    let shown = args.source.display();
+    match fs::metadata(&args.source) {
+        Ok(found) if found.is_dir() => {
+            return Err(format!(
+                "元のファイル「{shown}」はフォルダです。青空文庫のテキストのファイルを指定してください"
+            ));
+        }
+        Err(cause) if matches!(cause.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Err(format!("元のファイル「{shown}」がありません"));
+        }
+        _ => {}
+    }
+    folder::prepare(&args.folder)?;
+
+    let name = args
+        .source
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy();
+    let imported = match fs::read(&args.source) {
+        Ok(bytes) => import(&name, &bytes),
+        Err(_) => Imported {
+            files: None,
+            reports: vec![codes::UNREADABLE_FILE.report(
+                ProjectPath::new(&name),
+                None,
+                "元のファイルを開けません。読む権限があることを確かめてください",
+            )],
+            counts: Counts::default(),
+        },
+    };
+    if let Some(files) = &imported.files {
+        folder::write_new(&args.folder, files)?;
+    }
+
+    let Imported {
+        reports, counts, ..
+    } = imported;
+    let stdout = match args.format {
+        Format::Text => reports_text(&reports) + &import_count_line(counts) + &count_line(&reports),
+        Format::Json => import_json(counts, &reports),
+    };
+    Ok(Outcome::new(stdout, String::new(), &reports))
 }
 
 /// 元のファイルのバイト列から、作品のファイルの中身を作る。`name` は、報告に出すファイル名。
@@ -337,6 +389,70 @@ mod tests {
             }
         }
         Some((imported, paragraphs))
+    }
+
+    fn run_on(source: &Path, folder: &Path) -> Result<(u8, String), String> {
+        let args = ImportArgs {
+            source: source.to_owned(),
+            folder: folder.to_owned(),
+            format: Format::Text,
+        };
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        let code = run(&args)?.write(&mut stdout, &mut stderr)?;
+        assert_eq!(stderr, b"");
+        Ok((code, String::from_utf8(stdout).unwrap()))
+    }
+
+    #[test]
+    fn mistaken_paths_stop_the_import_and_leave_the_source() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("猫.txt");
+        fs::write(&source, "題\n著者\n\n本文\n").unwrap();
+        let folder = temp.path().join("作品");
+        for (source, folder, reason) in [
+            (&folder, &source, "がありません"),
+            (&source.join("下"), &folder, "がありません"),
+            (&temp.path().to_owned(), &source, "はフォルダです"),
+            (&source, &source, "はフォルダではありません"),
+        ] {
+            let stopped = run_on(source, folder).unwrap_err();
+            assert!(stopped.contains(reason), "{stopped}");
+        }
+        assert!(!folder.exists());
+        assert_eq!(fs::read_to_string(&source).unwrap(), "題\n著者\n\n本文\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn source_that_cannot_be_opened_is_reported() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::symlink;
+
+        let temp = tempfile::tempdir().unwrap();
+        // 自分を指すリンクは、root で動かしても開けない。
+        let source = temp.path().join("輪.txt");
+        symlink("輪.txt", &source).unwrap();
+        let folder = temp.path().join("作品");
+        let (code, stdout) = run_on(&source, &folder).unwrap();
+        assert_eq!(code, 1);
+        assert_eq!(
+            stdout,
+            "輪.txt: エラー: 元のファイルを開けません。読む権限があることを確かめてください \
+             [import/unreadable-file]\n\
+             変換 0 件、情報として残した注記 0 件、報告だけの注記 0 件\n\
+             エラー 1 件、警告 0 件\n"
+        );
+        assert!(!folder.exists());
+
+        // Unicode でない名前のファイルは、macOS では作れない。
+        if cfg!(target_os = "linux") {
+            let source = temp.path().join(OsStr::from_bytes(b"\xff.txt"));
+            fs::write(&source, b"\xff").unwrap();
+            let (code, stdout) = run_on(&source, &folder).unwrap();
+            assert_eq!(code, 1);
+            assert!(stdout.starts_with("\u{fffd}.txt:1:1: エラー: "), "{stdout}");
+        }
     }
 
     fn total(counts: Counts) -> usize {

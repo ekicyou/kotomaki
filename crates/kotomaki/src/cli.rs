@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use clap::builder::ArgAction;
-use clap::error::{ContextKind, ErrorKind};
+use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Arg, Args, Parser, Subcommand, ValueEnum};
 
 use crate::output::escaped;
@@ -17,7 +17,8 @@ const HELP_TEMPLATE: &str = "\
 
 const USAGE: &str = "\
 kotomaki list [対象] [--edition <名前>] [--format <形式>]
-        kotomaki check [対象] [--format <形式>]";
+        kotomaki check [対象] [--format <形式>]
+        kotomaki import <元のファイル> <出力先> [--format <形式>]";
 
 const HOW_TO_USE: &str =
     "使い方を見るには、kotomaki --help か kotomaki <サブコマンド> --help を実行してください。";
@@ -62,6 +63,15 @@ pub(crate) enum Command {
         arg = help_flag(),
     )]
     Check(CheckArgs),
+    /// 青空文庫のテキストを、言巻の作品として取り込む
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "kotomaki import <元のファイル> <出力先> [--format <形式>]",
+        next_line_help = true,
+        disable_help_flag = true,
+        arg = help_flag(),
+    )]
+    Import(ImportArgs),
 }
 
 #[derive(Debug, Args)]
@@ -82,6 +92,27 @@ pub(crate) struct ListArgs {
 pub(crate) struct CheckArgs {
     #[command(flatten)]
     pub(crate) common: CommonArgs,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct ImportArgs {
+    /// 青空文庫のテキストのファイル。ルビと注記の付いた .txt を指定する
+    #[arg(value_name = "元のファイル", help_heading = "引数", display_order = 0)]
+    pub(crate) source: PathBuf,
+    /// 作品を書き出すフォルダ。空のフォルダか、まだないフォルダを指定する
+    #[arg(value_name = "出力先", help_heading = "引数", display_order = 1)]
+    pub(crate) folder: PathBuf,
+    /// 出力の形式。text（人が読む形式）か json（機械で読む形式）。省略すると text
+    #[arg(
+        long,
+        value_name = "形式",
+        help_heading = "オプション",
+        value_enum,
+        default_value_t = Format::Text,
+        hide_default_value = true,
+        hide_possible_values = true
+    )]
+    pub(crate) format: Format,
 }
 
 #[derive(Debug, Args)]
@@ -156,6 +187,15 @@ fn known_reason(error: &clap::Error) -> Option<String> {
         let name = context(ContextKind::InvalidSubcommand)?;
         return Some(format!("サブコマンド「{name}」はありません"));
     }
+    if error.kind() == ErrorKind::MissingRequiredArgument {
+        let Some(ContextValue::Strings(missing)) = error.get(ContextKind::InvalidArg) else {
+            return None;
+        };
+        return Some(format!(
+            "{} の指定がありません。元のファイルと、出力先のフォルダを指定してください",
+            missing.join(" と ")
+        ));
+    }
 
     let arg = context(ContextKind::InvalidArg)?;
     let name = arg.split(' ').next().unwrap_or(&arg);
@@ -181,6 +221,8 @@ fn known_reason(error: &clap::Error) -> Option<String> {
                     "--format の値「{value}」は使えません。text か json を指定してください"
                 )),
                 ("[対象]", "") => Some("対象のパスが空です".to_owned()),
+                ("<元のファイル>", "") => Some("元のファイルのパスが空です".to_owned()),
+                ("<出力先>", "") => Some("出力先のパスが空です".to_owned()),
                 _ => None,
             }
         }
@@ -212,6 +254,13 @@ mod tests {
         };
         assert_eq!(check.common.target, PathBuf::from("."));
         assert_eq!(check.common.format, Format::Text);
+
+        let Command::Import(import) = parse(&["import", "猫.txt", "猫"]) else {
+            panic!("import のはず");
+        };
+        assert_eq!(import.source, PathBuf::from("猫.txt"));
+        assert_eq!(import.folder, PathBuf::from("猫"));
+        assert_eq!(import.format, Format::Text);
     }
 
     #[test]
@@ -230,6 +279,14 @@ mod tests {
         };
         assert_eq!(check.common.target, PathBuf::from("第一章"));
         assert_eq!(check.common.format, Format::Json);
+
+        let Command::Import(import) = parse(&["import", "--format", "json", "猫.txt", "猫"])
+        else {
+            panic!("import のはず");
+        };
+        assert_eq!(import.source, PathBuf::from("猫.txt"));
+        assert_eq!(import.folder, PathBuf::from("猫"));
+        assert_eq!(import.format, Format::Json);
     }
 
     #[cfg(unix)]
