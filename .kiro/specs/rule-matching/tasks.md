@@ -188,7 +188,7 @@
   - _Dispatch: standard — 規則は設計にあり、区切る処理を書く_
   - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8, 6.9, 7.9_
 
-- [ ] 6.4 (P) ブロックと文書の条件を作る
+- [x] 6.4 (P) ブロックと文書の条件を作る
   - `block`・`level`・`anchor` を、ブロック自身と、入れているブロックで調べる。`anchor` では、それぞれのブロックが属する見出しの固定ID も調べる
   - ブロックを指す定義かどうかを決め、その定義では、選んだブロック自身だけを調べる
   - `meta` で、文字列、真偽値、整数、並びを比べる。表と小数は値の条件を満たさない
@@ -305,3 +305,5 @@
 - 6.2: `AlnumRuns::new(&units)`（ブロックごとに1つ）、`retain(&mut matches, condition, value, &search, alnum)`（条件ごと）、`take_boundary_drops(...)`。`take_boundary_drops` は、ほかのすべての条件の後に呼ぶ。定義に `boundary=none` があれば、`alnum` に `None` を渡す（条件の値にも当てはまる）。
 - 6.3: `Edges::paragraph(&units)`（ブロックごとに1つ）と `Edges::sentences(&units, sentence_end, bracket)`（文の条件を使う定義が最初に来たときに1つ作る）。`start=sentence`・`end=sentence` を使う定義では、`retain` の `sentence` に必ず `Some` を渡す（`None` は panic）。
 - 6.3: 9.1 で仕様書に書く決まり。`岡本　。` の `岡本` は、文末の文字の直前にないので `end=sentence` を満たさない。`！　？` は2つの文の区切りになる。区切りの後ろの空白は、次の文に入る。
+- 6.4: `place::block_selectors(&list, &order) -> Vec<bool>`（7.1 で1回）と `place::satisfies(&conditions, &document, at, selects_blocks)`（照合の前に呼ぶ）。
+- 6.4: 9.1・9.2 で仕様書に書く決まり。見出しの文の中に書いたアンカーは、その見出しだけを指す。見出し自身の固定ID は章を指す。`meta` の並びは、直下の要素だけを比べる。本文のほとんどが1つの引用の中にあり、その中の見出しを `anchor` で指すと遅い（85,000 段落で約 15 秒）。
