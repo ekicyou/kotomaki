@@ -34,7 +34,7 @@
   - _Dispatch: mechanical — 表の元と除く組が設計にある_
   - _Requirements: 7.4, 7.7_
 
-- [ ] 2.3 (P) 報告の種別と、報告を作る処理を用意する
+- [x] 2.3 (P) 報告の種別と、報告を作る処理を用意する
   - 設計の「報告の種別」の表の種別を、重さと組にして定数にする
   - 注記とルビの報告は、説明の文に元の書き方と理由を入れ、元の書き方を `data.note` にも入れる
   - 完了の状態：種別が互いに違い、すべて `import/` で始まり、エラーが 2 つだけであることと、設計の割り注の例と同じ文が得られることを単体テストで確かめられる
@@ -288,3 +288,4 @@
 
 - 1: `Counts` は `convert.rs` に置いた。`convert` は `mod` を使えない層で、`Work` が `Counts` を持つためである。`mod.rs` と `output.rs` は `convert::Counts` を使う。
 - 全体テスト: `/kiro-complete` で動かす（full suite: left to /kiro-complete）。
+- 2.3: `codes::Kind::note_report(path, range, original, reason, outcome)` の `reason` は句点なしで渡す。ルビの `original` は `《` から渡す（主語の「ルビ」を `《` で決めている）。底本との違いとママは、引用が見つからなくても警告しない（要件 9.4）。
