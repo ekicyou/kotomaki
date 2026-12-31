@@ -6,6 +6,8 @@ use kotomaki_core::project::{Layer, LayerOrigin};
 use kotomaki_core::report::{FORMAT_VERSION, ProjectPath, Report, Severity, TextRange};
 use serde::Serialize;
 
+use crate::import::Counts;
+
 /// コマンドの結果。書き出す文字列と、終了コード。
 pub(crate) struct Outcome {
     stdout: String,
@@ -69,6 +71,13 @@ struct CheckOutput<'a> {
 struct ListOutput<'a> {
     version: u32,
     files: &'a [FileEntry],
+    reports: &'a [Report],
+}
+
+#[derive(Serialize)]
+struct ImportOutput<'a> {
+    version: u32,
+    counts: Counts,
     reports: &'a [Report],
 }
 
@@ -150,6 +159,14 @@ pub(crate) fn count_line(reports: &[Report]) -> String {
     format!("エラー {errors} 件、警告 {warnings} 件\n")
 }
 
+/// 取り込みで、ルビと注記を扱い方ごとに数えた件数の行。
+pub(crate) fn import_count_line(counts: Counts) -> String {
+    format!(
+        "変換 {} 件、情報として残した注記 {} 件、報告だけの注記 {} 件\n",
+        counts.converted, counts.kept_as_info, counts.reported_only
+    )
+}
+
 /// `check` の結果の JSON。
 pub(crate) fn check_json(reports: &[Report]) -> String {
     json(&CheckOutput {
@@ -163,6 +180,15 @@ pub(crate) fn list_json(files: &[FileEntry], reports: &[Report]) -> String {
     json(&ListOutput {
         version: FORMAT_VERSION,
         files,
+        reports,
+    })
+}
+
+/// `import` の結果の JSON。
+pub(crate) fn import_json(counts: Counts, reports: &[Report]) -> String {
+    json(&ImportOutput {
+        version: FORMAT_VERSION,
+        counts,
         reports,
     })
 }
@@ -421,6 +447,39 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&text).unwrap()["reports"][1]["path"],
             "a\nb"
         );
+    }
+
+    fn counts() -> Counts {
+        Counts {
+            converted: 12,
+            kept_as_info: 3,
+            reported_only: 0,
+        }
+    }
+
+    #[test]
+    fn import_counts_are_one_line() {
+        assert_eq!(
+            import_count_line(counts()),
+            "変換 12 件、情報として残した注記 3 件、報告だけの注記 0 件\n"
+        );
+    }
+
+    #[test]
+    fn import_json_has_version_counts_and_reports_in_order() {
+        let reports = [uneven()];
+        let text = import_json(counts(), &reports);
+        assert!(text.ends_with("}\n"));
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&text).unwrap(),
+            json!({
+                "version": 1,
+                "counts": { "converted": 12, "kept_as_info": 3, "reported_only": 0 },
+                "reports": serde_json::to_value(&reports).unwrap()
+            })
+        );
+        let order = ["\"version\"", "\"counts\"", "\"reports\""].map(|key| text.find(key).unwrap());
+        assert!(order.is_sorted(), "{text}");
     }
 
     /// 書くときか、まとめて送るときに、決めた誤りを返す出力先。

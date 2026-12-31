@@ -13,7 +13,7 @@ const STEP: usize = 512;
 /// `column` は、行の中の Unicode スカラー値の番号。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct Position {
-    /// ファイルの先頭からの UTF-8 のバイト数。BOM と改行コードも数える。
+    /// ファイルの先頭からの、元のファイルのバイト数。BOM と改行コードも数える。
     pub offset: usize,
     /// 行の番号。LF、CRLF、単独の CR を、それぞれ1つの改行と数える。
     pub line: usize,
