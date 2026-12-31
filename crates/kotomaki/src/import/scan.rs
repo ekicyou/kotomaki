@@ -2,12 +2,14 @@
 
 use std::ops::Range;
 
+use super::notes::{self, Note};
 use super::{accent, jis};
 
 /// 1行を読んだ結果。
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Line {
     pub(crate) cells: Vec<Cell>,
+    /// `source` の終わりの順に並ぶ。
     pub(crate) events: Vec<Event>,
 }
 
@@ -42,26 +44,44 @@ pub(crate) struct Event {
     pub(crate) source: Range<usize>,
     /// アクセント分解の括弧の中にあるか。
     pub(crate) in_accent: bool,
+    /// ルビの読みの中にあるか。次にある `Ruby` の読みで、`at` はそのルビと同じになる。
+    pub(crate) in_reading: bool,
     pub(crate) kind: EventKind,
 }
 
 /// 出現の種類。
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum EventKind {
-    /// アクセント分解の括弧の組。中の文字は `cells` の `from` から始まる。
+    /// ルビの始まりの `｜`。後ろにルビのない `｜` は、出現にせず文字として残す。
+    Bar,
+    /// ルビ。`reading` は、置き換えて注記を除いた読み。
+    Ruby { reading: String },
+    /// アクセント分解の括弧の組。中の文字は `cells` の `from` から始まる。読みの中の組は出現にしない。
     AccentGroup { from: usize },
+    /// 外字のほかの注記。
+    Note(Note),
     /// 外字の注記。`known` は文字が決まったか。
     Gaiji { known: bool },
+    /// 閉じていない `［＃` か `《` から行の終わりまで。中は書いたまま `cells` に入る。
+    Unclosed,
 }
 
 /// 1行を読む。`accent` は、アクセント分解の括弧の中とみなして読むか（括弧の中の注記が引用した文字列に使う）。
 pub(crate) fn scan(line: &[char], accent: bool) -> Line {
     let mut out = Line::default();
     let mut group: Option<Group> = None;
+    let (line, unclosed) = line.split_at(closed_len(line));
     let mut i = 0;
     while let Some(&c) = line.get(i) {
         let rest = &line[i..];
         let in_accent = accent || group.is_some();
+        let event = |at, source, kind| Event {
+            at,
+            source,
+            in_accent,
+            in_reading: false,
+            kind,
+        };
         if c == '※'
             && let Some(len) = note_len(&rest[1..])
         {
@@ -79,18 +99,36 @@ pub(crate) fn scan(line: &[char], accent: bool) -> Line {
                 others.for_each(|cell| cell.class = CharClass::Kanji);
             }
             i = source.end;
-            out.events.push(Event {
-                at,
-                source,
-                in_accent,
-                kind: EventKind::Gaiji {
-                    known: character.is_some(),
-                },
-            });
-        } else if rest.starts_with(&NOTE_START) {
-            let len = note_len(rest).unwrap_or(rest.len());
-            rest[..len].iter().for_each(|&c| out.push(c));
+            let known = character.is_some();
+            out.events
+                .push(event(at, source, EventKind::Gaiji { known }));
+        } else if let Some(len) = note_len(rest) {
+            let note: String = rest[2..len - 1].iter().collect();
+            let kind = EventKind::Note(notes::parse_note(&note));
+            out.events.push(event(out.cells.len(), i..i + len, kind));
             i += len;
+        } else if let Some(len) = ruby_len(rest) {
+            let at = out.cells.len();
+            let reading = scan(&rest[1..len - 1], in_accent);
+            let events = reading.events.into_iter();
+            out.events.extend(
+                events
+                    .filter(|event| !matches!(event.kind, EventKind::AccentGroup { .. }))
+                    .map(|event| Event {
+                        at,
+                        source: i + 1 + event.source.start..i + 1 + event.source.end,
+                        in_reading: true,
+                        ..event
+                    }),
+            );
+            let reading = reading.cells.iter().map(|cell| cell.c).collect();
+            out.events
+                .push(event(at, i..i + len, EventKind::Ruby { reading }));
+            i += len;
+        } else if c == '｜' && has_ruby(&rest[1..]) {
+            out.events
+                .push(event(out.cells.len(), i..i + 1, EventKind::Bar));
+            i += 1;
         } else if in_accent && let Some((letter, len)) = accent::compose(rest) {
             out.push(letter);
             i += len;
@@ -113,16 +151,24 @@ pub(crate) fn scan(line: &[char], accent: bool) -> Line {
             i += 1;
         } else if let Some(Group { source, from }) = group.take_if(|g| g.source.end == i + 1) {
             out.events.push(Event {
-                at: out.cells.len(),
-                source,
                 in_accent: false,
-                kind: EventKind::AccentGroup { from },
+                ..event(out.cells.len(), source, EventKind::AccentGroup { from })
             });
             i += 1;
         } else {
             out.push(c);
             i += 1;
         }
+    }
+    if !unclosed.is_empty() {
+        out.events.push(Event {
+            at: out.cells.len(),
+            source: i..i + unclosed.len(),
+            in_accent: accent,
+            in_reading: false,
+            kind: EventKind::Unclosed,
+        });
+        unclosed.iter().for_each(|&c| out.push(c));
     }
     out
 }
@@ -189,20 +235,61 @@ fn note_len(chars: &[char]) -> Option<usize> {
     None
 }
 
+/// 先頭がルビなら、記号を含む文字の数を返す。読みの中に `《` があれば、先頭の `《` は閉じていないとみなす。
+fn ruby_len(chars: &[char]) -> Option<usize> {
+    let reading = chars.strip_prefix(&['《'])?;
+    outside_notes(reading)
+        .find(|(_, c)| matches!(c, '《' | '》'))
+        .and_then(|(i, c)| (c == '》').then_some(i + 2))
+}
+
+/// `｜` の後ろに、対応するルビがあるか。
+fn has_ruby(chars: &[char]) -> bool {
+    outside_notes(chars)
+        .find(|(_, c)| matches!(c, '｜' | '《'))
+        .is_some_and(|(_, c)| c == '《')
+}
+
+/// 閉じていない `［＃` か `《` より前の文字の数を返す。
+fn closed_len(line: &[char]) -> usize {
+    let mut i = 0;
+    while i < line.len() {
+        let rest = &line[i..];
+        let len = match rest {
+            ['［', '＃', ..] => note_len(rest),
+            ['《', ..] => ruby_len(rest),
+            _ => Some(1),
+        };
+        let Some(len) = len else { break };
+        i += len;
+    }
+    i
+}
+
+/// 注記の外の文字と、その番号。閉じていない注記で終わる。
+fn outside_notes(chars: &[char]) -> impl Iterator<Item = (usize, char)> {
+    let mut next = 0;
+    std::iter::from_fn(move || {
+        while chars.get(next..)?.starts_with(&NOTE_START) {
+            next += note_len(&chars[next..])?;
+        }
+        let i = next;
+        next += 1;
+        chars.get(i).map(|&c| (i, c))
+    })
+}
+
 /// `〔` から始まる組に、アクセント分解の書き方があれば、括弧を含む文字の数を返す。
 fn accent_group_len(chars: &[char]) -> Option<usize> {
     let mut found = false;
-    let mut i = 1;
-    while let Some(&c) = chars.get(i) {
-        let rest = &chars[i..];
+    let mut in_reading = false;
+    for (i, c) in outside_notes(chars).skip(1) {
         match c {
             '〔' => return None,
-            '〕' => return found.then_some(i + 1),
-            _ if rest.starts_with(&NOTE_START) => i += note_len(rest)?,
-            _ => {
-                found = found || accent::compose(rest).is_some();
-                i += 1;
-            }
+            '〕' if !in_reading => return found.then_some(i + 1),
+            '《' => in_reading = true,
+            '》' => in_reading = false,
+            _ => found = found || accent::compose(&chars[i..]).is_some(),
         }
     }
     None
@@ -263,6 +350,41 @@ mod tests {
         assert_eq!(text(&read(source)), expected, "{source}");
     }
 
+    fn ruby(reading: &str) -> EventKind {
+        EventKind::Ruby {
+            reading: reading.to_owned(),
+        }
+    }
+
+    fn note(text: &str) -> EventKind {
+        EventKind::Note(notes::parse_note(text))
+    }
+
+    /// 出現は、前にある文字の数、元の書き方、種類で比べる。
+    #[track_caller]
+    fn assert_events(source: &str, expected: &str, events: &[(usize, &str, EventKind)]) -> Line {
+        let line = read(source);
+        assert_eq!(text(&line), expected, "{source}");
+        let chars: Vec<char> = source.chars().collect();
+        let originals: Vec<String> = line
+            .events
+            .iter()
+            .map(|event| chars[event.source.clone()].iter().collect())
+            .collect();
+        let actual: Vec<_> = line
+            .events
+            .iter()
+            .zip(&originals)
+            .map(|(event, original)| (event.at, original.as_str(), &event.kind))
+            .collect();
+        let events: Vec<_> = events
+            .iter()
+            .map(|(at, text, kind)| (*at, *text, kind))
+            .collect();
+        assert_eq!(actual, events, "{source}");
+        line
+    }
+
     /// 外字の注記を1つ読み、文字と、決まったかを返す。
     fn gaiji_of(note: &str) -> (String, bool) {
         let source = format!("前※［＃{note}］後");
@@ -272,7 +394,7 @@ mod tests {
         };
         assert_eq!(event.at, 1, "{source}");
         assert_eq!(event.source, 1..source.chars().count() - 1, "{source}");
-        assert!(!event.in_accent, "{source}");
+        assert!(!event.in_accent && !event.in_reading, "{source}");
         let EventKind::Gaiji { known } = event.kind else {
             panic!("{source}: {event:?}");
         };
@@ -356,14 +478,13 @@ mod tests {
     fn replaced_marks_are_not_read_again() {
         assert_text(
             "※［＃米印、1-2-8］［＃傍点］／※［＃逆斜線、1-1-32］",
-            "※［＃傍点］／＼",
+            "※／＼",
         );
     }
 
     #[test]
     fn a_reference_mark_without_a_closed_note_stays() {
-        for source in ["※印", "※", "※［甲］", "※［＃「口＋世」、U+546D", "※※"]
-        {
+        for source in ["※印", "※", "※［甲］", "※※"] {
             let line = read(source);
             assert_eq!(text(&line), source);
             assert_eq!(line.events, [], "{source}");
@@ -372,17 +493,212 @@ mod tests {
     }
 
     #[test]
-    fn ordinary_notes_are_not_touched_inside() {
-        for source in [
-            "甲［＃「※［＃二の字点、1-2-22］／＼」に傍点］",
-            "〔本［＃「e'」は底本では「e」］〕",
-            "〔甲［＃「〕e'」に傍点］〕",
+    fn a_note_inside_a_note_is_a_part_of_it() {
+        let note = "［＃「※［＃二の字点、1-2-22］／＼《》」に傍点］";
+        let line = read(&format!("甲{note}乙"));
+        assert_eq!(text(&line), "甲乙");
+        let inside = "「※［＃二の字点、1-2-22］／＼《》」に傍点";
+        assert_eq!(
+            line.events,
+            [Event {
+                at: 1,
+                source: 1..1 + note.chars().count(),
+                in_accent: false,
+                in_reading: false,
+                kind: EventKind::Note(notes::parse_note(inside)),
+            }]
+        );
+    }
+
+    #[test]
+    fn notes_do_not_decide_an_accent_group() {
+        for (source, expected) in [
+            ("〔本［＃「e'」は底本では「e」］〕", "〔本〕"),
+            ("〔甲［＃「〕e'」に傍点］〕", "〔甲〕"),
         ] {
             let line = read(source);
-            assert_eq!(text(&line), source);
-            assert_eq!(line.events, [], "{source}");
+            assert_eq!(text(&line), expected);
+            let [event] = &line.events[..] else {
+                panic!("{source}: {:?}", line.events);
+            };
+            assert!(!event.in_accent, "{source}");
         }
-        assert_text("〔e'［＃「e'」に傍点］a`〕", "é［＃「e'」に傍点］à");
+        let line = read("〔e'［＃「e'」に傍点］a`〕");
+        assert_eq!(text(&line), "éà");
+        assert_eq!((line.events[0].at, line.events[0].in_accent), (1, true));
+    }
+
+    #[test]
+    fn ruby_and_its_start_are_events() {
+        assert_events(
+            "この｜武州《ぶしゅう》と折角《せっかく》",
+            "この武州と折角",
+            &[
+                (2, "｜", EventKind::Bar),
+                (4, "《ぶしゅう》", ruby("ぶしゅう")),
+                (7, "《せっかく》", ruby("せっかく")),
+            ],
+        );
+        assert_events("《》》", "》", &[(0, "《》", ruby(""))]);
+    }
+
+    #[test]
+    fn a_bar_without_ruby_stays() {
+        assert_events("甲｜乙", "甲｜乙", &[]);
+        assert_events(
+            "｜甲｜乙［＃「《」はママ］丙《へい》｜",
+            "｜甲乙丙｜",
+            &[
+                (2, "｜", EventKind::Bar),
+                (3, "［＃「《」はママ］", note("「《」はママ")),
+                (4, "《へい》", ruby("へい")),
+            ],
+        );
+    }
+
+    #[test]
+    fn readings_are_replaced_and_keep_their_notes_as_events() {
+        let source = "甲《い※［＃二の字点、1-2-22］／＼［＃「》」はママ］※［＃「口＋世」、12-3］〔e'〕｜》乙";
+        let line = assert_events(
+            source,
+            "甲乙",
+            &[
+                (
+                    1,
+                    "※［＃二の字点、1-2-22］",
+                    EventKind::Gaiji { known: true },
+                ),
+                (1, "［＃「》」はママ］", note("「》」はママ")),
+                (
+                    1,
+                    "※［＃「口＋世」、12-3］",
+                    EventKind::Gaiji { known: false },
+                ),
+                (
+                    1,
+                    "《い※［＃二の字点、1-2-22］／＼［＃「》」はママ］※［＃「口＋世」、12-3］〔e'〕｜》",
+                    ruby("い〻〳〵〓é｜"),
+                ),
+            ],
+        );
+        let in_reading: Vec<_> = line.events.iter().map(|event| event.in_reading).collect();
+        assert_eq!(in_reading, [true, true, true, false]);
+    }
+
+    #[test]
+    fn ruby_works_inside_and_after_an_accent_group() {
+        let line = assert_events(
+            "〔｜e'tude《〕e'［＃ママ］》〕《え》",
+            "étude",
+            &[
+                (0, "｜", EventKind::Bar),
+                (5, "［＃ママ］", note("ママ")),
+                (5, "《〕e'［＃ママ］》", ruby("〕é")),
+                (
+                    5,
+                    "〔｜e'tude《〕e'［＃ママ］》〕",
+                    EventKind::AccentGroup { from: 0 },
+                ),
+                (5, "《え》", ruby("え")),
+            ],
+        );
+        let in_accent: Vec<_> = line.events.iter().map(|event| event.in_accent).collect();
+        assert_eq!(in_accent, [true, true, true, false, false]);
+        assert_events("甲《〔e'》〕", "甲〕", &[(1, "《〔e'》", ruby("〔e'"))]);
+    }
+
+    #[test]
+    fn text_after_an_unclosed_mark_stays_as_written() {
+        for (before, before_text, tail) in [
+            ("甲／＼", "甲〳〵", "［＃傍点／＼乙《おつ》［＃ママ］"),
+            ("甲", "甲", "《こう／＼［＃「》」はママ］｜乙"),
+            ("甲", "甲", "《こう［＃ママ》乙"),
+            ("甲", "甲", "《こう、乙《おつ》"),
+            ("〔e'｜", "〔e'｜", "《え〕"),
+            ("〔e'", "〔e'", "［＃ママ〕"),
+            ("※", "※", "［＃「口＋世」、U+546D"),
+            ("", "", "《"),
+        ] {
+            assert_events(
+                &format!("{before}{tail}"),
+                &format!("{before_text}{tail}"),
+                &[(before_text.chars().count(), tail, EventKind::Unclosed)],
+            );
+        }
+        assert_events(
+            "甲《こう》乙［＃",
+            "甲乙［＃",
+            &[
+                (1, "《こう》", ruby("こう")),
+                (2, "［＃", EventKind::Unclosed),
+            ],
+        );
+    }
+
+    #[test]
+    fn any_combination_of_marks_keeps_its_text_and_positions() {
+        const FRAGMENTS: &[&str] = &[
+            "甲",
+            "e'",
+            "※",
+            "［",
+            "］",
+            "＃",
+            "［＃",
+            "［＃「甲》〕」に傍点］",
+            "※［＃二の字点、1-2-22］",
+            "※［＃甲］",
+            "《",
+            "》",
+            "《甲》",
+            "｜",
+            "〔",
+            "〕",
+            "／＼",
+            "\u{301}",
+        ];
+        let mut state = 0_u64;
+        // SplitMix64。
+        let mut below = |limit: usize| {
+            state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut mixed = state;
+            mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            ((mixed ^ (mixed >> 31)) % limit as u64) as usize
+        };
+        for _ in 0..20_000 {
+            let count = below(16);
+            let source: String = (0..count)
+                .map(|_| FRAGMENTS[below(FRAGMENTS.len())])
+                .collect();
+            let line = read(&source);
+            let mut rest: Vec<char> = source.chars().collect();
+            let (mut at, mut end) = (0, 0);
+            for event in &line.events {
+                assert!(event.source.start < event.source.end, "{source}: {event:?}");
+                assert!(event.source.end > end, "{source}: {event:?}");
+                assert!(event.source.end <= rest.len(), "{source}: {event:?}");
+                assert!(event.at >= at, "{source}: {event:?}");
+                assert!(event.at <= line.cells.len(), "{source}: {event:?}");
+                (at, end) = (event.at, event.source.end);
+                match event.kind {
+                    EventKind::Unclosed => {}
+                    EventKind::AccentGroup { from } => {
+                        assert!(from <= at, "{source}: {event:?}");
+                        rest[event.source.start] = ' ';
+                        rest[end - 1] = ' ';
+                    }
+                    _ => rest[event.source.clone()].fill(' '),
+                }
+            }
+            for mark in "甲［］＃《》｜〔〕".chars() {
+                assert_eq!(
+                    line.cells.iter().filter(|cell| cell.c == mark).count(),
+                    rest.iter().filter(|&&c| c == mark).count(),
+                    "{source}: {mark}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -402,6 +718,7 @@ mod tests {
                 at: 11,
                 source: 2..14,
                 in_accent: false,
+                in_reading: false,
                 kind: EventKind::AccentGroup { from: 2 },
             }]
         );
@@ -450,12 +767,14 @@ mod tests {
                     at: 1,
                     source: 3..17,
                     in_accent: true,
+                    in_reading: false,
                     kind: EventKind::Gaiji { known: true },
                 },
                 Event {
                     at: 2,
                     source: 0..18,
                     in_accent: false,
+                    in_reading: false,
                     kind: EventKind::AccentGroup { from: 0 },
                 },
             ]
