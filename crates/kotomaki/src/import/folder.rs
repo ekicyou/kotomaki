@@ -53,6 +53,10 @@ fn create_folders(folder: &Path, made: &mut Vec<PathBuf>) -> io::Result<()> {
     if let Some(parent) = folder.parent().filter(|path| *path != Path::new("")) {
         create_folders(parent, made)?;
     }
+    // `ない/../作品` のように、上のフォルダができると、すでにあるフォルダを指すことがある。
+    if folder.is_dir() {
+        return Ok(());
+    }
     fs::create_dir(folder)?;
     made.push(folder.to_owned());
     Ok(())
@@ -194,8 +198,17 @@ mod tests {
     }
 
     #[test]
+    fn folder_reached_through_a_missing_one_is_made() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join("上").join("..").join("作品");
+        assert_eq!(write_new(&folder, &files(&["a"])), Ok(()));
+        assert_eq!(names(&temp.path().join("作品")), ["a"]);
+    }
+
+    #[test]
     fn relative_folder_is_made_and_removed() {
         let folder = Path::new("作りかけの出力先");
+        let _ = fs::remove_dir(folder);
         let reason = write_new(folder, &files(&["a", "ない/b"])).unwrap_err();
         assert!(reason.contains("に書き込めません"), "{reason}");
         assert!(!folder.exists());
