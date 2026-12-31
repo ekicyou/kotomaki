@@ -8,18 +8,28 @@ use kotomaki_core::model::Document;
 use kotomaki_core::project::Project;
 use kotomaki_core::report::{ProjectPath, Report};
 
-use crate::builtin::rule_file;
+use crate::builtin::PLACEHOLDER;
 use crate::overlay::{DefinitionList, EntryId};
 use crate::ruleset::RuleSet;
 use crate::source::FsRuleSource;
-use crate::syntax::RuleFile;
+use crate::syntax::{RuleFile, parse_file};
+
+/// 単体テストで使う、組み込みの定義の層。`matching.rules` と、中身のない定義 `空1`・`空2` を持つ。
+// `rule_file` を使わないのは、ほかの `.rules` に中身を書いても、照合の単体テストの結果を変えないためである。
+pub(crate) fn builtin_layer() -> RuleFile {
+    let text = format!(
+        "{}空1 : /{PLACEHOLDER}/ boundary=none :\n空2 : /{PLACEHOLDER}/ boundary=none :\n",
+        include_str!("../builtin/matching.rules")
+    );
+    parse_file(&ProjectPath::new("組み込み"), text.as_bytes())
+}
 
 /// 注釈の文と本文の Markdown から、定義の一覧と文書を作る。
 ///
-/// `layers` は上の層から順に並べる。組み込みの定義の層は、いつもそれらより上にある。
+/// `layers` は上の層から順に並べる。`builtin_layer` の層は、いつもそれらより上にある。
 /// 本文は小説として読む。注釈に報告があれば panic する。
 pub(crate) fn load(layers: &[&str], markdown: &str) -> (Arc<DefinitionList>, Document) {
-    let (list, document, reports) = load_with_reports(Some(rule_file()), layers, markdown);
+    let (list, document, reports) = load_with_reports(Some(builtin_layer()), layers, markdown);
     assert_eq!(reports, []);
     (list, document)
 }

@@ -2,9 +2,8 @@ unevaluated
   初出@36 <- 初出@36 [Condition(Scope(Chapter)), Condition(Nth(Exactly(1)))]
   初出の強調@37 <- 初出@36 [Condition(Scope(Chapter)), Condition(Nth(Exactly(1)))]
   異体字@38 <- 異体字@38 [Condition(Fold(Variant))]
-  行頭@39 <- 行頭@39 [BuiltinWithoutBody(Name("line_start_prohibited"))]
-  大きな正規表現@40 <- 大きな正規表現@40 [RegexTooLarge("(a{1,1000}){1,1000}")]
-  見せ場@41 <- 見せ場@41 [Quote]
+  大きな正規表現@39 <- 大きな正規表現@39 [RegexTooLarge("(a{1,1000}){1,1000}")]
+  見せ場@40 <- 見せ場@40 [Quote]
 
 #0 metadata 1:1-7:4
   [0] 1:1-7:4 body.block@builtin

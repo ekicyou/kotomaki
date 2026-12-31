@@ -1,9 +1,8 @@
 unevaluated
-  会話の人物@34 <- 会話の人物@34 [BuiltinWithoutBody(Name("dialogue"))]
-  場面の最後@36 <- 場面の最後@36 [Condition(Scope(Scene)), Condition(Nth(Last))]
-  場面の最後の敬称@37 <- 場面の最後@36 [Condition(Scope(Scene)), Condition(Nth(Last))]
-  地の文@38 <- 場面の最後@36 [Condition(Scope(Scene)), Condition(Nth(Last))]
-  文節の頭@39 <- 文節の頭@39 [Condition(Start(Bunsetsu))]
+  場面の最後@35 <- 場面の最後@35 [Condition(Scope(Scene)), Condition(Nth(Last))]
+  場面の最後の敬称@36 <- 場面の最後@35 [Condition(Scope(Scene)), Condition(Nth(Last))]
+  地の文@37 <- 場面の最後@35 [Condition(Scope(Scene)), Condition(Nth(Last))]
+  文節の頭@38 <- 文節の頭@38 [Condition(Start(Bunsetsu))]
 
 #0 heading 1:1-1:17
   text «第一章\u{3000}雨催い»
@@ -47,8 +46,8 @@ unevaluated
       same [4]
   [7] 3:2-3:4 «岡本» 段落の頭の人物@20
       same [4]
-  [8] 3:2-3:4 «岡本» 場面の初出@40
-      Ruby(None) from 場面の初出@35
+  [8] 3:2-3:4 «岡本» 場面の初出@39
+      Ruby(None) from 場面の初出@34
       same [4]
   [9] 3:6-3:11 «みなと魔王» 連名@12
       Class(["pair"]) $p 3:6-3:9 «みなと»
@@ -255,8 +254,8 @@ unevaluated
       same [6]
   [9] 7:1-7:3 «岡本» 段落の頭の人物@20
       same [6]
-  [10] 7:1-7:3 «岡本» 場面の初出@40
-      Ruby(None) from 場面の初出@35
+  [10] 7:1-7:3 «岡本» 場面の初出@39
+      Ruby(None) from 場面の初出@34
       same [6]
   [11] 7:4-7:6 «ミナ» 人物.賢者ミナ@4
       reading="みな"

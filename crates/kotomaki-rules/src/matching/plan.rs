@@ -328,10 +328,9 @@ fn is_without_body(entry: &Entry) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::testing::{load, load_with_reports};
+    use super::super::testing::{builtin_layer, load, load_with_reports};
     use super::*;
-    use crate::builtin::rule_file;
-    use crate::model::{BUILTIN_NAMES, Fold, NumberRange, StartEdge};
+    use crate::model::{Fold, NumberRange, StartEdge};
     use crate::overlay::LayerKind;
 
     /// 定義名と行の番号。
@@ -522,12 +521,10 @@ mod tests {
     #[test]
     fn a_reference_to_a_builtin_without_a_body_is_a_cause() {
         let (list, _) = load(
-            &[
-                "a : dialogue | body.attr | dialogue :\nb : \"b\" in=a :\nc : bracket | body.block :",
-            ],
+            &["a : 空1 | 空2 | 空1 :\nb : \"b\" in=a :\nc : bracket | body.block :"],
             "",
         );
-        let causes = [no_body("dialogue"), no_body("body.attr")];
+        let causes = [no_body("空1"), no_body("空2")];
         let expected = ["a@1", "b@2"].map(|entry| found(entry, "a@1", &causes));
         assert_eq!(unevaluated(&list), expected);
         assert_eq!(written(&list), ["c@3"]);
@@ -536,16 +533,16 @@ mod tests {
     #[test]
     fn a_redefined_builtin_has_a_body_unless_it_refers_to_the_one_without() {
         let (list, _) = load(
-            &["dialogue : dialogue | \"x\" :\n\
-               a : dialogue :\n\
-               body.word : /[^\\s\\S]/ :\n\
-               b : body.word :"],
+            &["空1 : 空1 | \"x\" :\n\
+               a : 空1 :\n\
+               空2 : /[^\\s\\S]/ :\n\
+               b : 空2 :"],
             "",
         );
-        let causes = [no_body("dialogue")];
-        let expected = ["dialogue@1", "a@2"].map(|entry| found(entry, "dialogue@1", &causes));
+        let causes = [no_body("空1")];
+        let expected = ["空1@1", "a@2"].map(|entry| found(entry, "空1@1", &causes));
         assert_eq!(unevaluated(&list), expected);
-        assert_eq!(written(&list), ["body.word@3", "b@4"]);
+        assert_eq!(written(&list), ["空2@3", "b@4"]);
     }
 
     #[test]
@@ -559,7 +556,7 @@ mod tests {
         ];
         assert_eq!(unevaluated(&list), expected);
         assert_eq!(written(&list), ["c@3"]);
-        assert_eq!(BUILTIN_NAMES.len() + 3, load(&[rules], "").0.entries.len());
+        assert_eq!(list.entries.len(), 3);
     }
 
     #[test]
@@ -587,7 +584,7 @@ mod tests {
             let rules = format!(
                 "{name} : 未定義 :\na : \"a\" start=sentence :\nb : a :\nc : {name} :\nd : \"d\" start=paragraph :"
             );
-            let (list, _, reports) = load_with_reports(Some(rule_file()), &[&rules], "");
+            let (list, _, reports) = load_with_reports(Some(builtin_layer()), &[&rules], "");
             assert_eq!(reports.len(), 1);
             let expected = [
                 found("a@2", "a@2", &[Cause::InvalidDefinition]),
@@ -648,7 +645,7 @@ mod tests {
     #[test]
     fn all_causes_of_a_definition_are_listed_by_kind() {
         let (list, _) = load(
-            &["x : /(a{1,1000}){1,1000}/ | dialogue interval=1.. start=bunsetsu scope=part :"],
+            &["x : /(a{1,1000}){1,1000}/ | 空1 interval=1.. start=bunsetsu scope=part :"],
             "",
         );
         let causes = [
@@ -658,7 +655,7 @@ mod tests {
             })),
             Cause::Condition(Condition::Start(StartEdge::Bunsetsu)),
             condition("scope=part"),
-            no_body("dialogue"),
+            no_body("空1"),
             Cause::RegexTooLarge("(a{1,1000}){1,1000}".into()),
         ];
         assert_eq!(unevaluated(&list), [found("x@1", "x@1", &causes)]);

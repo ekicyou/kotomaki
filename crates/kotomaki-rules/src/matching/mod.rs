@@ -350,7 +350,7 @@ mod tests {
         ));
 
         let method = |name| &matcher.methods[id(name).0 as usize];
-        for name in ["後", "章", "引", "大", "dialogue"] {
+        for name in ["後", "章", "引", "大", "空1"] {
             assert!(method(name).is_none(), "{name}");
         }
         for name in ["文", "数", "sentence_end"] {

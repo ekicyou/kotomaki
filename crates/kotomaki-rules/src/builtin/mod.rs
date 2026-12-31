@@ -57,6 +57,22 @@ mod tests {
     use crate::source::FsRuleSource;
     use crate::syntax::LineKind;
 
+    /// `matching.rules` に書いた名前。
+    const MATCHING_NAMES: [&str; 12] = [
+        "sentence_end",
+        "bracket",
+        "kanji",
+        "hiragana",
+        "katakana",
+        "alpha",
+        "digit",
+        "alnum",
+        "punct",
+        "space",
+        "any",
+        "body.block",
+    ];
+
     /// `rules` を `_kotomaki.rules` に書き、組み込みの定義の下に重ねた一覧。
     fn load(rules: &str) -> std::sync::Arc<DefinitionList> {
         let temp = tempfile::tempdir().unwrap();
@@ -96,50 +112,28 @@ mod tests {
 
     #[test]
     fn only_sentence_end_checks_the_alphanumeric_boundary() {
-        for entry in &load("").entries {
-            let definition = &entry.definition.definition;
-            let name = definition.name.as_str();
-            assert_eq!(
-                definition.conditions.is_empty(),
-                name == "sentence_end",
-                "{name}"
-            );
+        let list = load("");
+        for name in MATCHING_NAMES {
+            let definition = &list.effective(name).unwrap().definition.definition;
+            let checks = definition.conditions.is_empty();
+            assert_eq!(checks, name == "sentence_end", "{name}");
         }
     }
 
     #[test]
-    fn definitions_without_a_match_in_rules_are_written_with_the_placeholder() {
+    fn bracket_and_body_block_are_written_with_the_placeholder_and_evaluated_by_native() {
         let line = format!("x : /{PLACEHOLDER}/ boundary=none :");
         let expected = parse_file(&ProjectPath::new("x"), line.as_bytes());
         let LineKind::Definition(expected) = &expected.lines[0].kind else {
             panic!("{line}");
         };
         let list = load("");
-        for name in BUILTIN_NAMES {
-            let classes = [
-                "sentence_end",
-                "kanji",
-                "hiragana",
-                "katakana",
-                "alpha",
-                "digit",
-                "alnum",
-                "punct",
-                "space",
-                "any",
-            ];
-            if !classes.contains(name) {
-                let definition = &list.effective(name).unwrap().definition.definition;
-                assert_eq!(definition.pattern, expected.definition.pattern, "{name}");
-            }
-        }
-    }
-
-    #[test]
-    fn native_is_wired_for_bracket_and_body_block_only() {
-        for name in BUILTIN_NAMES {
-            let wired = matches!(*name, "bracket" | "body.block");
-            assert_eq!(native(name).is_some(), wired, "{name}");
+        for name in MATCHING_NAMES {
+            let by_native = matches!(name, "bracket" | "body.block");
+            let definition = &list.effective(name).unwrap().definition.definition;
+            let placeholder = definition.pattern == expected.definition.pattern;
+            assert_eq!(placeholder, by_native, "{name}");
+            assert_eq!(native(name).is_some(), by_native, "{name}");
         }
     }
 }

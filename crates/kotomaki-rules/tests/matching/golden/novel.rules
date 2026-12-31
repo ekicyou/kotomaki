@@ -31,7 +31,6 @@
 場面 : body.block block=scene-break : class="scene"
 
 # まだ評価しない定義
-会話の人物 : 人物 in=dialogue : class="speaker"
 場面の初出 : 人物 scope=scene nth=1 : ruby
 場面の最後 : 人物 scope=scene nth=last :
 場面の最後の敬称 : 場面の最後 敬称 :

@@ -36,6 +36,5 @@ sentence_end : sentence_end | "．" :
 初出 : 用語 scope=chapter nth=1 : abbr
 初出の強調 : 初出 in=bracket : kenten
 異体字 : "辺" fold=variant :
-行頭 : line_start_prohibited :
 大きな正規表現 : /(a{1,1000}){1,1000}/ :
 見せ場 : <"この" "API" "は"> : kenten
