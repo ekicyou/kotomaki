@@ -8,7 +8,7 @@
 > - どのタスクも、作った処理の単体テストを同じタスクの中で書く。コードとテストの名前に、spec・要件・タスクの番号を書かない。
 > - 仕様書は要件 12 の成果物なので、タスクに含める。
 
-- [ ] 1. 土台：依存とモジュールの形を整える
+- [x] 1. 土台：依存とモジュールの形を整える
   - `aho-corasick` と `regex-automata` を、設計の「Technology Stack」の表の版と機能で足し、`Cargo.lock` を更新する。`regex-syntax` の機能は変えない
   - 設計の「Directory Structure」のとおりに、正規化、組み込みの定義、照合のモジュールと、`tests/matching/` の入口を空で置き、宣言する。各ファイルの見出しの説明を日本語で書く
   - 完了の状態：`cargo build --workspace --locked` と `kotomaki-rules` の今までのテストが通り、`git diff` で変わった既存のファイルが `lib.rs`・`Cargo.toml`・`Cargo.lock` だけになる
@@ -271,3 +271,8 @@
   - _Boundary: 文法の文書_
   - _Dispatch: mechanical — 直す場所と内容が設計の表にある_
   - _Requirements: 3.6, 8.8, 12.1, 12.2, 12.3, 12.4_
+
+## Implementation Notes
+
+- 1: `tests/matching/golden/` は空なので置いていない。8.1 で作る。`cargo build` は、`aho-corasick` と `regex-automata` を使うまで `unused dependency` の警告を出す（clippy は通る）。
+- 1: 全体テストは `/kiro-complete` に任せる。
