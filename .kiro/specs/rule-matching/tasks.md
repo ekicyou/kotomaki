@@ -134,7 +134,7 @@
   - _Requirements: 3.5, 4.2, 4.3, 4.4, 4.5, 6.10, 6.11, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.9, 10.10_
 
 - [ ] 5. 一致の範囲を決める処理
-- [ ] 5.1 最も左で最も長い一致を探す処理を作る
+- [x] 5.1 最も左で最も長い一致を探す処理を作る
   - 後ろの部品からたどって始まりの候補を求め、左の候補から順に、一致しうる終わりをすべて求めて最も後ろのものを採る。次の一致は、前の一致の終わりから探す
   - 参照は、渡された参照先の範囲の一覧に一致させる。1つの部品も一致しえない定義は、先に飛ばす
   - 繰り返しは、設計の3つの条件で止める。条件の値のために、その場の部品が一致しうる空でない範囲を、始まりごとにすべて返せるようにする
@@ -295,3 +295,4 @@
 - 4.7: `pattern` の入口は `Collector::translate(&list, id) -> Option<Translated>`（評価するすべての定義に呼ぶ）、そのあと1回だけ `Collector::finish() -> Parts { literals, regexes, marked, keys }`。大きすぎる正規表現の定義を渡すと `finish` が panic するので、先に `oversized_regexes(&Definition)` で外す。ほかに `is_class(&Entry)` と `Parts::class_units`。
 - 4.7: `Node::Class` は回数を `model::Repeat` で持つ。`digit{1,1}` は `Repeat` で包み、`digit` と区別する。`nested` は、`Repeat` の中に `Repeat` があるときだけ真になる。`(digit{1,}){1,}` と `(/a+/){1,}` は偽なので、5.2 で遅くならないかを確かめる。
 - 4.8: `plan(&DefinitionList) -> Plan { order, unevaluated }`。`order` の定義はすべて `translate` に渡せる。`plan::is_placeholder(&Entry)` が真のものは `builtin::native(name)` で評価する。誤りのある注釈のテストには `testing::load_with_reports` を使う。
+- 5.1: `Search { len, regexes, streams, folds, texts, classes, references }` は借用だけを持つ。参照の範囲は、始まり・終わりの昇順で渡す（`bracket` の結果は並べ替える）。`matches(&Node)` が、最も左で最も長い一致を順にすべて返す。条件で落とすのは呼び出し側で、探し直さない。`all_ranges(&Node)` は条件の値の範囲。空の一致を採る判定（5.3）は、`matches` の `end > start` の所に入れ、文字のないブロックの `body.block` の参照でテストする。
