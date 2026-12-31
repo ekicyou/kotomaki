@@ -316,3 +316,5 @@
 - 8.3: 必ず含む文字列で絞る処理だけでは、段落1つの中央値が 7.7〜10.5ms で目標を超えることがあった。原因を調べ、境界を `conditions`・`evaluate`・`positions`・`stream` に広げて、結果を変えずに速くした（5.1〜6.7ms、最も遅い段落で 7.7ms、600KB は 2.1〜2.3 秒）。測った環境は揺れが大きい仮想マシンなので、開発者の PC でも測り直す価値がある。
 - 全体の検証（2026-12-31）：後の2つの spec が `effects.*`・`context.*` に中身を入れても、変わるテストが `tests/matching/golden/*.snap` だけになるように直した。`matching` の単体テストは、`testing::builtin_layer()`（この spec の定義と、中身のない架空の名前 `空1`・`空2`）を使う。本物の `dialogue` などを使うテストは、`load_with_reports(Some(rule_file()), …)` で書く。
 - `/kiro-complete` で直す文書：`README.md` と `.kiro/steering/structure.md` の「本文との照合はまだない」。`tech.md` の「まだ決まっていない技術」の正規表現と辞書照合。
+- 完了時にその場で解決（2件）：位置の集合の総当たりのテストに、最小も幅も2以上の回数を足した。`research.md` の「空の文字列に一致するものは来ない」を、`/ｶﾞ?/` の例外に合わせて直した。
+- 完了時の申し送り（4件）：`rule-effects`、`rule-context`、`match-snapshot`、`incremental-engine` の brief に書いた。起票は 0 件。

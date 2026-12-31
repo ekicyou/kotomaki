@@ -249,6 +249,7 @@ mod tests {
                         (1, Some(1)),
                         (1, None),
                         (2, Some(5)),
+                        (5, Some(12)),
                         (3, Some(u32::MAX)),
                         (63, Some(65)),
                         (64, Some(64)),

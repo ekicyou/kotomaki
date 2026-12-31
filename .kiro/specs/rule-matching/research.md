@@ -27,7 +27,7 @@
 | 1つの定義 `Entry` | 同上 | `references`（指す先）、`previous`、`state`、`evaluable`、`layer`、`kind`、`priority`、`origin`（ファイル、行、取り込みの行の並び）。要件 9 の 3 と 9 に足りる |
 | 指す先 `Target` | 同上 | `Entry`・`Nothing`（無効）・`BuiltinWithoutBody`・`Undefined`。要件 4 の 5 と 10 の 2 を見分けられる |
 | 構文木 `Pattern`・`Atom`・`Condition`・`Content` | `kotomaki-rules/src/model/` | 28 個の条件、ラベル、繰り返し、属性の条件、付け先のラベルがすべて型になっている。フィールドは公開されている |
-| 正規表現の範囲の検査 `regex_scope::check` | `kotomaki-rules/src/regex_scope.rs` | 照合の前に、範囲の中にあることが保証される。空の文字列に一致するものは来ない |
+| 正規表現の範囲の検査 `regex_scope::check` | `kotomaki-rules/src/regex_scope.rs` | 照合の前に、範囲の中にあることが保証される。空の文字列に一致するものは来ない。ただし `/ｶﾞ?/` は通り、正規化すると `ガ?` になって空に一致する |
 | 組み込みの定義の入口 | `RuleSet::load` の `builtin: Option<RuleFile>` | `parse_file` で読んだ結果を渡す。CLI は今 `None` を渡している |
 | 論理テキスト `LogicalText` | `kotomaki-core/src/model/text.rs` | `as_str`、`to_source`、`CODE_PLACEHOLDER`（U+FFFC）。強制改行は `\n` になっている |
 | ブロック `Block`・`BlockKind` | `kotomaki-core/src/model/block.rs` | `parent`、`name()`、見出しの `level` と `id`、図の `id`。`BlockKind::NAMES` は `block` の値と同じ |
