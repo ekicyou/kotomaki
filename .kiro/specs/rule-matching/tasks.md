@@ -16,7 +16,7 @@
   - _Requirements: 2.1, 2.2_
 
 - [ ] 2. 正規化
-- [ ] 2.1 論理テキストを1文字の並びに分け、正規化する処理を作る
+- [x] 2.1 論理テキストを1文字の並びに分け、正規化する処理を作る
   - 結合文字と半角の濁点をまとめて1文字とし、先頭の文字を設計の置き換えの表で変える。合成できない結合文字の付いた文字は、結合文字を覚えて区別する
   - `fold=case` と `fold=kana` の変換を、1文字ごとの処理として置く
   - 1文字の番号の範囲とバイトの範囲を、互いに変えられるようにする。1文字の途中を含む範囲は、含む最も狭い1文字の範囲に広げる
@@ -276,3 +276,4 @@
 
 - 1: `tests/matching/golden/` は空なので置いていない。8.1 で作る。`cargo build` は、`aho-corasick` と `regex-automata` を使うまで `unused dependency` の警告を出す（clippy は通る）。
 - 1: 全体テストは `/kiro-complete` に任せる。
+- 2.1: `normalize` の入口は `UnitText::{new, len, span, cover, plain, base, marks}`、`Folds::apply`、`normalize_char`。`normalize/mod.rs` の `allow(dead_code, unused_imports)` は 7.3 で外す。
