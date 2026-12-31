@@ -180,7 +180,7 @@
   - _Dispatch: standard — 判定の表は設計にあり、要約を新しく書く_
   - _Requirements: 3.8, 3.9, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 5.10_
 
-- [ ] 6.3 文の区切りと、段落・文の端の条件を作る
+- [x] 6.3 文の区切りと、段落・文の端の条件を作る
   - `sentence_end` と `bracket` の領域を受け取り、括弧の中を除いて文を区切る。続く `sentence_end` は1つの並びにまとめる
   - 段落と文の始まりと終わりを、空白を除いて判定する。`end=sentence` は、`sentence_end` の並びの直前と直後の両方を認める
   - 完了の状態：`「明日は雨だ。」と彼は言った。`、`犯人は岡本。`、`！？`、文末の文字がない段落、字下げのある段落、文字のないブロックの結果を、単体テストで確かめられる
@@ -303,3 +303,5 @@
 - 5.3: 大きな最小の回数の繰り返しにラベルを付けると遅い（`((any{2,2} | any{3,3}){1,}){1000,1000}$p` は、2,001 文字で約 90 秒。終わる）。9.1 で「残る制約」に書く。
 - 6.1: `attributes(&list, &region)` と `satisfies(&list, &region, tests, lookup)`。設計は「定義ごとに1つの一覧を持つ」とするが、長い定義し直しの連なりでメモリが2乗になるので、呼ぶたびに `Entry::previous` をたどる（連なり3で1領域 0.2µs）。7.1 は属性の一覧を作らず、`Matcher::attributes` からこの関数を呼ぶ。
 - 6.2: `AlnumRuns::new(&units)`（ブロックごとに1つ）、`retain(&mut matches, condition, value, &search, alnum)`（条件ごと）、`take_boundary_drops(...)`。`take_boundary_drops` は、ほかのすべての条件の後に呼ぶ。定義に `boundary=none` があれば、`alnum` に `None` を渡す（条件の値にも当てはまる）。
+- 6.3: `Edges::paragraph(&units)`（ブロックごとに1つ）と `Edges::sentences(&units, sentence_end, bracket)`（文の条件を使う定義が最初に来たときに1つ作る）。`start=sentence`・`end=sentence` を使う定義では、`retain` の `sentence` に必ず `Some` を渡す（`None` は panic）。
+- 6.3: 9.1 で仕様書に書く決まり。`岡本　。` の `岡本` は、文末の文字の直前にないので `end=sentence` を満たさない。`！　？` は2つの文の区切りになる。区切りの後ろの空白は、次の文に入る。

@@ -4,12 +4,13 @@
 
 use std::cell::LazyCell;
 
-use crate::model::Condition;
+use crate::model::{Condition, EndEdge, StartEdge};
 use crate::normalize::UnitText;
 
 use super::pattern::{Leaf, Node};
 use super::positions::PositionSet;
 use super::search::{Search, Span};
+use super::sentences::Edges;
 
 /// 本文の英数字の連なり。英数字の前後の条件を、一致の長さによらない時間で判定する。
 pub(super) struct AlnumRuns {
@@ -59,15 +60,18 @@ fn boundary<'a>(
     move |span| alnum.is_some_and(|runs| runs.cuts(span)) && !same.has_unrepeated(span)
 }
 
-/// 部品との位置の条件と `length` を満たす一致だけを残す。ほかの条件では、何も落とさない。
+/// 部品、段落、文との位置の条件と `length` を満たす一致だけを残す。ほかの条件では、何も落とさない。
 ///
 /// `value` は、`condition` に対応する `Translated::values` の要素である。`alnum` は `take_boundary_drops` と同じ。
+/// `sentence` は、`condition` が `start=sentence` か `end=sentence` でなければ `None` でよい。
 pub(super) fn retain(
     matches: &mut Vec<Span>,
     condition: &Condition,
     value: Option<&Node>,
     search: &Search<'_>,
     alnum: Option<&AlnumRuns>,
+    paragraph: &Edges,
+    sentence: Option<&Edges>,
 ) {
     let test: fn(&ValueRanges, Span) -> bool = match condition {
         Condition::In(_) => |values, span| values.any_around(span),
@@ -80,6 +84,24 @@ pub(super) fn retain(
         Condition::NotAfter(_) => |values, (start, _)| !values.any_until(start),
         Condition::NotPrecededBy(_) => |values, (start, _)| !values.ends.contains(start),
         Condition::NotFollowedBy(_) => |values, (_, end)| !values.starts.contains(end),
+        Condition::Start(StartEdge::Paragraph) => {
+            matches.retain(|&(start, _)| paragraph.starts.contains(start));
+            return;
+        }
+        Condition::End(EndEdge::Paragraph) => {
+            matches.retain(|&(_, end)| paragraph.ends.contains(end));
+            return;
+        }
+        Condition::Start(StartEdge::Sentence) => {
+            let sentence = sentence.expect("文の区切りを使う条件である");
+            matches.retain(|&(start, _)| sentence.starts.contains(start));
+            return;
+        }
+        Condition::End(EndEdge::Sentence) => {
+            let sentence = sentence.expect("文の区切りを使う条件である");
+            matches.retain(|&(_, end)| sentence.ends.contains(end));
+            return;
+        }
         Condition::Length(length) => {
             matches.retain(|&(start, end)| {
                 length.min.is_none_or(|min| min <= end - start)
@@ -87,8 +109,7 @@ pub(super) fn retain(
             });
             return;
         }
-        Condition::Start(_)
-        | Condition::End(_)
+        Condition::Start(StartEdge::Bunsetsu)
         | Condition::Fold(_)
         | Condition::Boundary(_)
         | Condition::Block(_)
@@ -114,7 +135,7 @@ pub(super) fn retain(
 }
 
 /// 条件の値の範囲の要約。範囲の数によらず、本文の長さに比例する大きさになる。
-struct ValueRanges {
+pub(super) struct ValueRanges {
     /// 位置ごとの、そこか、それより前から始まる範囲の、最も遠い終わり。
     farthest: Vec<Option<u32>>,
     /// 位置ごとの、そこか、それより後ろから始まる範囲の、最も近い終わり。
@@ -124,7 +145,7 @@ struct ValueRanges {
 }
 
 impl ValueRanges {
-    fn new(len: u32, ranges: impl Iterator<Item = Span>) -> Self {
+    pub fn new(len: u32, ranges: impl Iterator<Item = Span>) -> Self {
         let mut found = Self {
             farthest: vec![None; len as usize + 1],
             nearest: vec![None; len as usize + 1],
@@ -164,7 +185,7 @@ impl ValueRanges {
     }
 
     /// 範囲を含む値の範囲があるか。
-    fn any_around(&self, (start, end): Span) -> bool {
+    pub fn any_around(&self, (start, end): Span) -> bool {
         self.farthest[start as usize] >= Some(end)
     }
 
@@ -193,12 +214,14 @@ mod tests {
     use super::super::plan::{is_placeholder, plan};
     use super::super::testing::{entry_id, load};
     use super::*;
+    use crate::builtin::native;
     use crate::normalize::Stream;
     use crate::overlay::EntryId;
 
     /// `rules` の `x` の、残った一致と、英数字の前後の条件で落ちた一致の文字列。
     fn judge<'a>(rules: &str, body: &'a str) -> [Vec<&'a str>; 2] {
-        let (list, _) = load(&[rules], "");
+        let (list, document) = load(&[rules], "本文");
+        let block = document.blocks().next().unwrap();
         let order = plan(&list).order;
         let mut collector = Collector::default();
         let translate = |&id: &EntryId| (id, collector.translate(&list, id).unwrap());
@@ -213,6 +236,7 @@ mod tests {
         let streams = streams.collect();
         let texts = parts.literals.scan(&units, &streams);
         let alnum = AlnumRuns::new(&units);
+        let paragraph = Edges::paragraph(&units);
         let mut classes = HashMap::new();
         let mut regions: HashMap<EntryId, Vec<Span>> = HashMap::new();
         let mut drops = Vec::new();
@@ -238,8 +262,14 @@ mod tests {
                 references: &references,
             };
             let mut matches = if is_placeholder(entry) {
-                // 本文の全体を1つの領域にする `body.block` だけを使う。
-                vec![(0, len)]
+                let native = native(entry.definition.definition.name.as_str()).unwrap();
+                let found = native(&document, block, &units).into_iter();
+                let mut found: Vec<Span> = found
+                    .map(|found| units.cover(found.range))
+                    .map(|range| (range.start, range.end))
+                    .collect();
+                found.sort();
+                found
             } else {
                 search.matches(&translated.pattern)
             };
@@ -248,8 +278,31 @@ mod tests {
                 .iter()
                 .any(|condition| matches!(condition, Condition::Boundary(_)));
             let alnum = (!boundary_none).then_some(&alnum);
+            let uses_sentences = conditions.iter().any(|condition| {
+                matches!(
+                    condition,
+                    Condition::Start(StartEdge::Sentence) | Condition::End(EndEdge::Sentence)
+                )
+            });
+            let sentence = uses_sentences.then(|| {
+                let [ends, brackets] = ["sentence_end", "bracket"].map(|name| {
+                    let entry = list.effective(name);
+                    entry.map_or(&[][..], |_| &regions[&entry_id(&list, name)])
+                });
+                Edges::sentences(&units, ends, brackets)
+            });
             for (condition, value) in conditions.iter().zip(&translated.values) {
-                retain(&mut matches, condition, value.as_ref(), &search, alnum);
+                let value = value.as_ref();
+                let sentence = sentence.as_ref();
+                retain(
+                    &mut matches,
+                    condition,
+                    value,
+                    &search,
+                    alnum,
+                    &paragraph,
+                    sentence,
+                );
             }
             drops = take_boundary_drops(&mut matches, &search, &translated.pattern, alnum);
             regions.insert(*id, matches);
@@ -442,6 +495,87 @@ mod tests {
         );
         assert_kept("kanji{1,} length=2..", "漢、漢字", &["漢字"]);
         assert_kept("kanji{1,} length=..1", "漢、漢字", &["漢"]);
+    }
+
+    #[test]
+    fn paragraph_edges_skip_the_space_around_the_text() {
+        for (condition, body, expected) in [
+            ("start=paragraph", "雨。雨", &["雨"][..]),
+            ("start=paragraph", "　\t \n雨。雨", &["雨"]),
+            ("start=paragraph", "「雨」", &[]),
+            ("end=paragraph", "雪。雨 \n", &["雨"]),
+            ("end=paragraph", "雪。雨。", &[]),
+        ] {
+            assert_kept(&format!("\"雨\" | \"雪\" {condition}"), body, expected);
+        }
+        assert_kept("/　*雨/ start=paragraph", "　　雨", &["　　雨"]);
+        assert_kept("/雨。　*/ end=paragraph", "雨。　", &["雨。　"]);
+        assert_kept("space start=paragraph", "　 雨　", &["　", " "]);
+    }
+
+    #[test]
+    fn a_terminator_ends_a_sentence_and_belongs_to_it() {
+        let x = "\"岡本\" | \"犯人\" | \"。\"";
+        let body = "犯人は岡本。　犯人は岡本";
+        assert_kept(&format!("{x} start=sentence"), body, &["犯人", "犯人"]);
+        assert_kept(&format!("{x} end=sentence"), body, &["岡本", "。", "岡本"]);
+        assert_kept(
+            &format!("{x} end=sentence"),
+            "犯人は岡本。",
+            &["岡本", "。"],
+        );
+        assert_kept(&format!("{x} end=paragraph"), "犯人は岡本。", &["。"]);
+        // 文をまたぐ一致は、始まりと終わりを別々に調べる。
+        let across = "/本。　犯/";
+        assert_kept(&format!("{across} start=sentence"), body, &[]);
+        assert_kept(&format!("{across} end=sentence"), body, &[]);
+        assert_kept("/犯.*/ start=sentence end=sentence", body, &[body]);
+    }
+
+    #[test]
+    fn a_run_of_terminators_cuts_once() {
+        let body = "嘘！？本当";
+        assert_kept("any start=sentence", body, &["嘘", "本"]);
+        assert_kept("any end=sentence", body, &["嘘", "？", "当"]);
+        assert_kept("\"嘘！\" end=sentence", body, &[]);
+        assert_kept("any start=sentence", "嘘！　？", &["嘘", "　", "？"]);
+    }
+
+    #[test]
+    fn a_terminator_in_a_bracket_does_not_cut() {
+        let body = "「明日は雨だ。」と彼は言った。";
+        assert_kept("/[明と]/ start=sentence", body, &[]);
+        assert_kept("bracket start=sentence", body, &["「明日は雨だ。」"]);
+        assert_kept("/[だた。」]/ end=sentence", body, &["た", "。"]);
+        assert_kept("/.+/ start=sentence end=sentence", body, &[body]);
+    }
+
+    #[test]
+    fn sentences_follow_the_redefined_parts() {
+        for (rules, body, expected) in [
+            ("bracket : :", "「雨。」雪。", &["「", "」"][..]),
+            ("sentence_end : :", "雨。雪。", &["雨"]),
+            ("sentence_end : \"♪\" :", "雨。雪♪風", &["雨", "風"]),
+            (
+                "bracket : /＜[^＞]*＞/ :",
+                "＜雨。＞「雪。」",
+                &["＜", "」"],
+            ),
+            ("space : \"_\" :", "　雨。_雪", &["　", "雨", "_"]),
+        ] {
+            let rules = format!("{rules}\nx : any start=sentence :\n");
+            assert_eq!(judge(&rules, body)[0], expected, "{rules} {body:?}");
+        }
+    }
+
+    #[test]
+    fn a_whole_block_is_at_both_edges_with_or_without_text() {
+        for edge in ["paragraph", "sentence"] {
+            for body in ["", "　字下げ。続き　"] {
+                let definition = format!("body.block start={edge} end={edge}");
+                assert_kept(&definition, body, &[body]);
+            }
+        }
     }
 
     #[test]
