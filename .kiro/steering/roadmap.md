@@ -1,6 +1,6 @@
 ---
 inclusion: manual
-updated_at: 2026-12-30
+updated_at: 2026-12-31
 ---
 
 # Roadmap
@@ -14,7 +14,7 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 ## Approach Decision
 
 - **Chosen**: 要件定義の段階の順に作り、HTML 出力だけを早める。段落内の照合（`rule-matching`）ができた時点で `html-output` を始め、章をまたぐ条件（`rule-context`）と並行して進める。
-- **Why**: 注釈の仕様の誤りを、組んだ結果で早く見つけられる。定義し直しとファイルの重ね方は `rule-language` で先に決めるので、後から中心部分を作り直さずに済む。
+- **Why**: 注釈の仕様の誤りを、組んだ結果で早く見つけられる。定義し直しとファイルの重ね方は `rule-language` で先に決めたので、後から中心部分を作り直さずに済む。
 - **Rejected alternatives**:
   - 注釈エンジンをすべて作ってから HTML に進む：手戻りの範囲は読みやすいが、組んだ結果を長い間見られない。
   - 本文・注釈・HTML・エディタを最小の機能で通してから広げる：最も早く動くが、定義し直しと重ね方を後から足すと、評価エンジンの中心を作り直しやすい。
@@ -67,10 +67,10 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 
 | 版 | 目標 | spec（並びは依存の順） |
 |---|---|---|
-| **v0.1.0** | 本文＋注釈＋CSS から HTML を出力する CLI（要件定義の段階1の 1 と 2） | `rule-language` → `rule-matching`・`aozora-import` → `rule-context`・`html-output` → `match-snapshot`＝**6 本**（完了：`project-layout`・`document-model`） |
+| **v0.1.0** | 本文＋注釈＋CSS から HTML を出力する CLI（要件定義の段階1の 1 と 2） | `rule-matching`・`aozora-import` → `rule-context`・`html-output` → `match-snapshot`＝**5 本**（完了：`project-layout`・`document-model`・`rule-language`） |
 | **v0.2.0** | VS Code で注釈を確かめながら書ける（エディタの段階0） | `incremental-engine` → `lsp-server`＝**2 本** |
 
-- **数**: 6＋2 ＝ **8**（ほかに完了 2）。
+- **数**: 5＋2 ＝ **7**（ほかに完了 3）。
 
 ## 完了サマリ
 
@@ -78,6 +78,7 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 |---|---|---|---|
 | C1 | 2026-12-25 | `project-layout`（PR #13） | `kotomaki.toml`、本文の並び、フォルダの継承、報告の形式と、CLI の `list`・`check` |
 | C1 | 2026-12-26 | `document-model`（PR #15） | 共通モデル、論理テキストと元の位置の対応、Markdown の読み込み（技術文書と小説）、本文のリンター |
+| C2 | 2026-12-31 | `rule-language` | 注釈ファイルの文法と仕様書、読み取り、重ね合わせ、正規化した書き出しと、CLI の `check`・`list` への反映 |
 
 ## ウェーブ編成（着手順の基準・2026-12-30 棚卸2）
 
@@ -90,16 +91,7 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 
 | Wave | ユニット（並べた順） | 開始コマンド | 編成根拠 |
 |---|---|---|---|
-| **C2**（1 本・**Fable**） | ① `rule-language`（v0.1.0） | `/kiro-start rule-language` | 触るファイルは `crates/kotomaki-rules/`、`crates/kotomaki/src/` の `check/rules/`（新規）・`check/mod.rs`・`list.rs`・`output.rs`、`crates/kotomaki-core/src/markdown/extensions.rs` の指示の名前の表、`doc/` の仕様書、`Cargo.lock`。残りの7本はどれも、直接か間接にこの spec を待つ |
-
-**C2 の開始コマンド**（`rule-language` は、開発者がモデルを Fable にして始める）:
-
-```
-Wave C2 1本（v0.1.0 1本＋割り込み 0本）
-【本来の次の版 v0.1.0】
-Fable
-/kiro-start rule-language
-```
+| **C2**（1 本・✅ 完了） | ① `rule-language`（v0.1.0） | `/kiro-start rule-language` | 触るファイルは `crates/kotomaki-rules/`、`crates/kotomaki/src/` の `check/rules/`（新規）・`check/mod.rs`・`list.rs`・`output.rs`、`crates/kotomaki-core/src/markdown/extensions.rs` の指示の名前の表、`doc/` の仕様書、`Cargo.lock`。残りの7本はどれも、直接か間接にこの spec を待っていた |
 
 ### その先のウェーブ（2026-12-30 の見込み）
 
@@ -107,7 +99,7 @@ Fable
 
 | ウェーブ | spec | 入る条件 | 要件定義 |
 |---|---|---|---|
-| C3 | `rule-matching`・`aozora-import` | `rule-language` が `main` に入った後。`rule-matching` の規模を測り直し、分割するかを決める | Opus |
+| C3 | `rule-matching`・`aozora-import` | `rule-language` は `main` に入った。`rule-matching` の規模を測り直し、分割するかを決める | Opus |
 | C4 | `rule-context`・`html-output` | `rule-matching` が `main` に入った後 | Opus |
 | C5 | `match-snapshot` | `rule-context` と `aozora-import` が `main` に入った後 | Opus |
 
@@ -136,23 +128,23 @@ Opus
 
 ### クラウドでは進めない spec
 
-なし。残りの8本とも、文書づくりも実装も Linux で進められる。
+なし。残りの7本とも、文書づくりも実装も Linux で進められる。
 
 ### 直列の列
 
-- `crates/kotomaki-rules/`: `rule-language` → `rule-matching` → `rule-context` → `match-snapshot` → `incremental-engine`
+- `crates/kotomaki-rules/`: `rule-language`（完了） → `rule-matching` → `rule-context` → `match-snapshot` → `incremental-engine`
 - `crates/kotomaki-core/`: `project-layout`（`report/`・`project/`・完了） → `document-model`（`model/`・`markdown/`・`lint/`・完了） → `incremental-engine`
-- `crates/kotomaki/`（CLI）: `project-layout` が土台を作った（完了）。その後の spec は、受け持つフォルダに検査やコマンドを足し、登録の行だけが重なる（`document-model` は `check/body`・完了、`rule-language` は注釈の検査）。C3 と C4 では、後から実装する側が `main` を取り込んで登録を足す
+- `crates/kotomaki/`（CLI）: `project-layout` が土台を作った（完了）。その後の spec は、受け持つフォルダに検査やコマンドを足し、登録の行だけが重なる（`document-model` は `check/body`・完了、`rule-language` は `check/rules.rs` と `rules.rs`・完了）。C3 と C4 では、後から実装する側が `main` を取り込んで登録を足す
 
-## spec 台帳（brief を持つ 8 本と、完了 2 本）
+## spec 台帳（brief を持つ 7 本と、完了 3 本）
 
 | spec | 段 | 何をするか | 規模 | 並び | 前提（先に着地） | Fable |
 |---|---|---|---|---|---|---|
 | `completed/document-model` | ✅ 完了 | 本文を共通モデルと論理テキストにし、元の位置に戻せるようにする | L（30） | − | − | − |
 | `completed/project-layout` | ✅ 完了 | 原稿のファイルの並べ方とフォルダの継承を決め、CLI の土台を作る | M（21） | − | − | − |
-| `rule-language` | 優先・区分 A | 注釈ファイルの文法、定義し直し、重ね方、正規化した書き出しを決める | L（26〜30） | 先頭 | − | ○（先例のない注釈ファイルの文法。後の全 spec と利用者のファイルが従う） |
-| `rule-matching` | 優先・区分 A | 段落の中で注釈ルールを照合し、情報と指示の付いた領域を作る | L（28〜34） | `rule-language` の後 | `rule-language` | − |
-| `aozora-import` | 優先・区分 A | 青空文庫形式を本文と注釈に分けて取り込み、検証用のコーパスを作る | M（15〜20） | `rule-language` の後（`rule-matching` と並行） | `rule-language` | − |
+| `completed/rule-language` | ✅ 完了 | 注釈ファイルの文法、定義し直し、重ね方、正規化した書き出しを決める | L（29） | − | − | − |
+| `rule-matching` | 優先・区分 A | 段落の中で注釈ルールを照合し、情報と指示の付いた領域を作る | L（28〜34） | 先頭 | − | − |
+| `aozora-import` | 優先・区分 A | 青空文庫形式を本文と注釈に分けて取り込み、検証用のコーパスを作る | M（15〜20） | 先頭（`rule-matching` と並行） | − | − |
 | `rule-context` | 優先・区分 A | 何回目の出現か、会話文、文節の境界、個別の上書きを条件にする | M（20〜24） | `rule-matching` の後 | `rule-matching` | − |
 | `html-output` | 優先・区分 A | 本文と注釈と CSS から HTML を出力し、スタイルを検査する | L（22〜26） | `rule-matching` の後（`rule-context` と並行） | `rule-matching` | − |
 | `match-snapshot` | 優先・区分 A | 一致結果をスナップショットにし、変化を PR の diff で見せる | M（12〜16） | `rule-context` と `aozora-import` の後 | `rule-context`・`aozora-import` | − |
@@ -172,7 +164,8 @@ Opus
 ## 覚え書き
 
 - `focus.md` はまだない。件数と優先順位は「版の段」と「spec 台帳」で分かるので、必要になるまで作らない。
-- `document-model` のテストは、Windows ではまだ動かしていない。最後に `test-windows` が成功したのは、`project-layout` が入った `60456a2`（2026-12-25）である。`/release 0.1.0` の前に、GitHub Actions の `crates.io` を `publish` をオフにして1回動かす。
+- `document-model` と `rule-language` のテストは、Windows ではまだ動かしていない。最後に `test-windows` が成功したのは、`project-layout` が入った `60456a2`（2026-12-25）である。`/release 0.1.0` の前に、GitHub Actions の `crates.io` を `publish` をオフにして1回動かす。
+- 括弧の入れ子が上限の 250 段ある注釈の行を読むと、デバッグビルドはスタックを約 900 KB 使う。Windows の主スレッドは 1 MB なので、実機で確かめる。リリースビルドは 256 KB 以下で足りる。
 
 ## 直接修正候補
 
@@ -191,7 +184,7 @@ Opus
 
 - [x] document-model -- 共通モデル、論理テキスト、元のソースの位置への対応、Markdown の読み込み、本文のリンター。Dependencies: none
 - [x] project-layout -- `kotomaki.toml`、本文のファイルの並べ方、フォルダの継承、CLI の土台、報告の形式。Dependencies: none
-- [ ] rule-language -- 注釈ファイルの文法、定義し直し、include、重ね方、正規化した書き出し。Dependencies: document-model, project-layout
+- [x] rule-language -- 注釈ファイルの文法、定義し直し、include、重ね方、正規化した書き出し。Dependencies: document-model, project-layout
 - [ ] rule-matching -- 段落内の照合、正規化、領域、組み込みの定義、情報と指示、衝突の報告。Dependencies: rule-language
 - [ ] aozora-import -- 青空文庫形式を本文と注釈に分ける取り込みと、検証用のコーパス。Dependencies: rule-language
 - [ ] rule-context -- 段落をまたぐ条件、会話文、文節の境界、引用＋文脈による個別の上書き。Dependencies: rule-matching
