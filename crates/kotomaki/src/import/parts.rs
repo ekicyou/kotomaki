@@ -86,11 +86,16 @@ fn find_legend(lines: &[String]) -> Option<Range<usize>> {
 /// `from` 行目から後ろで、本文が終わる行と、末尾の情報が始まる行。
 fn find_end(lines: &[String], from: usize) -> (usize, usize) {
     let find = |matches: fn(&str) -> bool| (from..lines.len()).find(|&n| matches(&lines[n]));
-    if let Some(end) = find(|line| line.trim() == "［＃本文終わり］") {
+    if let Some(end) = find(is_end_of_body) {
         return (end, end + 1);
     }
     let end = find(|line| line.starts_with("底本：")).unwrap_or(lines.len());
     (end, end)
+}
+
+/// 本文を終わらせる注記の行か。
+pub(super) fn is_end_of_body(line: &str) -> bool {
+    line.trim() == "［＃本文終わり］"
 }
 
 /// 記号の説明がないファイルの、冒頭の記載の後ろの行。冒頭の記載がなければ 0。
