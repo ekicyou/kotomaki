@@ -4,6 +4,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::iter;
 
 use crate::model::Repeat;
 use crate::normalize::{Folds, Stream};
@@ -57,6 +58,194 @@ enum Part<'a> {
         part: Box<Part<'a>>,
         repeat: Repeat,
     },
+    /// 繰り返しの入れ子。
+    Nested(Relation),
+}
+
+/// 部品1つが一致しうる、すべての範囲。
+#[derive(Clone, PartialEq)]
+struct Relation {
+    /// どの位置でも、空の範囲に一致しうるか。
+    empty: bool,
+    /// 始まりごとの、空でない範囲の終わり。
+    ends: Vec<Ends>,
+}
+
+/// 1つの始まりから進める終わりの集合。始まりから最も後ろの終わりまでのビットだけを持つ。
+// 本文の長さの `PositionSet` を始まりごとに作ると、短い一致しかない長い本文でも、メモリが長さの2乗になる。
+#[derive(Clone, PartialEq)]
+struct Ends {
+    /// 始まりが入る語の番号。
+    first: usize,
+    words: Vec<u64>,
+}
+
+impl Ends {
+    fn new(start: u32) -> Self {
+        Self {
+            first: start as usize / 64,
+            words: Vec::new(),
+        }
+    }
+
+    fn insert(&mut self, end: u32) {
+        let at = end as usize / 64 - self.first;
+        if at >= self.words.len() {
+            self.words.resize(at + 1, 0);
+        }
+        self.words[at] |= 1 << (end % 64);
+    }
+
+    fn take_first(&mut self) -> Option<u32> {
+        let at = self.words.iter().position(|&word| word != 0)?;
+        let bit = self.words[at].trailing_zeros();
+        self.words[at] &= self.words[at] - 1;
+        Some((self.first + at) as u32 * 64 + bit)
+    }
+
+    /// 同じ始まりか、後ろの始まりの終わりをすべて足す。
+    fn add(&mut self, later: &Self) {
+        let skip = later.first - self.first;
+        if self.words.len() < skip + later.words.len() {
+            self.words.resize(skip + later.words.len(), 0);
+        }
+        for (word, later) in self.words[skip..].iter_mut().zip(&later.words) {
+            *word |= later;
+        }
+    }
+
+    fn remove(&mut self, later: &Self) {
+        let words = self.words.iter_mut().skip(later.first - self.first);
+        for (word, later) in words.zip(&later.words) {
+            *word &= !later;
+        }
+    }
+
+    fn contains_all(&self, later: &Self) -> bool {
+        let skip = later.first - self.first;
+        let mut words = self.words.iter().skip(skip).zip(&later.words);
+        skip + later.words.len() <= self.words.len()
+            && words.all(|(word, later)| later & !word == 0)
+    }
+
+    fn meets(&self, later: &Self) -> bool {
+        let words = self.words.iter().skip(later.first - self.first);
+        words
+            .zip(&later.words)
+            .any(|(word, later)| word & later != 0)
+    }
+}
+
+impl Relation {
+    /// どこにも一致しないもの。
+    fn new(len: u32) -> Self {
+        Self {
+            empty: false,
+            ends: (0..=len).map(Ends::new).collect(),
+        }
+    }
+
+    fn len(&self) -> u32 {
+        self.ends.len() as u32 - 1
+    }
+
+    /// 空でない範囲をすべて足す。
+    fn add(&mut self, other: &Self) {
+        for (ends, more) in self.ends.iter_mut().zip(&other.ends) {
+            ends.add(more);
+        }
+    }
+
+    /// この部品と `next` を並べた部品に一致する範囲。
+    fn then(&self, next: &Self) -> Self {
+        let mut joined = Self::new(self.len());
+        joined.empty = self.empty && next.empty;
+        if next.ends.iter().any(|ends| !ends.words.is_empty()) {
+            for start in (0..self.ends.len()).rev() {
+                let middles = &self.ends[start];
+                let mut ends = Ends::new(start as u32);
+                let mut rest = middles.clone();
+                while let Some(middle) = rest.take_first() {
+                    let middle = middle as usize;
+                    ends.add(&next.ends[middle]);
+                    // `middle` から進める所がどれも `middles` にあれば、その先は後ろから求めたときにまとめてある。
+                    let covered = &self.ends[middle];
+                    if middles.contains_all(covered) {
+                        ends.add(&joined.ends[middle]);
+                        rest.remove(covered);
+                    }
+                }
+                joined.ends[start] = ends;
+            }
+        }
+        if self.empty {
+            joined.add(next);
+        }
+        if next.empty {
+            joined.add(self);
+        }
+        joined
+    }
+
+    /// 部品を `repeat` の回数だけ並べた部品に一致する範囲。
+    fn repeated(mut self, repeat: Repeat) -> Self {
+        let min = if self.empty { 0 } else { repeat.min };
+        if min > self.len() {
+            return Self::new(self.len());
+        }
+        self.empty = false;
+        match repeat.max.map(|max| max - min) {
+            Some(more) if more < self.len() => {
+                let exact = self.times(min);
+                self.empty = true;
+                exact.then(&self.times(more))
+            }
+            // 1回に1文字以上進むので、本文の長さだけ並べられれば、上限がないのと同じになる。
+            _ => {
+                let exact = self.times(min.saturating_sub(1));
+                self.close();
+                self.empty = min == 0;
+                exact.then(&self)
+            }
+        }
+    }
+
+    /// ちょうど `count` 回並べた部品に一致する範囲。並べる数を2倍ずつ増やして求める。
+    fn times(&self, mut count: u32) -> Self {
+        let mut found = Self::new(self.len());
+        found.empty = true;
+        let mut doubled = Cow::Borrowed(self);
+        while count > 0 {
+            if count % 2 == 1 {
+                found = found.then(&doubled);
+            }
+            count /= 2;
+            if count > 0 {
+                let twice = doubled.then(&doubled);
+                if twice == *doubled {
+                    // これより多く並べても変わらない。
+                    return found.then(&twice);
+                }
+                doubled = Cow::Owned(twice);
+            }
+        }
+        found
+    }
+
+    /// 終わりを、1回以上並べたときの終わりに置き換える。
+    fn close(&mut self) {
+        for start in (0..self.ends.len()).rev() {
+            let mut rest = self.ends[start].clone();
+            let mut ends = rest.clone();
+            while let Some(middle) = rest.take_first() {
+                // 足した位置から先は、もう `more` に入っている。
+                let more = &self.ends[middle as usize];
+                ends.add(more);
+                rest.remove(more);
+            }
+            self.ends[start] = ends;
+        }
+    }
 }
 
 impl<'a> Search<'a> {
@@ -150,6 +339,7 @@ impl<'a> Search<'a> {
                 Part::Sequence(parts)
             }
             Node::Choice(nodes) => Part::Choice(nodes.iter().map(|node| self.part(node)).collect()),
+            Node::Repeat { nested: true, .. } => Part::Nested(self.relation(node)),
             Node::Repeat { node, repeat, .. } => {
                 let part = Box::new(self.part(node));
                 let mut repeat = *repeat;
@@ -162,6 +352,57 @@ impl<'a> Search<'a> {
         }
     }
 
+    /// 部品の範囲を、内側の部品から順に、すべての始まりについてまとめて求める。
+    fn relation(&self, node: &Node) -> Relation {
+        match node {
+            Node::Sequence(nodes) | Node::Choice(nodes) => {
+                let join = |mut left: Relation, right: Relation| match node {
+                    Node::Sequence(_) => left.then(&right),
+                    _ => {
+                        left.empty |= right.empty;
+                        left.add(&right);
+                        left
+                    }
+                };
+                // 大きい部品から求めると、途中の結果を同時に持つ数が、木の深さでなく、大きさの対数で済む。
+                let largest = (0..nodes.len()).max_by_key(|&at| size(&nodes[at]));
+                let (before, rest) = nodes.split_at(largest.expect("子は2つ以上ある"));
+                let mut found = self.relation(&rest[0]);
+                for node in before.iter().rev() {
+                    found = join(self.relation(node), found);
+                }
+                for node in &rest[1..] {
+                    found = join(found, self.relation(node));
+                }
+                found
+            }
+            Node::Repeat { node, repeat, .. } => self.relation(node).repeated(*repeat),
+            Node::Labelled { node, .. } => self.relation(node),
+            // 終わりを1つずつ入れると、長さの2乗の回数になる。
+            Node::Class { class, repeat } if repeat.max.is_none() => {
+                let mut once = Relation::new(self.len);
+                for at in self.classes[class].iter() {
+                    once.ends[at as usize].insert(at + 1);
+                }
+                once.repeated(*repeat)
+            }
+            Node::Spans(_) | Node::Regex(_) | Node::Class { .. } => {
+                let part = self.part(node);
+                let mut found = Relation::new(self.len);
+                for start in self.starts(&part, &PositionSet::full(self.len)).iter() {
+                    for end in self.ends(&part, &[start]) {
+                        if start == end {
+                            found.empty = true;
+                        } else {
+                            found.ends[start as usize].insert(end);
+                        }
+                    }
+                }
+                found
+            }
+        }
+    }
+
     fn matches_empty(&self, part: &Part) -> bool {
         match part {
             Part::Spans(spans) => self.len == 0 && !spans.is_empty(),
@@ -170,6 +411,7 @@ impl<'a> Search<'a> {
             Part::Class { repeat, .. } | Part::Repeat { repeat, .. } => repeat.min == 0,
             Part::Sequence(parts) => parts.iter().all(|(_, part)| self.matches_empty(part)),
             Part::Choice(parts) => parts.iter().any(|part| self.matches_empty(part)),
+            Part::Nested(relation) => relation.empty,
         }
     }
 
@@ -208,6 +450,21 @@ impl<'a> Search<'a> {
                 found
             }
             Part::Repeat { part, repeat } => self.repeat_starts(part, *repeat, ends),
+            Part::Nested(relation) => {
+                let mut found = if relation.empty {
+                    ends.clone()
+                } else {
+                    PositionSet::new(self.len)
+                };
+                let mut goals = Ends::new(0);
+                ends.iter().for_each(|end| goals.insert(end));
+                for (start, ends) in (0..).zip(&relation.ends) {
+                    if goals.meets(ends) {
+                        found.insert(start);
+                    }
+                }
+                found
+            }
         }
     }
 
@@ -292,6 +549,16 @@ impl<'a> Search<'a> {
                 }
             }
             Part::Repeat { part, repeat } => return self.repeat_ends(part, *repeat, starts),
+            Part::Nested(relation) => {
+                let mut found = Ends::new(starts.first().copied().unwrap_or_default());
+                for &start in starts {
+                    if relation.empty {
+                        found.insert(start);
+                    }
+                    found.add(&relation.ends[start as usize]);
+                }
+                return iter::from_fn(|| found.take_first()).collect();
+            }
         }
         ends.sort_unstable();
         ends.dedup();
@@ -324,6 +591,15 @@ impl<'a> Search<'a> {
             }
         }
         reached
+    }
+}
+
+/// 部品の数。
+fn size(node: &Node) -> usize {
+    match node {
+        Node::Sequence(nodes) | Node::Choice(nodes) => nodes.iter().map(size).sum(),
+        Node::Repeat { node, .. } | Node::Labelled { node, .. } => size(node) + 1,
+        Node::Spans(_) | Node::Regex(_) | Node::Class { .. } => 1,
     }
 }
 
@@ -627,6 +903,86 @@ mod tests {
         }
     }
 
+    /// `layer` の `@` に `core` を入れ、できたものをまた `@` に入れることを `levels` 回くり返す。
+    fn tower(core: &str, layer: &str, levels: usize) -> String {
+        let (before, after) = layer.split_once('@').unwrap();
+        format!("{}{core}{}", before.repeat(levels), after.repeat(levels))
+    }
+
+    #[test]
+    fn the_deepest_nesting_ends_in_a_long_paragraph() {
+        let body = ["ab".repeat(600), "b".repeat(300), "aab".repeat(166)].join("c");
+        assert_eq!(body.len(), 2000);
+        let layer = r#"(@ "b"{0,1}){1,}"#;
+        let rules = Rules::new(&format!(
+            "x : {} in=({}) :",
+            tower(r#""a""#, layer, 250),
+            tower(r#""a""#, layer, 249)
+        ));
+        let found = rules.find(&body);
+        let x = entry_id(&rules.list, "x");
+        let runs = [(0, 1200), (1502, 2000)];
+        assert_eq!(found.matches[&x], runs);
+        let ranges = runs.iter().flat_map(|&(from, to)| {
+            let starts = (from..to).filter(|&at| body.as_bytes()[at as usize] == b'a');
+            starts.flat_map(move |start| (start + 1..=to).map(move |end| (start, end)))
+        });
+        assert!(ranges.eq(found.values[&x][0].iter().copied()));
+    }
+
+    #[test]
+    fn nesting_of_any_shape_ends() {
+        let long = "a".repeat(600);
+        let mixed = "aab".repeat(200);
+        for (core, layer, levels, body, expected) in [
+            (r#""a""#, "(@){1,2}", 250, &long, vec![600]),
+            (r#""a""#, "(@){0,1000}", 250, &long, vec![600]),
+            (r#""a""#, "(@){20,20}", 2, &long, vec![400]),
+            (r#""a""#, "(@){2,3}", 250, &long, vec![]),
+            (r#""a""#, r#"(@ | "a"){2,3}"#, 250, &long, vec![600]),
+            (
+                r#""a""#,
+                r#"((@){0,1} "b"{0,1}){2,}"#,
+                125,
+                &mixed,
+                vec![600],
+            ),
+            (r#""a""#, r#"("b"{0,1} @){1,}"#, 250, &mixed, vec![599]),
+            (
+                r#""a"{1,}"#,
+                r#"(any{0,3} ((@){0,1} | "b"{1,2}){1,9}){1,}"#,
+                83,
+                &mixed,
+                vec![600],
+            ),
+            ("/a+/", "(@){1,}", 1, &long, vec![600]),
+            ("/a+/", "(@){300,300}", 1, &long, vec![600]),
+            ("/a+/", "((@){250,250}){3,3}", 1, &long, vec![]),
+            ("digit{1,} | any", "(@){1,}", 250, &long, vec![600]),
+        ] {
+            let pattern = tower(core, layer, levels);
+            let hits = hits(&format!("x : {pattern} :"), body);
+            let lengths: Vec<_> = hits.iter().map(|hit| hit.len()).collect();
+            assert_eq!(lengths, expected, "{layer}");
+        }
+    }
+
+    #[test]
+    fn a_part_after_nested_repetitions_limits_where_they_start_and_end() {
+        for before in [0, 60, 70, 200] {
+            let body = "x".repeat(before) + "aab abacaba";
+            assert_hits(r#"("a" "b"{0,1}){1,} "c""#, &body, &["abac"]);
+            assert_hits(r#""b" ("a" "b"{0,1}){0,} "c""#, &body, &["bac"]);
+        }
+    }
+
+    #[test]
+    fn repeated_regexes_end_when_no_start_matches() {
+        let body = "a".repeat(1999) + "cb";
+        assert_hits(r#"(/a+/){1,} "b""#, &body, &[]);
+        assert_hits(r#"(/a+/ "a"{0,1}){2,} "b""#, &body, &[]);
+    }
+
     /// 種を固定した xorshift の乱数。
     struct Random(u64);
 
@@ -726,6 +1082,27 @@ mod tests {
             }
         }
 
+        /// `levels` 段の繰り返しの入れ子。段ごとに、ほかの部品を並びか選択で足すことがある。
+        fn nested(random: &mut Random, levels: u32) -> Self {
+            let mut tree = Self::random(random, 1);
+            for _ in 0..levels {
+                let mut parts = vec![tree];
+                for _ in 0..random.below(3) {
+                    let at = random.below(parts.len() as u64 + 1) as usize;
+                    parts.insert(at, Self::random(random, 1));
+                }
+                tree = match random.below(3) {
+                    _ if parts.len() == 1 => parts.remove(0),
+                    0 => Tree::Choice(parts),
+                    _ => Tree::Sequence(parts),
+                };
+                let min = random.pick(&[0, 1, 1, 2, 5]);
+                let more = random.pick(&[Some(1), Some(2), Some(6), None, None]);
+                tree = *repeat(tree, min, more.map(|more| min + more));
+            }
+            tree
+        }
+
         /// 一致しうる範囲をすべて並べる。
         fn ranges(&self, body: &[char]) -> BTreeSet<Span> {
             let len = body.len() as u32;
@@ -790,7 +1167,8 @@ mod tests {
     #[test]
     fn random_patterns_agree_with_trying_every_range() {
         let mut random = Random(5);
-        let trees: Vec<_> = (0..600).map(|_| Tree::random(&mut random, 3)).collect();
+        let mut trees: Vec<_> = (0..600).map(|_| Tree::random(&mut random, 3)).collect();
+        trees.extend((0..300).map(|at| Tree::nested(&mut random, 2 + at % 3)));
         let mut rules = REFERENCES.to_owned();
         for (at, tree) in trees.iter().enumerate() {
             rules += &format!("x{at} : {tree} in=({tree}) :\n");
@@ -819,5 +1197,43 @@ mod tests {
             }
         }
         assert!(nonempty > 5000, "{nonempty}");
+    }
+
+    /// すべての繰り返しを、入れ子でないものとして求めさせる。
+    fn clear_nested(node: &mut Node) {
+        match node {
+            Node::Sequence(nodes) | Node::Choice(nodes) => nodes.iter_mut().for_each(clear_nested),
+            Node::Repeat { node, nested, .. } => {
+                *nested = false;
+                clear_nested(node);
+            }
+            Node::Labelled { node, .. } => clear_nested(node),
+            Node::Spans(_) | Node::Regex(_) | Node::Class { .. } => {}
+        }
+    }
+
+    #[test]
+    fn nested_repetitions_agree_with_repeating_part_by_part_in_a_long_body() {
+        let mut random = Random(6);
+        let mut rules = REFERENCES.to_owned();
+        for at in 0..60 {
+            let tree = Tree::nested(&mut random, 2 + at % 2);
+            rules += &format!("x{at} : {tree} in=({tree}) :\n");
+        }
+        let nested = Rules::new(&rules);
+        let mut plain = Rules::new(&rules);
+        for translated in plain.translated.values_mut() {
+            clear_nested(&mut translated.pattern);
+            let values = translated.values.iter_mut().flatten();
+            values.for_each(clear_nested);
+        }
+        let body: String = (0..150)
+            .map(|_| random.pick(&['あ', 'あ', 'あ', 'い', '漢', 'ガ']))
+            .collect();
+        let (nested, plain) = (nested.find(&body), plain.find(&body));
+        assert_eq!(nested.matches, plain.matches);
+        assert_eq!(nested.values, plain.values);
+        let long = |&(start, end): &Span| end - start > 128;
+        assert!(nested.values.values().flatten().flatten().any(long));
     }
 }

@@ -37,7 +37,7 @@ pub(super) enum Node {
     Sequence(Vec<Node>),
     /// 選択。書いた順に並ぶ。
     Choice(Vec<Node>),
-    /// 繰り返し。中にも `Repeat` があれば `nested` が真になる。
+    /// 繰り返し。中に `Repeat` か `Regex` があれば `nested` が真になる。
     Repeat {
         node: Box<Node>,
         repeat: Repeat,
@@ -197,7 +197,7 @@ impl Translation<'_> {
                     repeat: ONCE,
                 } if repeat != ONCE => Node::Class { class, repeat },
                 node => Node::Repeat {
-                    nested: has_repeat(&node),
+                    nested: has_repeat_or_regex(&node),
                     node: Box::new(node),
                     repeat,
                 },
@@ -269,12 +269,12 @@ fn one_or(mut nodes: Vec<Node>, many: fn(Vec<Node>) -> Node) -> Node {
     }
 }
 
-fn has_repeat(node: &Node) -> bool {
+fn has_repeat_or_regex(node: &Node) -> bool {
     match node {
-        Node::Repeat { .. } => true,
-        Node::Sequence(nodes) | Node::Choice(nodes) => nodes.iter().any(has_repeat),
-        Node::Labelled { node, .. } => has_repeat(node),
-        Node::Spans(_) | Node::Regex(_) | Node::Class { .. } => false,
+        Node::Repeat { .. } | Node::Regex(_) => true,
+        Node::Sequence(nodes) | Node::Choice(nodes) => nodes.iter().any(has_repeat_or_regex),
+        Node::Labelled { node, .. } => has_repeat_or_regex(node),
+        Node::Spans(_) | Node::Class { .. } => false,
     }
 }
 
@@ -514,7 +514,7 @@ mod tests {
     }
 
     #[test]
-    fn a_repetition_around_another_is_marked() {
+    fn a_repetition_around_another_or_a_regex_is_marked() {
         for (pattern, expected) in [
             ("(a{1,2}){2,}", "[@a.1]{1,2}{{2,}}"),
             (
@@ -522,9 +522,10 @@ mod tests {
                 "<([@a.1] [b]{0,1}){{1,}}|[c]>{{3,3}}",
             ),
             ("(a{1,2} b) a{1,2}", "(([@a.1]{1,2} [@b.2]) [@a.1]{1,2})"),
-            // 文字クラスと正規表現の中の繰り返しは、終わりが位置の範囲か1回の走査で求まる。
+            ("(/a+/){1,}", "/a+/{{1,}}"),
+            ("(a /b/){1,}", "([@a.1] /b/){{1,}}"),
+            // 文字クラスの終わりは、始まりがいくつあっても、本文の1回の走査で求まる。
             ("(kanji{1,} a){1,}", "(kanji{1,} [@a.1]){1,}"),
-            ("(/a+/){1,}", "/a+/{1,}"),
         ] {
             assert_pattern(pattern, expected);
         }
