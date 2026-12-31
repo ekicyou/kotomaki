@@ -51,7 +51,7 @@
   - _Dispatch: mechanical — 定義の文と契約が設計にそのままある_
   - _Requirements: 3.10, 8.1, 8.7, 8.8, 8.9, 8.10, 8.11_
 
-- [ ] 3.2 (P) `bracket` と `body.block` の処理を作る
+- [x] 3.2 (P) `bracket` と `body.block` の処理を作る
   - 15 組の括弧を、段落の長さに比例する時間で組にする。相手のない括弧は読み飛ばし、交差した組は先に閉じた組だけを返す。それぞれの範囲に、情報 `kind` を付ける
   - `body.block` は、ブロックの全体を1つの範囲で返す。文字のないブロックでは空の範囲を返す
   - 完了の状態：15 組のそれぞれ、入れ子、交差、相手のない括弧、組の片方が片寄った長い段落、場面転換の結果を、単体テストで確かめられる
@@ -281,3 +281,4 @@
 - 2.2: 定義に現れる印付きの文字が 65,534 種類を超えると `assign` が panic する。`Matcher::new` の説明に書く（7.1）。
 - 2.3: `Stream::new(units, folds, long_vowel, marked)`。まとめた文字の直後の `unit_at` は `ー` の次の番号を返す。`is_final_long_vowel(units, at, folds)` と `continues_kana_run(units.base(at), folds)` を 4.4 で使う。
 - 3.1: `builtin/mod.rs` の `allow(dead_code)` は 7.3 で外す。文字クラスの表の端の文字は 4.7 で確かめる。
+- 3.2: `bracket` の処理は、範囲を閉じた順（終わりの昇順）で返す。始まりの順が要る側で並べ替える。
