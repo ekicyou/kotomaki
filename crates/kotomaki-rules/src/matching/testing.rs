@@ -6,18 +6,30 @@ use std::sync::Arc;
 use kotomaki_core::markdown::{BodyProfile, FileInput, ReadOptions, read_file};
 use kotomaki_core::model::Document;
 use kotomaki_core::project::Project;
-use kotomaki_core::report::ProjectPath;
+use kotomaki_core::report::{ProjectPath, Report};
 
 use crate::builtin::rule_file;
 use crate::overlay::{DefinitionList, EntryId};
 use crate::ruleset::RuleSet;
 use crate::source::FsRuleSource;
+use crate::syntax::RuleFile;
 
 /// 注釈の文と本文の Markdown から、定義の一覧と文書を作る。
 ///
 /// `layers` は上の層から順に並べる。組み込みの定義の層は、いつもそれらより上にある。
 /// 本文は小説として読む。注釈に報告があれば panic する。
 pub(crate) fn load(layers: &[&str], markdown: &str) -> (Arc<DefinitionList>, Document) {
+    let (list, document, reports) = load_with_reports(Some(rule_file()), layers, markdown);
+    assert_eq!(reports, []);
+    (list, document)
+}
+
+/// `load` と同じものを作り、注釈の報告も返す。組み込みの定義の層の中身も選べる。
+pub(crate) fn load_with_reports(
+    builtin: Option<RuleFile>,
+    layers: &[&str],
+    markdown: &str,
+) -> (Arc<DefinitionList>, Document, Vec<Report>) {
     let temp = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(temp.path()).unwrap();
     fs::write(root.join("kotomaki.toml"), "").unwrap();
@@ -32,11 +44,11 @@ pub(crate) fn load(layers: &[&str], markdown: &str) -> (Arc<DefinitionList>, Doc
 
     let project = Project::open(&root).unwrap();
     let source = FsRuleSource::new(&project);
-    let mut set = RuleSet::load(&project, &source, &[], Some(rule_file()));
-    assert_eq!(set.reports(), []);
+    let mut set = RuleSet::load(&project, &source, &[], builtin);
+    let mut reports = set.reports();
     let inheritance = project.inheritance(&ProjectPath::new(&path), None, set.stops());
     let list = set.definitions(&inheritance.rules);
-    assert_eq!(list.reports, []);
+    reports.extend(list.reports.iter().cloned());
 
     let input = FileInput {
         path: &path,
@@ -44,7 +56,7 @@ pub(crate) fn load(layers: &[&str], markdown: &str) -> (Arc<DefinitionList>, Doc
     };
     let profile = BodyProfile::Novel;
     let document = Document::assemble(vec![read_file(input, &ReadOptions { profile })]);
-    (list, document)
+    (list, document, reports)
 }
 
 /// `name` の有効な定義の番号。

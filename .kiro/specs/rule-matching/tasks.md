@@ -124,7 +124,7 @@
   - _Dispatch: standard — 構文木の変換を新しく書く_
   - _Requirements: 2.10, 3.7, 4.1, 4.3, 5.9, 8.7, 8.8_
 
-- [ ] 4.8 評価の順と、未評価の定義を決める処理を作る
+- [x] 4.8 評価の順と、未評価の定義を決める処理を作る
   - 有効な定義から、マッチと条件の参照をたどって評価する定義を集め、参照される側から並べる。文の区切りを使う定義には、`sentence_end` と `bracket` への依存を足す
   - 未評価の定義を、設計の3つの手順で決め、もとの定義と原因を付ける。属性を引き継ぐだけの参照では、未評価にしない。`rule-language` が評価できない印を付けた定義は、評価も一覧への追加もしない
   - `group` と `expect` は、評価を止める条件に入れない
@@ -294,3 +294,4 @@
 - 4.6: 上限いっぱいの `\w{1,1000}` は、2,000 文字の段落1つに 9〜16 秒かかる（リリースビルド）。終わるが遅いので、9.1 で「残る制約」に書く。
 - 4.7: `pattern` の入口は `Collector::translate(&list, id) -> Option<Translated>`（評価するすべての定義に呼ぶ）、そのあと1回だけ `Collector::finish() -> Parts { literals, regexes, marked, keys }`。大きすぎる正規表現の定義を渡すと `finish` が panic するので、先に `oversized_regexes(&Definition)` で外す。ほかに `is_class(&Entry)` と `Parts::class_units`。
 - 4.7: `Node::Class` は回数を `model::Repeat` で持つ。`digit{1,1}` は `Repeat` で包み、`digit` と区別する。`nested` は、`Repeat` の中に `Repeat` があるときだけ真になる。`(digit{1,}){1,}` と `(/a+/){1,}` は偽なので、5.2 で遅くならないかを確かめる。
+- 4.8: `plan(&DefinitionList) -> Plan { order, unevaluated }`。`order` の定義はすべて `translate` に渡せる。`plan::is_placeholder(&Entry)` が真のものは `builtin::native(name)` で評価する。誤りのある注釈のテストには `testing::load_with_reports` を使う。
