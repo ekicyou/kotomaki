@@ -44,6 +44,14 @@ pub(super) fn assign_marked(source: &str, folds: Folds, marked: &mut MarkedChars
     }
 }
 
+/// 大きさの上限を超え、`Regex::new` が `None` を返す正規表現か。
+pub(super) fn is_oversized(source: &str) -> bool {
+    // 印付きの文字は、番号や `fold` によらず1つと数える。
+    let mut marked = MarkedChars::default();
+    assign_marked(source, Folds::default(), &mut marked);
+    size(&join_units(source, Folds::default(), &marked)) > MAX_SIZE
+}
+
 /// 正規表現1つの、一致の始まりと終わりの走査。
 pub(super) struct Regex {
     forward: Scanner,
@@ -1031,6 +1039,8 @@ mod tests {
             }
             assert!(Regex::new(allowed, EXACT, &marked).is_some(), "{allowed}");
             assert!(Regex::new(rejected, EXACT, &marked).is_none(), "{rejected}");
+            assert!(!is_oversized(allowed), "{allowed}");
+            assert!(is_oversized(rejected), "{rejected}");
         }
     }
 
