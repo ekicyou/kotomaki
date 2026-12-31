@@ -61,7 +61,7 @@
   - _Requirements: 7.7, 8.2, 8.3, 8.4, 8.5, 8.6_
 
 - [ ] 4. 照合の準備
-- [ ] 4.1 公開する結果の型と、テストの準備を作る
+- [x] 4.1 公開する結果の型と、テストの準備を作る
   - 領域、ラベルの部品、落ちた一致、1つのブロックの結果、属性、未評価の定義、原因の型を、設計の契約のとおりに作り、`matching` から再公開する。設計が挙げる結果の型に `Debug`・`Clone`・`PartialEq` を付ける
   - 注釈と本文の文字列から、定義の一覧と文書を作る、単体テスト用の関数を作る
   - 完了の状態：注釈と本文の文字列から作った一覧と文書を使う単体テストが1つ通り、番号から、結果の一覧の領域と、部品としてだけ使われた領域の両方を引ける
@@ -282,3 +282,4 @@
 - 2.3: `Stream::new(units, folds, long_vowel, marked)`。まとめた文字の直後の `unit_at` は `ー` の次の番号を返す。`is_final_long_vowel(units, at, folds)` と `continues_kana_run(units.base(at), folds)` を 4.4 で使う。
 - 3.1: `builtin/mod.rs` の `allow(dead_code)` は 7.3 で外す。文字クラスの表の端の文字は 4.7 で確かめる。
 - 3.2: `bracket` の処理は、範囲を閉じた順（終わりの昇順）で返す。始まりの順が要る側で並べ替える。
+- 4.1: 単体テストは `matching::testing::{load, entry_id}` を使う。`load` は注釈に報告があると panic するので、誤りのある定義を使うテスト（4.8 の `Cause::InvalidDefinition`）では、報告を確かめない形を足す。`BlockMatches::new(block, boundary_drops, regions, listed)` が組み立ての入口。

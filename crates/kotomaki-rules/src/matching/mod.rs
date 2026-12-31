@@ -14,3 +14,7 @@ mod search;
 mod sentences;
 #[cfg(test)]
 mod testing;
+
+pub use attributes::{Attribute, AttributeValue};
+pub use plan::{Cause, Unevaluated};
+pub use region::{BlockMatches, BoundaryDrop, LabelledPart, Region, RegionId};
