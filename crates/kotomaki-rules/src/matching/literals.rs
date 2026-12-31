@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use aho_corasick::AhoCorasick;
 
 use crate::normalize::{
-    Folds, MarkedChars, Stream, UNASSIGNED, UnitText, continues_kana_run, is_final_long_vowel,
+    Folds, MarkedChars, Stream, UNASSIGNED, UnitText, ends_kana_run, is_final_long_vowel,
 };
 
 /// 固定の文字列の番号。`Literals::new` に渡した並びの番号である。
@@ -87,9 +87,7 @@ impl Literals {
                     continue;
                 };
                 let (id, at_word_end) = index.ids[found.pattern().as_usize()];
-                let in_word = (end as usize) < units.len()
-                    && continues_kana_run(units.base(end as usize), key.0);
-                if !(at_word_end && in_word) {
+                if !at_word_end || ends_kana_run(units, end as usize, key.0) {
                     ranges[id.0 as usize].push((start, end));
                 }
             }
@@ -319,7 +317,13 @@ mod tests {
     fn kana_fold_judges_the_end_by_hiragana_and_katakana() {
         for (text, body, expected) in [
             ("サーバー", "さーば、", vec!["さーば"]),
-            ("さーばー", "サーバとさーばー", vec!["さーばー"]),
+            ("さーばー", "サーバとさーばー", vec!["サーバ", "さーばー"]),
+            ("サーバー", "サーバの", vec!["サーバ"]),
+            ("サーバー", "サーバーの", vec!["サーバー"]),
+            ("サーバーの", "サーバの", vec!["サーバの"]),
+            ("サーバの", "サーバーの", vec!["サーバーの"]),
+            ("サーバー", "サーバント", vec![]),
+            ("サーバー", "さーばン", vec![]),
             ("さーばー", "サーバ", vec!["サーバ"]),
             ("サーバ", "さーばー。", vec!["さーば", "さーばー"]),
             ("サーバー", "さーばの", vec![]),

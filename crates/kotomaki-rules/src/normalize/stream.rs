@@ -119,16 +119,28 @@ impl Stream {
 /// カタカナの並びの終わりにあって、前の文字にまとめられる `ー` か。
 pub(crate) fn is_final_long_vowel(units: &UnitText<'_>, at: usize, folds: Folds) -> bool {
     units.plain(at) == Some('ー')
-        && (at + 1 == units.len() || !continues_kana_run(units.base(at + 1), folds))
-        && (0..at)
-            .rev()
-            .map(|before| units.base(before))
-            .find(|&before| before != 'ー')
-            .is_some_and(|before| continues_kana_run(before, folds))
+        && ends_kana_run(units, at + 1, folds)
+        && last_before(units, at).is_some_and(|before| continues_kana_run(before, folds))
+}
+
+/// `end` の前で、語末を決める並びが終わるか。カタカナの後ろのひらがなは、助詞などの別の語とみなす。
+pub(crate) fn ends_kana_run(units: &UnitText<'_>, end: usize, folds: Folds) -> bool {
+    let katakana = |c| continues_kana_run(c, Folds::default());
+    if end == units.len() {
+        return true;
+    }
+    let next = units.base(end);
+    !continues_kana_run(next, folds)
+        || !katakana(next) && last_before(units, end).is_some_and(katakana)
+}
+
+/// `end` より前にある、`ー` でない最後の文字。
+fn last_before(units: &UnitText<'_>, end: usize) -> Option<char> {
+    (0..end).rev().map(|at| units.base(at)).find(|&c| c != 'ー')
 }
 
 /// 語末を決める並びに入る文字か。カタカナと `ー` で、`fold=kana` があればひらがなも入る。`c` は正規化した文字。
-pub(crate) fn continues_kana_run(c: char, folds: Folds) -> bool {
+fn continues_kana_run(c: char, folds: Folds) -> bool {
     match c {
         'ー'
         | 'ァ'..='ヺ'
@@ -359,8 +371,12 @@ mod tests {
         for (text, exact, kana) in [
             ("さーばー", "さーばー", "さーば"),
             ("あー", "あー", "あ"),
-            ("サーバーの", "サーバの", "さーばーの"),
-            ("サーばー。", "サばー。", "さーば。"),
+            ("サーバーの", "サーバの", "さーばの"),
+            ("ｻｰﾊﾞｰの", "サーバの", "さーばの"),
+            ("さーばーの", "さーばーの", "さーばーの"),
+            ("さーばーサ", "さーばーサ", "さーばーさ"),
+            ("ーの", "ーの", "ーの"),
+            ("サーばー。", "サばー。", "さば。"),
             ("ーー", "ーー", "ーー"),
         ] {
             assert_eq!(merged(text, EXACT).0, exact, "{text}");

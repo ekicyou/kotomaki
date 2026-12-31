@@ -279,14 +279,14 @@
 - 2.1: `normalize` の入口は `UnitText::{new, len, span, cover, plain, base, marks}`、`Folds::apply`、`normalize_char`。`normalize/mod.rs` の `allow(dead_code, unused_imports)` は 7.3 で外す。
 - 2.2: `MarkedChars`（`assign`・`iter`）と `Stream`（`new`・`text`・`unit_at`）。1つの表をすべての `Folds` で共有できる。番号のない印付きの文字の2つ目が、割り当てた番号と同じ文字になることがあるので、固定の文字列と正規表現の走査は、始まりと終わりの両方で `unit_at` が `None` の一致を必ず捨てる。文字クラスは U+10FFFF だけに一致させず、次の1文字と組で一致させる。
 - 2.2: 定義に現れる印付きの文字が 65,534 種類を超えると `assign` が panic する。`Matcher::new` の説明に書く（7.1）。
-- 2.3: `Stream::new(units, folds, long_vowel, marked)`。まとめた文字の直後の `unit_at` は `ー` の次の番号を返す。`is_final_long_vowel(units, at, folds)` と `continues_kana_run(units.base(at), folds)` を 4.4 で使う。
+- 2.3: `Stream::new(units, folds, long_vowel, marked)`。まとめた文字の直後の `unit_at` は `ー` の次の番号を返す。`is_final_long_vowel(units, at, folds)` と `ends_kana_run(units, end, folds)` を 4.4 で使う。
 - 3.1: `builtin/mod.rs` の `allow(dead_code)` は 7.3 で外す。文字クラスの表の端の文字は 4.7 で確かめる。
 - 3.2: `bracket` の処理は、範囲を閉じた順（終わりの昇順）で返す。始まりの順が要る側で並べ替える。
 - 4.1: 単体テストは `matching::testing::{load, entry_id}` を使う。`load` は注釈に報告があると panic するので、誤りのある定義を使うテスト（4.8 の `Cause::InvalidDefinition`）では、報告を確かめない形を足す。`BlockMatches::new(block, boundary_drops, regions, listed)` が組み立ての入口。
 - 4.2: `positions` の入口は `PositionSet`、`run_ends`・`run_starts`（段落の長さに比例）、`run_ends_from`（1つの始まりから、昇順の連続した範囲）。回数は `model::Repeat` で渡す。
 - 4.3: `Literals::new(texts, marked)` の番号（`TextId`）は並びの位置。`scan` は `HashMap<StreamKey, Stream>` を受け取り、使う組み合わせの流れがないと panic する。呼び出し側は、すべての文字列に `MarkedChars::assign` を済ませ、使う `StreamKey` をすべて作る（4.7・7.1・7.2）。
 - 4.4: `Literals::new(&[(String, StreamKey)], marked)`、`scan(&units, &streams)`。`StreamKey` は `(Folds, long_vowel)`。`(folds, true)` を使うときは `(folds, false)` の流れも要る。
-- 4.4（開発者の裁定待ち）: `fold=kana` と `fold=long-vowel` を両方書くと、後ろの助詞も同じ並びとみなすので、定義 `サーバー` が本文 `サーバの` に一致しない（`long-vowel` だけなら `サーバ` に一致する）。承認済みの設計（「語末の長音」と決めたこと 6）のとおりなので、変えていない。9.1 で「残る制約」に書く。直すなら、直前の文字がカタカナのときはカタカナの並びで判定する案がある（`stream.rs` と `literals.rs`）。
+- 4.4（開発者の裁定で直した）: `fold=kana` と `fold=long-vowel` を両方書くと、後ろの助詞も同じ並びとみなし、定義 `サーバー` が本文 `サーバの` に一致しなかった。カタカナの後ろのひらがなで並びを区切るようにした（`ends_kana_run`）。ひらがなで書いた `さーばの` の `さーば` には、今も一致しない。この直しで、定義と本文の字種が違い、片方だけが一部の `ー` を省いた組（`ユーザーとサーバー` と `ゆーざーとさーば`、`サーバー` と `サーば`）には一致しなくなった。まれなので、「残る制約」に書いた。
 - 4.5: `regex` の入口は `assign_marked`（変換の前に、すべての正規表現で呼ぶ）と `translate(source, folds, marked) -> Hir`（捕獲を作らないので、逆向きの NFA には `WhichCaptures::None` が要る）。大きさは `Hir` でなく、`join_units` の構文木で数える。
 - 4.5: 設計の文より細かい決まり。範囲の端を濁点の結合文字に分けて書いたときは、合成した文字を端とする（`[は-は`＋U+309A`]` は `[は-ぱ]` と同じで `ば` を含む。要件 1 の 5 と 7）。範囲の始まりの結合文字は、前の文字と合わせる。両端とも結合文字か濁点のとき（`[一-龠`＋異体字セレクタの範囲`]`）と、範囲が逆になるときは、書いた両端を使う。面16の文字の範囲は、中の面16の文字すべてに一致する。
 - 4.6: `Regex::new(source, folds, marked) -> Option<Regex>`（`None` は大きさの上限を超えたもの）、`starts(&Stream) -> PositionSet`、`ends(&Stream, start) -> Vec<u32>`（昇順）。作業領域は `Mutex` の中。
