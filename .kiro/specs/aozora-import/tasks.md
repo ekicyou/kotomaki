@@ -1,6 +1,6 @@
 # Implementation Plan
 
-> - 実装は、`rule-matching` が `main` に入り、その `main` をこのブランチに取り込んでから始める。
+> - 実装は、`rule-matching` と並行して進める。`Cargo.lock` を変えないことを、タスクごとに確かめる。
 > - 触ってよいのは、design.md の「This Spec Owns」と「Modified Files」にある場所だけとする。`crates/kotomaki-core/` と `crates/kotomaki-rules/` は変えず、変える必要が見つかったら申し送る。外部の crate も足さない。
 > - 完了の確認には、`cargo test -p kotomaki` のうち関係するテストと、`cargo clippy -p kotomaki` を使う。全体テストは `/kiro-complete` で1回だけ動かす。
 > - どのタスクも、作った処理の単体テストを同じタスクの中で書く。確かめる例は、design.md の「Unit Tests」にある。
@@ -10,7 +10,6 @@
 > - Windows での動き（11.5、11.10）は、クラウドでは確かめられない。`/kiro-complete` のときに、`crates-io.yml` を `publish` なしで動かして `test-windows` で確かめる。
 
 - [ ] 1. 土台：取り込みのモジュールを用意する
-  - `rule-matching` の成果が、このブランチに入っていることを確かめる。入っていなければ、始めずに報告する
   - 設計のファイル構成どおりのモジュールを宣言し、中身のない形で置く。それぞれに、日本語の1行の説明を付ける
   - 完了の状態：`cargo build -p kotomaki --locked` が通り、`Cargo.lock` に差分がない
   - _Dispatch: mechanical — ファイル構成が設計にある_

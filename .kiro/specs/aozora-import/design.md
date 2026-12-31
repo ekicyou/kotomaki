@@ -40,7 +40,7 @@
 - ページに依存する見せ方
 - `kotomaki-core` の `Position::offset` の説明の修正。説明は「UTF-8 のバイト数」だが、取り込みの報告では元のファイルのバイト数になる。core を変えないので、完了のときに申し送る
 
-実装は、`rule-matching` が `main` に入ってから始める。
+`rule-matching` と同じファイルを触らず、`Cargo.lock` も変えないので、実装は `rule-matching` を待たずに進める。
 
 ### Allowed Dependencies
 

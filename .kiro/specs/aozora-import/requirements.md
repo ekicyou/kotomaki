@@ -45,7 +45,7 @@ brief だけでは決められなかった項目は、要件ディスカッシ�
   - 報告の形、位置の数え方、JSON の形式、終了コードの意味は、`project-layout` が定めたものに合わせる
   - `rule-context` は、前後の文字列が段落をまたぐ個別の指定を評価できるようにする（要件 8 の 3）。この結論は `rule-context` の brief に申し送る
   - `match-snapshot` は、コーパスをゴールデンテストに使う
-  - `rule-matching` が並行して進むので、この spec は `crates/kotomaki-rules/` と `crates/kotomaki-core/` を変えない。変える必要が見つかったら、変えずに申し送る。実装は `rule-matching` が `main` に入ってから始める
+  - `rule-matching` が並行して進むので、この spec は `crates/kotomaki-rules/` と `crates/kotomaki-core/` を変えない。変える必要が見つかったら、変えずに申し送る。外部の依存を足さず `Cargo.lock` も変えないので、実装は `rule-matching` を待たずに進める
 
 ## Requirements
 
