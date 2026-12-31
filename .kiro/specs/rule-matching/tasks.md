@@ -70,7 +70,7 @@
   - _Dispatch: mechanical — 型の形が設計にそのままある_
   - _Requirements: 9.2, 9.3, 9.5, 9.14, 10.5_
 
-- [ ] 4.2 (P) 位置の集合を作る
+- [x] 4.2 (P) 位置の集合を作る
   - 位置の集合をビットの並びで表し、和、共通部分、ずらす処理、空かの判定、順にたどる処理を作る
   - 文字クラスの連なりから、最小と最大の回数の繰り返しの始まりと終わりを求める
   - 完了の状態：64 の倍数の前後の長さで、各処理の結果が、1つずつ調べた答えと同じことを、単体テストで確かめられる
@@ -283,3 +283,4 @@
 - 3.1: `builtin/mod.rs` の `allow(dead_code)` は 7.3 で外す。文字クラスの表の端の文字は 4.7 で確かめる。
 - 3.2: `bracket` の処理は、範囲を閉じた順（終わりの昇順）で返す。始まりの順が要る側で並べ替える。
 - 4.1: 単体テストは `matching::testing::{load, entry_id}` を使う。`load` は注釈に報告があると panic するので、誤りのある定義を使うテスト（4.8 の `Cause::InvalidDefinition`）では、報告を確かめない形を足す。`BlockMatches::new(block, boundary_drops, regions, listed)` が組み立ての入口。
+- 4.2: `positions` の入口は `PositionSet`、`run_ends`・`run_starts`（段落の長さに比例）、`run_ends_from`（1つの始まりから、昇順の連続した範囲）。回数は `model::Repeat` で渡す。
