@@ -23,7 +23,7 @@ impl Contexts {
     }
 
     /// 本文の1か所だけに当たる、引用＋文脈を作る。`exact` は文字の番号の範囲で、空でない。
-    // shortcut: 同じ段落が数百以上続く本文では、個数のほぼ3乗の時間がかかる。そういう作品が現れたら比べ方を変える
+    // shortcut: 同じ文字列に付く指定が数百以上続く本文では、個数のほぼ3乗の時間がかかる。そういう作品が現れたら比べ方を変える
     pub(super) fn quote(&self, exact: Range<usize>) -> Atom {
         let chars = &self.chars;
         let (mut start, mut end) = (exact.start, exact.end);

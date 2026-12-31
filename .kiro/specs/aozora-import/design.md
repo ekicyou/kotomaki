@@ -107,7 +107,7 @@ graph LR
 
 ```
 crates/kotomaki/src/import/
-├── mod.rs          # run（コマンドの実行）、import（バイト列から作品への変換）、Counts
+├── mod.rs          # run（コマンドの実行）、import（バイト列から作品への変換）
 ├── codes.rs        # import/… の種別と、報告を作る関数
 ├── jis.rs          # 面区点から文字を引く表
 ├── jisx0213.tsv    # 面区点の表のデータ
@@ -116,7 +116,7 @@ crates/kotomaki/src/import/
 ├── parts.rs        # 冒頭の記載・記号の説明・本文・末尾の情報に分ける
 ├── notes.rs        # 注記の書式を読む（対応表のコード側）
 ├── scan.rs         # 1行を、文字とルビと注記に分ける。外字・くの字点・アクセント分解を置き換える
-├── convert.rs      # 行から段落と指定を作る。範囲の対応、対象の決定、報告、数
+├── convert.rs      # 行から段落と指定を作る。範囲の対応、対象の決定、報告、数（Counts）
 ├── context.rs      # 前後の文字列を求める
 ├── render.rs       # 本文・front matter・注釈・kotomaki.toml の文字列を作る
 └── folder.rs       # 出力先の確認、書き出し、失敗したときの後始末
@@ -388,6 +388,7 @@ struct Imported {
     counts: Counts,
 }
 
+// convert.rs に置く
 #[derive(Default, Serialize)]
 pub(crate) struct Counts { converted: usize, kept_as_info: usize, reported_only: usize }
 ```
@@ -497,7 +498,7 @@ fn scan(line: &[char], accent: bool) -> Line;
 
 struct Line { cells: Vec<Cell>, events: Vec<Event> }
 struct Cell { c: char, class: CharClass }                 // 文字種。漢字の外字をここで決める
-struct Event { at: usize /* 前にある cells の数 */, source: Range<usize> /* 行の中の文字の番号 */, in_accent: bool, kind: EventKind }
+struct Event { at: usize /* 前にある cells の数 */, source: Range<usize> /* 行の中の文字の番号 */, in_accent: bool, in_reading: bool /* ルビの読みの中 */, kind: EventKind }
 enum EventKind {
     Bar, Ruby { reading: String }, AccentGroup { from: usize },
     Note(Note), Gaiji { known: bool }, Unclosed,
@@ -522,7 +523,7 @@ enum EventKind {
 ```rust
 struct Work { paragraphs: Vec<Paragraph>, marks: Vec<Mark>, reports: Vec<Report>, counts: Counts }
 struct Paragraph { level: u8 /* 0 は段落 */, text: String, blanks_before: usize }
-struct Mark { paragraph: usize, chars: Range<usize>, whole: bool, kind: &'static str, items: Vec<ContentItem> }
+struct Mark { source: usize /* 注記の始まりの、元のファイルでの文字の番号 */, paragraph: usize, chars: Range<usize>, whole: bool, kind: &'static str, items: Vec<ContentItem> }
 ```
 
 ##### State Management
