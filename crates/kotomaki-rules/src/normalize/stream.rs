@@ -63,6 +63,8 @@ pub(crate) struct Stream {
     text: String,
     /// バイトの位置ごとの、1文字の番号。1文字の境でなければ `INSIDE`。
     units: Vec<u32>,
+    /// 1文字の番号ごとの、始まるバイトの位置。まとめた文字では、次の文字の位置。
+    bytes: Vec<usize>,
 }
 
 const INSIDE: u32 = u32::MAX;
@@ -72,7 +74,9 @@ impl Stream {
     pub fn new(units: &UnitText<'_>, folds: Folds, long_vowel: bool, marked: &MarkedChars) -> Self {
         let mut text = String::new();
         let mut starts = Vec::new();
+        let mut bytes = Vec::with_capacity(units.len() + 1);
         for at in 0..units.len() {
+            bytes.push(text.len());
             if long_vowel && is_final_long_vowel(units, at, folds) {
                 continue;
             }
@@ -88,15 +92,22 @@ impl Stream {
         }
         starts.resize(text.len(), INSIDE);
         starts.push(units.len() as u32);
+        bytes.push(text.len());
         Self {
             text,
             units: starts,
+            bytes,
         }
     }
 
     /// 照合に渡す文字列。
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// `unit` 番の1文字が始まる、`text` のバイトの位置。
+    pub fn byte_of(&self, unit: u32) -> usize {
+        self.bytes[unit as usize]
     }
 
     /// `text` のバイトの位置から始まる1文字の番号。末尾では1文字の数、1文字の途中では `None`。

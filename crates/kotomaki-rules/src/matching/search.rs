@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::iter;
+use std::mem;
 
 use crate::model::{Name, Repeat};
 use crate::normalize::{Folds, Stream};
@@ -150,6 +151,16 @@ impl Ends {
         self.words[at] |= 1 << (end % 64);
     }
 
+    /// `first` から `last` までの終わりをすべて足す。
+    fn insert_run(&mut self, first: u32, last: u32) {
+        self.insert(last);
+        for at in first / 64..=last / 64 {
+            let from = first.max(at * 64) % 64;
+            let to = last.min(at * 64 + 63) % 64;
+            self.words[at as usize - self.first] |= u64::MAX << from & u64::MAX >> (63 - to);
+        }
+    }
+
     fn take_first(&mut self) -> Option<u32> {
         let at = self.words.iter().position(|&word| word != 0)?;
         let bit = self.words[at].trailing_zeros();
@@ -159,6 +170,9 @@ impl Ends {
 
     /// 同じ始まりか、後ろの始まりの終わりをすべて足す。
     fn add(&mut self, later: &Self) {
+        if later.words.is_empty() {
+            return;
+        }
         let skip = later.first - self.first;
         if self.words.len() < skip + later.words.len() {
             self.words.resize(skip + later.words.len(), 0);
@@ -217,6 +231,9 @@ impl Relation {
         if next.ends.iter().any(|ends| !ends.words.is_empty()) {
             for start in (0..self.ends.len()).rev() {
                 let middles = &self.ends[start];
+                if middles.words.is_empty() {
+                    continue;
+                }
                 let mut ends = Ends::new(start as u32);
                 let mut rest = middles.clone();
                 while let Some(middle) = rest.take_first() {
@@ -263,10 +280,13 @@ impl Relation {
             }
             // 1回に1文字以上進むので、本文の長さだけ並べられれば、上限がないのと同じになる。
             _ => {
-                let exact = self.times(min.saturating_sub(1));
+                let before = (min > 1).then(|| self.times(min - 1));
                 self.close();
                 self.empty = min == 0;
-                exact.then(&self)
+                match before {
+                    Some(before) => before.then(&self),
+                    None => self,
+                }
             }
         }
     }
@@ -296,8 +316,8 @@ impl Relation {
     /// 終わりを、1回以上並べたときの終わりに置き換える。
     fn close(&mut self) {
         for start in (0..self.ends.len()).rev() {
-            let mut rest = self.ends[start].clone();
-            let mut ends = rest.clone();
+            let mut ends = mem::replace(&mut self.ends[start], Ends::new(start as u32));
+            let mut rest = ends.clone();
             while let Some(middle) = rest.take_first() {
                 // 足した位置から先は、もう `more` に入っている。
                 let more = &self.ends[middle as usize];
@@ -322,7 +342,7 @@ impl<'a> Search<'a> {
         let mut from = 0;
         for start in self.starts(&part, &PositionSet::full(self.len)).iter() {
             if start >= from
-                && let Some(&end) = self.ends(&part, &[start]).last()
+                && let Some(end) = self.longest(&part, start)
                 && (end > start || self.len == 0 && !self.same_ranges(node).regions.is_empty())
             {
                 found.push((start, end));
@@ -653,15 +673,19 @@ impl<'a> Search<'a> {
             }
             Part::Repeat { part, repeat } => self.part_relation(part).repeated(*repeat),
             Part::Nested { relation, .. } => relation.clone(),
-            // 終わりを1つずつ入れると、長さの2乗の回数になる。
-            Part::Class { units, repeat } if repeat.max.is_none() => {
-                let mut once = Relation::new(self.len);
-                for at in units.iter() {
-                    once.ends[at as usize].insert(at + 1);
+            Part::Class { units, repeat } => {
+                let mut found = Relation::new(self.len);
+                found.empty = repeat.min == 0;
+                for start in units.iter() {
+                    let (first, last) = run_ends_from(units, start, *repeat).into_inner();
+                    let first = first.max(start + 1);
+                    if first <= last {
+                        found.ends[start as usize].insert_run(first, last);
+                    }
                 }
-                once.repeated(*repeat)
+                found
             }
-            Part::Spans(_) | Part::Regex { .. } | Part::Class { .. } => {
+            Part::Spans(_) | Part::Regex { .. } => {
                 let mut found = Relation::new(self.len);
                 for start in self.starts(part, &PositionSet::full(self.len)).iter() {
                     for end in self.ends(part, &[start]) {
@@ -785,6 +809,30 @@ impl<'a> Search<'a> {
             }
         }
         reached
+    }
+
+    /// `start` から始まる最も長い一致の終わり。
+    fn longest(&self, part: &Part, start: u32) -> Option<u32> {
+        match part {
+            Part::Spans(spans) => {
+                let after = spans.partition_point(|span| span.0 <= start);
+                let last = spans[..after].last().filter(|span| span.0 == start);
+                last.map(|span| span.1)
+            }
+            Part::Regex {
+                regex,
+                stream,
+                starts,
+            } => starts
+                .contains(start)
+                .then(|| regex.longest(stream, start))
+                .flatten(),
+            Part::Class { units, repeat } => {
+                let run = run_ends_from(units, start, *repeat);
+                (!run.is_empty()).then_some(*run.end())
+            }
+            _ => self.ends(part, &[start]).last().copied(),
+        }
     }
 
     /// `starts` のどれかから始まる一致の、すべての終わり。どちらも昇順で、同じ位置は1つだけにする。
@@ -1093,6 +1141,22 @@ mod tests {
              x : {pattern} :\n"
         );
         assert_eq!(hits(&rules, body), expected, "{pattern} {body:?}");
+    }
+
+    #[test]
+    fn a_run_of_ends_equals_the_ends_inserted_one_by_one() {
+        for start in [0, 5, 63, 64, 130] {
+            for first in [1, 2, 58, 59, 60, 63, 64, 65, 128] {
+                for more in [0, 1, 3, 4, 5, 63, 64, 65, 127, 128, 200] {
+                    let (first, last) = (start + first, start + first + more);
+                    let mut run = Ends::new(start);
+                    run.insert_run(first, last);
+                    let mut one_by_one = Ends::new(start);
+                    (first..=last).for_each(|end| one_by_one.insert(end));
+                    assert!(run == one_by_one, "start={start} {first}..={last}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -90,7 +90,7 @@ impl Matcher {
                 continue;
             }
             let method = self.methods[at].as_ref();
-            let found = match method.expect("評価の順にある定義には、評価の方法がある")
+            state.found[at] = match method.expect("評価の順にある定義には、評価の方法がある")
             {
                 Method::Class(class) => {
                     let (units, streams) = (&state.units, &state.streams);
@@ -111,15 +111,13 @@ impl Matcher {
                     });
                     let mut found: Vec<_> = found.collect();
                     found.sort_by_key(|&(span, _)| span);
-                    found
+                    let regions = &mut state.regions;
+                    let found = found.into_iter();
+                    let (spans, ids) = found.map(|(at, region)| (at, add(regions, region))).unzip();
+                    Found { spans, ids }
                 }
                 Method::Search(translated) => self.search(state, entry, translated),
             };
-            for (span, region) in found {
-                let id = add(&mut state.regions, region);
-                state.found[at].spans.push(span);
-                state.found[at].ids.push(id);
-            }
         }
     }
 
@@ -150,8 +148,8 @@ impl Matcher {
         }
         // 1つの定義に同じ範囲の領域が2つあるときは、評価した順に並べる。
         let position = |&at: &usize| (order(regions[at].entry, regions[at].range), at);
-        kept[..listed].sort_unstable_by_key(position);
-        kept[listed..].sort_unstable_by_key(position);
+        kept[..listed].sort_by_key(position);
+        kept[listed..].sort_by_key(position);
 
         let mut numbers = vec![RegionId(0); regions.len()];
         for (number, &at) in (0..).map(RegionId).zip(&kept) {
@@ -175,13 +173,8 @@ impl Matcher {
         BlockMatches::new(state.at, drops, kept, listed)
     }
 
-    /// 照合の木に変えた定義の領域。範囲の昇順に並ぶ。
-    fn search(
-        &self,
-        state: &mut BlockState<'_>,
-        entry: EntryId,
-        translated: &Translated,
-    ) -> Vec<(Span, Region)> {
+    /// 照合の木に変えた定義を評価し、領域を状態に足す。
+    fn search(&self, state: &mut BlockState<'_>, entry: EntryId, translated: &Translated) -> Found {
         let (references, ids): (Vec<_>, Vec<_>) = translated
             .references
             .iter()
@@ -202,7 +195,7 @@ impl Matcher {
             None => search.matches(pattern),
         };
         if matches.is_empty() {
-            return Vec::new();
+            return Found::default();
         }
 
         let entry_at = &self.list.entries[entry.0 as usize];
@@ -214,7 +207,7 @@ impl Matcher {
         tests.sort_by_key(|(_, value)| value.is_some());
         for (condition, value) in tests {
             if matches.is_empty() {
-                return Vec::new();
+                return Found::default();
             }
             let sentence = matches!(
                 condition,
@@ -246,14 +239,14 @@ impl Matcher {
             state.boundary_drops.extend(drops);
         }
         if matches.is_empty() {
-            return Vec::new();
+            return Found::default();
         }
 
         let labels = search.labels(pattern, &matches);
         let same_ranges = search.same_ranges(pattern);
         let id = |reference: ReferenceId, at: usize| ids[reference.0 as usize][at];
         let mut found = Vec::with_capacity(matches.len());
-        for (span, labels) in matches.into_iter().zip(labels) {
+        for (&span, labels) in matches.iter().zip(labels) {
             let labels = labels.into_iter().map(|label| {
                 let used = label.used.into_iter().map(|used| match used {
                     Used::Region { reference, at } => id(reference, at),
@@ -281,9 +274,12 @@ impl Matcher {
                 same_range,
                 ..bare_region(&state.units, entry, span)
             };
-            found.push((span, region));
+            found.push(add(&mut state.regions, region));
         }
-        found
+        Found {
+            spans: matches,
+            ids: found,
+        }
     }
 
     /// 参照に一致させる、属性の条件を満たす領域の範囲と番号。

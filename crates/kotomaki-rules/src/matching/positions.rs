@@ -77,6 +77,17 @@ impl PositionSet {
         }
     }
 
+    /// すべての位置を `by` だけ前にずらす。0 より前になる位置は消える。
+    fn moved_back(&self, by: u32) -> Self {
+        let (skip, by) = (by as usize / 64, by % 64);
+        let word = |at: usize| self.words.get(at + skip).copied().unwrap_or(0);
+        let words = (0..self.words.len()).map(|at| word(at) >> by | word(at + 1) << 1 << (63 - by));
+        Self {
+            words: words.collect(),
+            len: self.len,
+        }
+    }
+
     /// `len` より後ろのビットを消す。
     fn trim(&mut self) {
         let last = self.words.len() - 1;
@@ -86,31 +97,36 @@ impl PositionSet {
 
 /// 文字クラスの1文字を `repeat` の回数だけ並べて `ends` のどれかで終わるときの、始まりの集合を返す。
 ///
-/// `class` は、文字クラスに当たる1文字の番号の集合とする。本文の長さに比例する時間で終わる。
+/// `class` は、文字クラスに当たる1文字の番号の集合とする。
 pub(crate) fn run_starts(class: &PositionSet, ends: &PositionSet, repeat: Repeat) -> PositionSet {
-    // 本文の終わりから前に1度だけ走査する。`step` は終わりからの距離である。
-    let position = |step| class.len - step;
-    debug_assert_eq!(class.len, ends.len);
-    let mut reached = PositionSet::new(class.len);
-    let mut run_start = 0;
-    // 最小の回数だけ手前までにある、最も近い `ends` の位置。遠い位置が届くなら、これも最大の回数で届く。
-    let mut nearest = None;
-    for step in 0..=class.len {
-        if step > 0 && !class.contains(position(step).min(position(step - 1))) {
-            run_start = step;
-            nearest = None;
-        }
-        if let Some(candidate) = step.checked_sub(repeat.min)
-            && candidate >= run_start
-            && ends.contains(position(candidate))
-        {
-            nearest = Some(candidate);
-        }
-        if nearest.is_some_and(|at| repeat.max.is_none_or(|max| step - at <= max)) {
-            reached.insert(position(step));
-        }
+    if repeat.min > class.len {
+        return PositionSet::new(class.len);
     }
-    reached
+    let mut found = ends.clone();
+    let mut min = repeat.min;
+    let mut more = repeat
+        .max
+        .map_or(class.len, |max| (max - min).min(class.len));
+    // 1文字ずつ進めると、位置の数の2乗になる。進む幅を2倍ずつ増やし、`run` には、幅の全体が文字クラスの始まりを入れる。
+    let mut run = class.clone();
+    let mut width = 1;
+    while min > 0 || more > 0 {
+        if min % 2 == 1 {
+            found = found.moved_back(width);
+            found.intersect_with(&run);
+        }
+        // 0 から `more` までの数は、奇数なら1つ、偶数なら2つの「0 か 1」と、残りの半分の2倍の和で、すべて作れる。
+        for _ in 0..more.min(2 - more % 2) {
+            let mut moved = found.moved_back(width);
+            moved.intersect_with(&run);
+            found.union_with(&moved);
+        }
+        min /= 2;
+        more = more.saturating_sub(1) / 2;
+        run.intersect_with(&run.moved_back(width));
+        width = width.saturating_mul(2);
+    }
+    found
 }
 
 /// 1つの始まりから文字クラスの1文字を `repeat` の回数だけ並べたときの終わりを、連続した範囲で返す。

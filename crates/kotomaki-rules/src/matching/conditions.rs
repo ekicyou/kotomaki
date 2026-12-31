@@ -132,12 +132,14 @@ pub(super) fn retain(
     matches.retain(|&span| test(&values, span));
 }
 
+const NOWHERE: u32 = u32::MAX;
+
 /// 条件の値の範囲の要約。範囲の数によらず、本文の長さに比例する大きさになる。
 pub(super) struct ValueRanges {
-    /// 位置ごとの、そこか、それより前から始まる範囲の、最も遠い終わり。
-    farthest: Vec<Option<u32>>,
-    /// 位置ごとの、そこか、それより後ろから始まる範囲の、最も近い終わり。
-    nearest: Vec<Option<u32>>,
+    /// 位置ごとの、そこか、それより前から始まる範囲の、最も遠い終わりの次の位置。範囲がなければ 0。
+    farthest: Vec<u32>,
+    /// 位置ごとの、そこか、それより後ろから始まる範囲の、最も近い終わり。範囲がなければ `NOWHERE`。
+    nearest: Vec<u32>,
     starts: PositionSet,
     ends: PositionSet,
 }
@@ -145,25 +147,28 @@ pub(super) struct ValueRanges {
 impl ValueRanges {
     pub fn new(len: u32, ranges: impl Iterator<Item = Span>) -> Self {
         let mut found = Self {
-            farthest: vec![None; len as usize + 1],
-            nearest: vec![None; len as usize + 1],
+            farthest: vec![0; len as usize + 1],
+            nearest: vec![NOWHERE; len as usize + 1],
             starts: PositionSet::new(len),
             ends: PositionSet::new(len),
         };
         for (start, end) in ranges {
             let farthest = &mut found.farthest[start as usize];
-            *farthest = (*farthest).max(Some(end));
+            *farthest = (*farthest).max(end + 1);
             let nearest = &mut found.nearest[start as usize];
-            *nearest = Some(nearest.map_or(end, |nearest| nearest.min(end)));
+            *nearest = (*nearest).min(end);
             found.starts.insert(start);
             found.ends.insert(end);
         }
-        for at in 1..=len as usize {
-            found.farthest[at] = found.farthest[at].max(found.farthest[at - 1]);
+        let mut farthest = 0;
+        for end in &mut found.farthest {
+            farthest = farthest.max(*end);
+            *end = farthest;
         }
-        for at in (0..len as usize).rev() {
-            let near = [found.nearest[at], found.nearest[at + 1]];
-            found.nearest[at] = near.into_iter().flatten().min();
+        let mut nearest = NOWHERE;
+        for end in found.nearest.iter_mut().rev() {
+            nearest = nearest.min(*end);
+            *end = nearest;
         }
         found
     }
@@ -184,22 +189,22 @@ impl ValueRanges {
 
     /// 範囲を含む値の範囲があるか。
     pub fn any_around(&self, (start, end): Span) -> bool {
-        self.farthest[start as usize] >= Some(end)
+        self.farthest[start as usize] > end
     }
 
     /// 範囲に含まれる値の範囲があるか。
     fn any_inside(&self, (start, end): Span) -> bool {
-        self.nearest[start as usize].is_some_and(|nearest| nearest <= end)
+        self.nearest[start as usize] <= end
     }
 
     /// `at` か、それより後ろから始まる値の範囲があるか。
     fn any_from(&self, at: u32) -> bool {
-        self.nearest[at as usize].is_some()
+        self.nearest[at as usize] != NOWHERE
     }
 
     /// `at` か、それより前で終わる値の範囲があるか。
     fn any_until(&self, at: u32) -> bool {
-        self.nearest[0].is_some_and(|nearest| nearest <= at)
+        self.nearest[0] <= at
     }
 }
 

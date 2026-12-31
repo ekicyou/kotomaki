@@ -6,6 +6,7 @@ use std::ops::Range;
 use std::slice;
 use std::sync::Mutex;
 
+use aho_corasick::AhoCorasick;
 use regex_automata::hybrid::dfa::{Cache, DFA, OverlappingState};
 use regex_automata::nfa::thompson::{NFA, WhichCaptures};
 use regex_automata::{Anchored, Input, MatchKind};
@@ -54,6 +55,8 @@ pub(super) fn is_oversized(source: &str) -> bool {
 pub(super) struct Regex {
     forward: Scanner,
     reverse: Scanner,
+    /// どの一致も、このどれかを含む。そのような文字列が決まらなければ `None`。
+    required: Option<AhoCorasick>,
 }
 
 impl Regex {
@@ -66,9 +69,13 @@ impl Regex {
             return None;
         }
         let hir = Translation { folds, marked }.hir(&ast);
+        let required = required_literals(&hir).map(|literals| {
+            AhoCorasick::new(literals).expect("文字列の長さの合計は `MAX_SIZE` 文字以下")
+        });
         Some(Self {
             forward: Scanner::new(&hir, false),
             reverse: Scanner::new(&hir, true),
+            required,
         })
     }
 
@@ -78,6 +85,10 @@ impl Regex {
     pub fn starts(&self, stream: &Stream) -> PositionSet {
         let len = stream.unit_at(stream.text().len());
         let mut starts = PositionSet::new(len.expect("末尾には番号がある"));
+        let required = self.required.as_ref();
+        if required.is_some_and(|required| !required.is_match(stream.text())) {
+            return starts;
+        }
         self.reverse
             .scan(stream, Input::new(stream.text()), |start| {
                 starts.insert(start)
@@ -89,12 +100,41 @@ impl Regex {
     ///
     /// `stream` は `starts` と同じものにする。
     pub fn ends(&self, stream: &Stream, start: u32) -> Vec<u32> {
-        let input = Input::new(stream.text())
-            .range(byte_at(stream, start)..)
-            .anchored(Anchored::Yes);
         let mut ends = Vec::new();
-        self.forward.scan(stream, input, |end| ends.push(end));
+        self.scan_ends(stream, start, |end| ends.push(end));
         ends
+    }
+
+    /// `ends` の最後の要素。
+    pub fn longest(&self, stream: &Stream, start: u32) -> Option<u32> {
+        let mut longest = None;
+        self.scan_ends(stream, start, |end| longest = Some(end));
+        longest
+    }
+
+    fn scan_ends(&self, stream: &Stream, start: u32, found: impl FnMut(u32)) {
+        let input = Input::new(stream.text())
+            .range(stream.byte_of(start)..)
+            .anchored(Anchored::Yes);
+        self.forward.scan(stream, input, found);
+    }
+}
+
+/// どの一致も、どれか1つを必ず含む文字列。並びでは、最も短いものが最も長くなる部品から選ぶ。
+fn required_literals(hir: &Hir) -> Option<Vec<&[u8]>> {
+    match hir.kind() {
+        HirKind::Literal(literal) => Some(vec![&literal.0]),
+        HirKind::Repetition(repetition) if repetition.min > 0 => required_literals(&repetition.sub),
+        HirKind::Capture(capture) => required_literals(&capture.sub),
+        HirKind::Concat(parts) => {
+            let found = parts.iter().filter_map(required_literals);
+            found.max_by_key(|literals| literals.iter().map(|literal| literal.len()).min())
+        }
+        HirKind::Alternation(branches) => {
+            let found: Option<Vec<_>> = branches.iter().map(required_literals).collect();
+            found.map(|found| found.concat())
+        }
+        _ => None,
     }
 }
 
@@ -151,22 +191,6 @@ impl Scanner {
             }
         }
     }
-}
-
-/// `unit` 番の1文字が始まる、流れのバイトの位置。
-fn byte_at(stream: &Stream, unit: u32) -> usize {
-    let unit_before = |byte: usize| (0..=byte).rev().find_map(|at| stream.unit_at(at));
-    let (mut low, mut high) = (0, stream.text().len());
-    while low < high {
-        let middle = low.midpoint(high);
-        if unit_before(middle) < Some(unit) {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-    assert_eq!(stream.unit_at(low), Some(unit), "流れにない番号");
-    low
 }
 
 /// 繰り返しを書き並べた形に開いたときの、文字と文字クラスの数。
@@ -940,6 +964,30 @@ mod tests {
             ranges.extend(ends.into_iter().map(|end| (start, end)));
         }
         ranges
+    }
+
+    #[test]
+    fn required_literals_are_in_every_match() {
+        for (source, folds, expected) in [
+            ("岡本", EXACT, Some(vec!["岡本"])),
+            ("ＡＢ", CASE, Some(vec!["ab"])),
+            ("[0-9]+岡(本|田村)?太郎.", EXACT, Some(vec!["太郎"])),
+            ("(岡本|保本様){1,3}", EXACT, Some(vec!["岡本", "保本様"])),
+            ("岡(本様|[a-z])", EXACT, Some(vec!["岡"])),
+            ("岡本|[a-z]", EXACT, None),
+            ("(岡本)?[a-z]", EXACT, None),
+            ("(岡本){0,2}", EXACT, None),
+        ] {
+            let marked = MarkedChars::default();
+            let hir = Translation {
+                folds,
+                marked: &marked,
+            }
+            .hir(&join_units(source, folds, &marked));
+            let found = required_literals(&hir);
+            let expected = expected.map(|all| all.into_iter().map(str::as_bytes).collect());
+            assert_eq!(found, expected, "{source}");
+        }
     }
 
     #[test]
