@@ -11,7 +11,7 @@ use super::codes::{
     Kind, NO_TARGET, Outcome, RUBY, UNCLOSED_MARK, UNKNOWN_GAIJI, UNKNOWN_NOTE, UNSUPPORTED_NOTE,
 };
 use super::decode::Source;
-use super::notes::{Note, Target};
+use super::notes::{Form, Note, Style, Target};
 use super::parts::is_blank;
 use super::scan::{Cell, CharClass, Event, EventKind, scan};
 
@@ -104,12 +104,50 @@ struct Ruby {
     problem: Option<&'static str>,
 }
 
+/// 注記が引用した文字列を、本文と同じように置き換えた文字。
+fn quoted_cells(event: &Event, quotation: &str) -> Vec<Cell> {
+    let quotation: Vec<char> = quotation.chars().collect();
+    scan(&quotation, event.in_accent).cells
+}
+
+fn text_of(cells: &[Cell]) -> String {
+    cells.iter().map(|cell| cell.c).collect()
+}
+
+/// 1つの注記に並ぶ指定をまとめた、定義名の種類と注釈内容。
+fn combine(styles: &[Style]) -> (&'static str, Vec<ContentItem>) {
+    let mut items = Vec::new();
+    let mut classes = Vec::new();
+    for item in styles.iter().flat_map(|style| style.items()) {
+        if let ContentItem::Instruction {
+            instruction: Instruction::Class(names),
+            ..
+        } = item
+        {
+            for name in names {
+                if !classes.contains(&name) {
+                    classes.push(name);
+                }
+            }
+        } else if !items.contains(&item) {
+            items.push(item);
+        }
+    }
+    if !classes.is_empty() {
+        items.push(ContentItem::Instruction {
+            instruction: Instruction::Class(classes),
+            target: None,
+        });
+    }
+    (styles[0].kind(), items)
+}
+
 impl Row<'_> {
     /// 注記が引用した文字列の、注記より前で最も近い一致。
     fn quoted(&self, event: &Event, quotation: &str) -> Option<Range<usize>> {
-        let quotation: Vec<char> = quotation.chars().collect();
-        let quotation = scan(&quotation, event.in_accent).cells;
-        if quotation.is_empty() {
+        let quotation = quoted_cells(event, quotation);
+        // 読みの中の注記が引用するのは読みなので、本文からは探さない。
+        if event.in_reading || quotation.is_empty() {
             return None;
         }
         let start = self.cells[..event.at.min(self.cells.len())]
@@ -119,6 +157,16 @@ impl Row<'_> {
                 chars.eq(quotation.iter().map(|cell| cell.c))
             })?;
         Some(start..start + quotation.len())
+    }
+
+    /// 注記が引用した文字列が、前後の空白を除いて、注記より前にある行の全体と同じか。
+    fn is_whole(&self, event: &Event, quotation: &str) -> bool {
+        let quotation = text_of(&quoted_cells(event, quotation));
+        let (before, after) = self.cells.split_at(event.at.min(self.cells.len()));
+        !event.in_reading
+            && !quotation.trim().is_empty()
+            && quotation.trim() == text_of(before).trim()
+            && text_of(after).trim().is_empty()
     }
 
     /// 注記のすぐ前の文字。段落の頭ではすぐ後ろの文字、注記だけの行では次の段落の最初の文字。
@@ -216,7 +264,7 @@ impl<'a> Converter<'a> {
     /// 1行を読む。`range` は、元のファイルでの文字の番号の範囲。
     fn line(&mut self, range: Range<usize>) {
         let line = scan(&self.source.chars[range.clone()], false);
-        let text: String = line.cells.iter().map(|cell| cell.c).collect();
+        let text = text_of(&line.cells);
         let mut row = Row {
             start: range.start,
             paragraph: self.work.paragraphs.len(),
@@ -273,6 +321,43 @@ impl<'a> Converter<'a> {
                 }
                 warning = Some((UNKNOWN_GAIJI, "文字が決まりません"));
             }
+            EventKind::Note(Note::Apply {
+                form: Form::Quoted(quotation),
+                styles,
+            }) => {
+                if let Some(chars) = row.quoted(event, quotation) {
+                    let (kind, items) = combine(styles);
+                    self.work.marks.push(Mark {
+                        source: source.start,
+                        paragraph: row.paragraph,
+                        chars,
+                        whole: false,
+                        kind,
+                        items,
+                    });
+                    self.work.counts.converted += 1;
+                    return;
+                }
+                warning = Some((
+                    NO_TARGET,
+                    "引用した文字列が、同じ行の前の部分に見つかりません",
+                ));
+            }
+            EventKind::Note(Note::Heading {
+                form: Form::Quoted(quotation),
+                level,
+            }) => {
+                let reason = if !row.is_whole(event, quotation) {
+                    "引用した文字列が、行の文字の全体と一致しません"
+                } else if self.work.paragraphs[row.paragraph].level > 0 {
+                    "この行は、前の注記で見出しになっています"
+                } else {
+                    self.work.paragraphs[row.paragraph].level = *level;
+                    self.work.counts.converted += 1;
+                    return;
+                };
+                warning = Some((NO_TARGET, reason));
+            }
             EventKind::Note(note) => {
                 let target = match note {
                     Note::Remark { target } => {
@@ -297,11 +382,11 @@ impl<'a> Converter<'a> {
                     Note::Apply { .. } | Note::Heading { .. } | Note::Close { .. } => None,
                 };
                 let found = match target {
-                    // 読みの中の注記が引用するのは読みなので、本文からは探さない。
-                    _ if event.in_reading => None,
                     Some(Target::Quoted(quotation)) => row.quoted(event, quotation),
-                    Some(Target::Ruby) => row.rubies[..ruby].last().map(|ruby| ruby.chars.clone()),
-                    None => None,
+                    Some(Target::Ruby) if !event.in_reading => {
+                        row.rubies[..ruby].last().map(|ruby| ruby.chars.clone())
+                    }
+                    _ => None,
                 };
                 chars = found.unwrap_or(chars);
             }
@@ -485,7 +570,9 @@ mod tests {
             // ルビの始まりの記号とアクセント分解の括弧は、ルビでも注記でもない。
             ("｜吾輩《わがはい》は〔cafe'〕", [1, 0, 0]),
             ("《よみ》", [0, 0, 1]),
-            ("甲［＃「甲」に傍点］［＃「甲」はママ］［＃謎］", [0, 3, 0]),
+            ("甲［＃「甲」に傍点］［＃「甲」はママ］［＃謎］", [1, 2, 0]),
+            ("甲［＃「乙」に傍点］［＃「甲」は大見出し］", [1, 1, 0]),
+            ("［＃「甲」に傍点］\n［＃「甲」は大見出し］", [0, 0, 2]),
             ("［＃改丁］\n甲", [0, 1, 0]),
             (
                 "※［＃「口＋世」、第3水準1-14-1］※［＃「口＋世」、21-3］",
@@ -504,7 +591,7 @@ mod tests {
             ("甲《》、《よみ》", [0, 2, 0]),
             (
                 "［＃改丁］\n　甲《よみ》※［＃U+5516］\n\n　\n［＃ここから２字下げ］\n乙［＃「乙」に傍点］《おつ\n［＃ここで字下げ終わり］\n",
-                [2, 4, 1],
+                [3, 3, 1],
             ),
         ] {
             check_counts(text, expected);
@@ -610,7 +697,7 @@ mod tests {
             // 重なる一致でも、注記に最も近いものにする。
             ("甲甲甲［＃「甲甲」はママ］", 1..3, "［＃「甲甲」はママ］"),
             (
-                "乙《おつ》［＃「丙」に傍点］丙［＃「乙《おつ》丙」は底本では「丙」］",
+                "乙《おつ》［＃「乙」に傍点］丙［＃「乙《おつ》丙」は底本では「丙」］",
                 0..2,
                 "［＃「乙《おつ》丙」は底本では「丙」］",
             ),
@@ -705,7 +792,7 @@ mod tests {
             ("甲乙［＃謎］", 0, 1..2),
             ("［＃謎］甲乙", 0, 0..1),
             ("甲\n\n　［＃謎］\n　\n乙丙", 1, 0..1),
-            ("甲乙\n丙丁［＃「甲」に傍点］\n［＃謎］　\n\n", 1, 1..2),
+            ("甲乙\n丙丁［＃「丁」に傍点］\n［＃謎］　\n\n", 1, 1..2),
         ] {
             let work = convert_text(text);
             let last = work.marks.last().unwrap();
@@ -916,6 +1003,260 @@ mod tests {
             &[(0, 0..1, "aozora_note", "《よみ》")],
         );
         check_reports(&work, &[(RUBY, "《よみ》", no_text, 1, 4..8)]);
+    }
+
+    /// `expected` は、付ける文字の範囲、定義名の種類、指示とクラス。
+    #[track_caller]
+    fn check_instructions(text: &str, expected: &[(Range<usize>, &str, &[Instruction])]) -> Work {
+        let work = convert_text(text);
+        let marks: Vec<_> = work
+            .marks
+            .iter()
+            .map(|mark| {
+                assert_eq!((mark.paragraph, mark.whole), (0, false), "{text}");
+                let instructions: Vec<Instruction> = mark
+                    .items
+                    .iter()
+                    .map(|item| match item {
+                        ContentItem::Instruction {
+                            instruction,
+                            target: None,
+                        } => instruction.clone(),
+                        _ => panic!("{text}: {mark:?}"),
+                    })
+                    .collect();
+                (mark.chars.clone(), mark.kind, instructions)
+            })
+            .collect();
+        let expected: Vec<_> = expected
+            .iter()
+            .map(|(chars, kind, instructions)| (chars.clone(), *kind, instructions.to_vec()))
+            .collect();
+        assert_eq!(marks, expected, "{text}");
+        work
+    }
+
+    fn class(names: &[&str]) -> Instruction {
+        Instruction::Class(names.iter().map(|&name| name.to_owned()).collect())
+    }
+
+    #[test]
+    fn styles_are_attached_to_the_nearest_quoted_text_before_the_note() {
+        for (text, chars, kind, instructions) in [
+            (
+                "甲乙は甲乙［＃「甲乙」に傍点］と甲乙",
+                3..5,
+                "kenten",
+                vec![Instruction::Kenten],
+            ),
+            (
+                "甲［＃「甲」の左に丸傍点］",
+                0..1,
+                "kenten",
+                vec![
+                    Instruction::Kenten,
+                    class(&["aozora-kenten-circle", "aozora-left"]),
+                ],
+            ),
+            (
+                "甲［＃「甲」に二重傍線］",
+                0..1,
+                "line",
+                vec![class(&["aozora-line-double"])],
+            ),
+            (
+                "第10［＃「10」は縦中横］回",
+                1..3,
+                "tcy",
+                vec![Instruction::Tcy],
+            ),
+            (
+                "甲［＃「甲」は２段階大きな文字］",
+                0..1,
+                "style",
+                vec![class(&["aozora-larger-2"])],
+            ),
+            (
+                "〔cafe'［＃「cafe'」は斜体］〕",
+                0..4,
+                "style",
+                vec![class(&["aozora-italic"])],
+            ),
+        ] {
+            let work = check_instructions(text, &[(chars, kind, &instructions)]);
+            check_reports(&work, &[]);
+            check_counts(text, [1, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn styles_in_one_note_become_one_mark_without_duplicates() {
+        for (text, kind, instructions) in [
+            (
+                "甲［＃「甲」は太字、縦中横、斜体］",
+                "style",
+                vec![Instruction::Tcy, class(&["aozora-bold", "aozora-italic"])],
+            ),
+            (
+                "甲［＃「甲」の左に傍点、丸傍点］",
+                "kenten",
+                vec![
+                    Instruction::Kenten,
+                    class(&["aozora-left", "aozora-kenten-circle"]),
+                ],
+            ),
+            (
+                "甲［＃「甲」は横組み、横書き］",
+                "style",
+                vec![class(&["aozora-horizontal"])],
+            ),
+        ] {
+            check_instructions(text, &[(0..1, kind, &instructions)]);
+            check_counts(text, [1, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn styles_and_ruby_on_the_same_text_are_all_kept() {
+        let ruby = Instruction::Ruby(Some(vec!["こう".to_owned()]));
+        let work = check_instructions(
+            "甲《こう》乙［＃「甲乙」に傍点］［＃「甲」は太字］",
+            &[
+                (0..1, "ruby", &[ruby]),
+                (0..2, "kenten", &[Instruction::Kenten]),
+                (0..1, "style", &[class(&["aozora-bold"])]),
+            ],
+        );
+        check_reports(&work, &[]);
+    }
+
+    #[test]
+    fn styles_whose_quotation_is_not_found_are_kept_as_info() {
+        let reason = "引用した文字列が、同じ行の前の部分に見つかりません";
+        for (text, chars, note, columns) in [
+            (
+                "甲乙［＃「丙」に傍点］丙",
+                1..2,
+                "［＃「丙」に傍点］",
+                3..12,
+            ),
+            (
+                "［＃「甲」は縦中横］甲",
+                0..1,
+                "［＃「甲」は縦中横］",
+                1..11,
+            ),
+        ] {
+            let work = check_infos(text, &[(0, chars, "aozora_note", note)]);
+            check_reports(&work, &[(NO_TARGET, note, reason, 1, columns)]);
+        }
+        let work = convert_text("甲\n乙［＃「甲」に傍点］");
+        assert_eq!((work.marks[0].paragraph, work.marks[0].kind), (1, "note"));
+    }
+
+    #[test]
+    fn a_quoted_heading_makes_its_line_a_heading() {
+        for (text, level, line) in [
+            ("甲乙［＃「甲乙」は大見出し］", 1, "甲乙"),
+            (
+                "　　一　甲　［＃「一　甲」は中見出し］　",
+                2,
+                "　　一　甲　　",
+            ),
+            ("　甲［＃「　甲　」は小見出し］", 3, "　甲"),
+            (
+                "唖※［＃「口＋亞」、U+5516］／＼［＃「唖※［＃「口＋亞」、U+5516］／＼」は大見出し］",
+                1,
+                "唖唖〳〵",
+            ),
+        ] {
+            let work = convert_text(text);
+            let [paragraph] = &work.paragraphs[..] else {
+                panic!("{text}: {:?}", work.paragraphs);
+            };
+            assert_eq!((paragraph.level, paragraph.text.as_str()), (level, line));
+            assert!(work.marks.is_empty(), "{text}: {:?}", work.marks);
+            check_reports(&work, &[]);
+        }
+        let ruby = Instruction::Ruby(Some(vec!["おつ".to_owned()]));
+        let work = check_instructions(
+            "甲乙《おつ》［＃「甲」に傍点］［＃「甲乙」は大見出し］",
+            &[
+                (0..2, "ruby", &[ruby]),
+                (0..1, "kenten", &[Instruction::Kenten]),
+            ],
+        );
+        assert_eq!(work.paragraphs[0].level, 1);
+        assert_eq!(work.counts.converted, 3);
+    }
+
+    #[test]
+    fn a_quoted_heading_that_is_not_the_whole_line_is_kept_as_info() {
+        let reason = "引用した文字列が、行の文字の全体と一致しません";
+        for (text, chars, note, columns) in [
+            (
+                "甲乙［＃「乙」は大見出し］",
+                1..2,
+                "［＃「乙」は大見出し］",
+                3..14,
+            ),
+            (
+                "甲［＃「甲」は大見出し］乙",
+                0..1,
+                "［＃「甲」は大見出し］",
+                2..13,
+            ),
+            (
+                "甲［＃「甲乙」は大見出し］乙",
+                0..1,
+                "［＃「甲乙」は大見出し］",
+                2..14,
+            ),
+            (
+                "［＃「甲」は大見出し］甲",
+                0..1,
+                "［＃「甲」は大見出し］",
+                1..12,
+            ),
+            // 注記だけの行には、見出しにする段落がない。
+            (
+                "［＃「　」は大見出し］\n甲",
+                0..1,
+                "［＃「　」は大見出し］",
+                1..12,
+            ),
+        ] {
+            let work = check_infos(text, &[(0, chars, "aozora_note", note)]);
+            assert_eq!(work.paragraphs[0].level, 0, "{text}");
+            check_reports(&work, &[(NO_TARGET, note, reason, 1, columns)]);
+        }
+    }
+
+    #[test]
+    fn the_first_heading_note_decides_the_level_of_a_line() {
+        let note = "［＃「甲」は小見出し］";
+        let work = check_infos(
+            &format!("甲［＃「甲」は大見出し］{note}"),
+            &[(0, 0..1, "aozora_note", note)],
+        );
+        assert_eq!(work.paragraphs[0].level, 1);
+        let reason = "この行は、前の注記で見出しになっています";
+        check_reports(&work, &[(NO_TARGET, note, reason, 1, 13..24)]);
+    }
+
+    #[test]
+    fn quoting_notes_in_a_reading_have_no_target_in_the_text() {
+        for note in ["［＃「甲」に傍点］", "［＃「甲」は大見出し］"] {
+            let work = convert_text(&format!("甲《よ{note}》"));
+            assert_eq!(work.paragraphs[0].level, 0);
+            let info = work.marks.iter().find(|mark| mark.kind == "note").unwrap();
+            assert_eq!(info.chars, 0..1);
+            let [report] = &work.reports[..] else {
+                panic!("{:?}", work.reports);
+            };
+            assert_eq!(report.code, NO_TARGET.code);
+            assert_eq!(report.data["note"], note);
+        }
     }
 
     #[test]
