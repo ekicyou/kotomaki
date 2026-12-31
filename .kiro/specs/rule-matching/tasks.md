@@ -87,7 +87,7 @@
   - _Dispatch: standard — 索引と、位置を1文字の番号に戻す処理を新しく書く_
   - _Requirements: 1.7, 2.1, 2.6, 2.10, 3.1, 3.2_
 
-- [ ] 4.4 固定の文字列に、語末の長音の揺れを足す
+- [x] 4.4 固定の文字列に、語末の長音の揺れを足す
   - `fold=long-vowel` の文字列を、そのままの形と、`ー` をまとめた形の両方で探す。元の文字列が `ー` で終わるときは、一致の終わりの次の文字を確かめる
   - 完了の状態：設計の「単体テスト」の `literals` の例、`サーバー` と `サバ` の区別、`fold=kana` を合わせたときの `さーばー` を、単体テストで確かめられる
   - _Boundary: literals_
@@ -285,3 +285,5 @@
 - 4.1: 単体テストは `matching::testing::{load, entry_id}` を使う。`load` は注釈に報告があると panic するので、誤りのある定義を使うテスト（4.8 の `Cause::InvalidDefinition`）では、報告を確かめない形を足す。`BlockMatches::new(block, boundary_drops, regions, listed)` が組み立ての入口。
 - 4.2: `positions` の入口は `PositionSet`、`run_ends`・`run_starts`（段落の長さに比例）、`run_ends_from`（1つの始まりから、昇順の連続した範囲）。回数は `model::Repeat` で渡す。
 - 4.3: `Literals::new(texts, marked)` の番号（`TextId`）は並びの位置。`scan` は `HashMap<StreamKey, Stream>` を受け取り、使う組み合わせの流れがないと panic する。呼び出し側は、すべての文字列に `MarkedChars::assign` を済ませ、使う `StreamKey` をすべて作る（4.7・7.1・7.2）。
+- 4.4: `Literals::new(&[(String, StreamKey)], marked)`、`scan(&units, &streams)`。`StreamKey` は `(Folds, long_vowel)`。`(folds, true)` を使うときは `(folds, false)` の流れも要る。
+- 4.4（開発者の裁定待ち）: `fold=kana` と `fold=long-vowel` を両方書くと、後ろの助詞も同じ並びとみなすので、定義 `サーバー` が本文 `サーバの` に一致しない（`long-vowel` だけなら `サーバ` に一致する）。承認済みの設計（「語末の長音」と決めたこと 6）のとおりなので、変えていない。9.1 で「残る制約」に書く。直すなら、直前の文字がカタカナのときはカタカナの並びで判定する案がある（`stream.rs` と `literals.rs`）。

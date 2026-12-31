@@ -6,7 +6,9 @@ use std::collections::HashMap;
 
 use aho_corasick::AhoCorasick;
 
-use crate::normalize::{Folds, MarkedChars, Stream, UNASSIGNED, UnitText};
+use crate::normalize::{
+    Folds, MarkedChars, Stream, UNASSIGNED, UnitText, continues_kana_run, is_final_long_vowel,
+};
 
 /// 固定の文字列の番号。`Literals::new` に渡した並びの番号である。
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -24,27 +26,35 @@ pub(crate) struct Literals {
 /// 1つの流れで探す文字列の索引。
 struct Index {
     automaton: AhoCorasick,
-    /// オートマトンの中の番号ごとの、文字列の番号。
-    ids: Vec<TextId>,
+    /// オートマトンの中の番号ごとの、文字列の番号と、一致が語末で終わらなければならないか。
+    ids: Vec<(TextId, bool)>,
 }
 
 impl Literals {
-    /// 文字列と `fold` の組から索引を作る。印付きの文字には、先に `marked` で番号を割り当てておく。
+    /// 文字列と鍵の組から索引を作る。印付きの文字には、先に `marked` で番号を割り当てておく。
     ///
+    /// 語末の長音をまとめる鍵の文字列は、そのままの形と、まとめた形の両方で探す。
     /// 空の文字列と、U+FFFC を含む文字列は、どこにも一致しない。
-    pub fn new(texts: &[(String, Folds)], marked: &MarkedChars) -> Self {
-        let mut patterns: HashMap<StreamKey, (Vec<String>, Vec<TextId>)> = HashMap::new();
-        for (id, (text, folds)) in (0..).map(TextId).zip(texts) {
+    pub fn new(texts: &[(String, StreamKey)], marked: &MarkedChars) -> Self {
+        let mut patterns: HashMap<StreamKey, (Vec<String>, Vec<_>)> = HashMap::new();
+        for (id, (text, (folds, long_vowel))) in (0..).map(TextId).zip(texts) {
             if text.is_empty() || text.contains('\u{FFFC}') {
                 continue;
             }
-            let encoded = Stream::new(&UnitText::new(text), *folds, false, marked)
-                .text()
-                .to_owned();
-            debug_assert!(!encoded.contains(UNASSIGNED), "{text:?} に番号がない");
-            let (encodeds, ids) = patterns.entry((*folds, false)).or_default();
-            encodeds.push(encoded);
-            ids.push(id);
+            let units = UnitText::new(text);
+            let mut add = |merged, at_word_end| {
+                let encoded = Stream::new(&units, *folds, merged, marked)
+                    .text()
+                    .to_owned();
+                debug_assert!(!encoded.contains(UNASSIGNED), "{text:?} に番号がない");
+                let (encodeds, ids) = patterns.entry((*folds, merged)).or_default();
+                encodeds.push(encoded);
+                ids.push((id, at_word_end));
+            };
+            add(false, false);
+            if *long_vowel {
+                add(true, is_final_long_vowel(&units, units.len() - 1, *folds));
+            }
         }
         let indexes = patterns
             .into_iter()
@@ -62,19 +72,33 @@ impl Literals {
 
     /// 文字列の番号の順に、本文に現れる1文字の番号の範囲（始まりと終わり）をすべて返す。
     ///
-    /// 範囲は始まりの昇順に並び、互いに重なることがある。`streams` には、使う `fold` の流れがすべて要る。
-    pub fn scan(&self, streams: &HashMap<StreamKey, Stream>) -> Vec<Vec<(u32, u32)>> {
+    /// 範囲は始まり、終わりの昇順に並び、互いに重なることがある。`streams` には、`units` から作った流れが、
+    /// 使う鍵ごとに要る。語末の長音をまとめる鍵には、同じ `fold` のまとめない流れも要る。
+    pub fn scan(
+        &self,
+        units: &UnitText<'_>,
+        streams: &HashMap<StreamKey, Stream>,
+    ) -> Vec<Vec<(u32, u32)>> {
         let mut ranges = vec![Vec::new(); self.len];
         for (key, index) in &self.indexes {
             let stream = &streams[key];
             for found in index.automaton.find_overlapping_iter(stream.text()) {
                 let start = stream.unit_at(found.start());
                 let end = stream.unit_at(found.end());
-                if let (Some(start), Some(end)) = (start, end) {
-                    let id = index.ids[found.pattern().as_usize()];
+                let (Some(start), Some(end)) = (start, end) else {
+                    continue;
+                };
+                let (id, at_word_end) = index.ids[found.pattern().as_usize()];
+                let in_word = (end as usize) < units.len()
+                    && continues_kana_run(units.base(end as usize), key.0);
+                if !(at_word_end && in_word) {
                     ranges[id.0 as usize].push((start, end));
                 }
             }
+        }
+        for ranges in &mut ranges {
+            ranges.sort_unstable();
+            ranges.dedup();
         }
         ranges
     }
@@ -102,17 +126,35 @@ mod tests {
     };
 
     fn scan(texts: &[(&str, Folds)], body: &str) -> Vec<Vec<(u32, u32)>> {
+        let texts: Vec<_> = texts.iter().map(|&(t, f)| (t, (f, false))).collect();
+        scan_keys(&texts, body)
+    }
+
+    fn scan_keys(texts: &[(&str, StreamKey)], body: &str) -> Vec<Vec<(u32, u32)>> {
         let mut marked = MarkedChars::default();
-        for &(text, folds) in texts {
+        for &(text, (folds, _)) in texts {
             marked.assign(&UnitText::new(text), folds);
         }
-        let texts: Vec<_> = texts.iter().map(|&(t, f)| (t.to_owned(), f)).collect();
+        let texts: Vec<_> = texts.iter().map(|&(t, key)| (t.to_owned(), key)).collect();
         let units = UnitText::new(body);
         let streams = texts
             .iter()
-            .map(|&(_, folds)| ((folds, false), Stream::new(&units, folds, false, &marked)))
+            .flat_map(|&(_, (folds, long_vowel))| [(folds, false), (folds, long_vowel)])
+            .map(|key| (key, Stream::new(&units, key.0, key.1, &marked)))
             .collect();
-        Literals::new(&texts, &marked).scan(&streams)
+        Literals::new(&texts, &marked).scan(&units, &streams)
+    }
+
+    /// 語末の長音の揺れを認めて探した範囲の、本文の文字列。
+    fn long_vowel<'a>(text: &str, folds: Folds, body: &'a str) -> Vec<&'a str> {
+        let units = UnitText::new(body);
+        scan_keys(&[(text, (folds, true))], body)[0]
+            .iter()
+            .map(|&(start, end)| {
+                let span = units.span(start..end);
+                &body[span.start..span.end]
+            })
+            .collect()
     }
 
     #[test]
@@ -221,5 +263,98 @@ mod tests {
     fn no_texts_and_an_empty_body_give_no_ranges() {
         assert!(scan(&[], "a").is_empty());
         assert_eq!(scan(&[("a", EXACT)], ""), [[]]);
+    }
+
+    #[test]
+    fn a_final_long_vowel_may_be_missing_on_either_side() {
+        for (text, body, expected) in [
+            ("サーバー管理", "サーバ管理", vec!["サーバ管理"]),
+            ("サーバ管理", "サーバー管理", vec!["サーバー管理"]),
+            ("サーバー管理", "サーバー管理", vec!["サーバー管理"]),
+            ("サーバー", "サーバの", vec!["サーバ"]),
+            ("サーバー", "サーバーの", vec!["サーバー"]),
+            ("サーバ", "サーバー", vec!["サーバ", "サーバー"]),
+            ("サーバー", "ｻｰﾊﾞとｻｰﾊﾞｰ", vec!["ｻｰﾊﾞ", "ｻｰﾊﾞｰ"]),
+            ("ｻｰﾊﾞｰ", "サーバ", vec!["サーバ"]),
+            (
+                "ユーザーとサーバー",
+                "ユーザとサーバー",
+                vec!["ユーザとサーバー"],
+            ),
+        ] {
+            assert_eq!(
+                long_vowel(text, EXACT, body),
+                expected,
+                "{text} を {body} で探す"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_long_vowel_must_be_at_the_end_of_a_katakana_run() {
+        for (text, body) in [
+            ("サーバー", "サーバン"),
+            ("サーバー", "サーバン\u{301}"),
+            ("サーバー", "サバ"),
+            ("サバ", "サーバー"),
+            ("サーバー管理", "サーバン管理"),
+            ("あー", "あ"),
+            ("さーばー", "さーば"),
+            ("ー", "サ"),
+        ] {
+            assert!(
+                long_vowel(text, EXACT, body).is_empty(),
+                "{text} を {body} で探す"
+            );
+        }
+        assert_eq!(long_vowel("あー", EXACT, "あーあ"), ["あー"]);
+    }
+
+    #[test]
+    fn the_text_as_written_is_found_inside_a_longer_katakana_run() {
+        for body in ["サーバーン", "サーバーー"] {
+            assert_eq!(long_vowel("サーバー", EXACT, body), ["サーバー"], "{body}");
+        }
+    }
+
+    #[test]
+    fn kana_fold_judges_the_end_by_hiragana_and_katakana() {
+        for (text, body, expected) in [
+            ("サーバー", "さーば、", vec!["さーば"]),
+            ("さーばー", "サーバとさーばー", vec!["さーばー"]),
+            ("さーばー", "サーバ", vec!["サーバ"]),
+            ("サーバ", "さーばー。", vec!["さーば", "さーばー"]),
+            ("サーバー", "さーばの", vec![]),
+        ] {
+            assert_eq!(
+                long_vowel(text, KANA, body),
+                expected,
+                "{text} を {body} で探す"
+            );
+        }
+    }
+
+    #[test]
+    fn a_merged_match_never_starts_at_the_long_vowel() {
+        assert_eq!(
+            scan_keys(&[("ー管理", (EXACT, true))], "サーバー管理"),
+            [[(3, 6)]],
+            "そのままの形だけが一致する"
+        );
+    }
+
+    #[test]
+    fn long_vowel_ranges_are_sorted_and_only_for_texts_that_ask() {
+        assert_eq!(
+            scan_keys(
+                &[
+                    ("サーバ", (EXACT, true)),
+                    ("サーバー", (EXACT, false)),
+                    ("ABサーバー", (CASE, true)),
+                ],
+                "サーバーabサーバ"
+            ),
+            [vec![(0, 3), (0, 4), (6, 9)], vec![(0, 4)], vec![(4, 9)]]
+        );
     }
 }
