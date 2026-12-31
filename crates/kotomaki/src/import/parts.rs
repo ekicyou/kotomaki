@@ -149,7 +149,7 @@ fn read_header(lines: &[String], mut undecided: impl FnMut(usize, String)) -> Fr
     FrontMatter { entries }
 }
 
-fn is_blank(line: &str) -> bool {
+pub(super) fn is_blank(line: &str) -> bool {
     line.chars().all(|c| matches!(c, ' ' | '\t' | '\u{3000}'))
 }
 
