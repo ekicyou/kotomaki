@@ -1,1 +1,2 @@
 # 文脈の組み込みの定義
+dialogue : /[^\s\S]/ boundary=none :

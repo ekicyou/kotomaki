@@ -1,1 +1,13 @@
 # 照合の組み込みの定義
+sentence_end : "。" | "！" | "？" :
+bracket : /[^\s\S]/ boundary=none :
+kanji : /\p{Han}/ boundary=none :
+hiragana : /\p{Hiragana}/ boundary=none :
+katakana : /[\p{Katakana}ー]/ boundary=none :
+alpha : /[A-Za-z]/ boundary=none :
+digit : /[0-9]/ boundary=none :
+alnum : /[0-9A-Za-z]/ boundary=none :
+punct : /[\p{P}～]/ boundary=none :
+space : " " | "　" | "\t" | "\n" boundary=none :
+any : /./ boundary=none :
+body.block : /[^\s\S]/ boundary=none :

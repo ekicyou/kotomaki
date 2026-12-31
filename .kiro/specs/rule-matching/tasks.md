@@ -42,7 +42,7 @@
   - _Requirements: 3.3, 3.4_
 
 - [ ] 3. 組み込みの定義
-- [ ] 3.1 21 個の定義の文と、Rust の処理を引く入口を作る
+- [x] 3.1 21 個の定義の文と、Rust の処理を引く入口を作る
   - この spec の12個、`rule-effects` の8個、`rule-context` の1個を、設計のとおり3つのファイルに分けて書き、つなげて読む。後の2つには仮の中身だけを書く
   - 名前から Rust の処理を引く入口を作り、`rule-effects` と `rule-context` の処理のファイルもつなぐ。`bracket` と `body.block` の処理もつなぎ、3つのファイルとも、今は何も返さない
   - 完了の状態：読んだ報告が空で、組み込みの名前の一覧の 21 個がすべてあり、`RuleSet::load` に渡した一覧ですべて評価できる。名前ごとに、自分の名前を参照して定義し直しても誤りにならないことを、単体テストで確かめられる
@@ -280,3 +280,4 @@
 - 2.2: `MarkedChars`（`assign`・`iter`）と `Stream`（`new`・`text`・`unit_at`）。1つの表をすべての `Folds` で共有できる。番号のない印付きの文字の2つ目が、割り当てた番号と同じ文字になることがあるので、固定の文字列と正規表現の走査は、始まりと終わりの両方で `unit_at` が `None` の一致を必ず捨てる。文字クラスは U+10FFFF だけに一致させず、次の1文字と組で一致させる。
 - 2.2: 定義に現れる印付きの文字が 65,534 種類を超えると `assign` が panic する。`Matcher::new` の説明に書く（7.1）。
 - 2.3: `Stream::new(units, folds, long_vowel, marked)`。まとめた文字の直後の `unit_at` は `ー` の次の番号を返す。`is_final_long_vowel(units, at, folds)` と `continues_kana_run(units.base(at), folds)` を 4.4 で使う。
+- 3.1: `builtin/mod.rs` の `allow(dead_code)` は 7.3 で外す。文字クラスの表の端の文字は 4.7 で確かめる。
