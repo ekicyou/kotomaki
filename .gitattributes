@@ -3,3 +3,6 @@
 
 # 本文の読み込みのテストの入力は、BOM と改行の違いも確かめるので、バイト列のまま扱う。
 /crates/kotomaki-core/tests/body/golden/*.md -text
+
+# 青空文庫の元のファイルは、配られたバイト列（Shift_JIS・CRLF）のまま持つ。
+/corpus/source/*.txt -text

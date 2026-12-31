@@ -2,9 +2,9 @@
 
 言巻（ことまき）は、git で管理できるテキストに注釈とスタイル（CSS）を合成して組む、日本語組版システムです。
 
-**開発中です。組版の出力は、まだできません。** 今あるのは、本文の並びと効く注釈・CSS の一覧（`kotomaki list`）と、原稿の検査（`kotomaki check`）です。crates.io の 0.0.3 までの版には、このコマンドがありません。
+**開発中です。組版の出力は、まだできません。** 今あるのは、本文の並びと効く注釈・CSS の一覧（`kotomaki list`）、原稿の検査（`kotomaki check`）、青空文庫のテキストの取り込み（`kotomaki import`）です。crates.io の 0.0.3 までの版には、このコマンドがありません。
 
-Kotomaki is a Japanese typesetting system that composes plain text with annotation rules and CSS. It is under development and cannot typeset yet. It can list and check the files of a manuscript project; releases up to 0.0.3 do not include these commands.
+Kotomaki is a Japanese typesetting system that composes plain text with annotation rules and CSS. It is under development and cannot typeset yet. It can list and check the files of a manuscript project and import Aozora Bunko texts; releases up to 0.0.3 do not include these commands.
 
 ## 目指すもの
 

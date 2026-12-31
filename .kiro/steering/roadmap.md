@@ -67,10 +67,10 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 
 | 版 | 目標 | spec（並びは依存の順） |
 |---|---|---|
-| **v0.1.0** | 本文＋注釈＋CSS から HTML を出力する CLI（要件定義の段階1の 1 と 2） | `rule-matching`・`aozora-import` → `rule-context`・`rule-effects` → `html-output`・`match-snapshot`＝**6 本**（完了：`project-layout`・`document-model`・`rule-language`） |
+| **v0.1.0** | 本文＋注釈＋CSS から HTML を出力する CLI（要件定義の段階1の 1 と 2） | `rule-matching` → `rule-context`・`rule-effects` → `html-output`・`match-snapshot`＝**5 本**（完了：`project-layout`・`document-model`・`rule-language`・`aozora-import`） |
 | **v0.2.0** | VS Code で注釈を確かめながら書ける（エディタの段階0） | `incremental-engine` → `lsp-server`＝**2 本** |
 
-- **数**: 6＋2 ＝ **8**（ほかに完了 3）。
+- **数**: 5＋2 ＝ **7**（ほかに完了 4）。
 
 ## 完了サマリ
 
@@ -79,6 +79,7 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 | C1 | 2026-12-25 | `project-layout`（PR #13） | `kotomaki.toml`、本文の並び、フォルダの継承、報告の形式と、CLI の `list`・`check` |
 | C1 | 2026-12-26 | `document-model`（PR #15） | 共通モデル、論理テキストと元の位置の対応、Markdown の読み込み（技術文書と小説）、本文のリンター |
 | C2 | 2026-12-31 | `rule-language`（PR #17） | 注釈ファイルの文法と仕様書、読み取り、重ね合わせ、正規化した書き出しと、CLI の `check`・`list` への反映 |
+| C3 | 2026-12-31 | `aozora-import`（PR #19） | 青空文庫のテキストの取り込み（CLI の `import`）、注記の対応表、著作権の切れた7作品のコーパス |
 
 ## ウェーブ編成（着手順の基準・2026-12-31 棚卸3）
 
@@ -91,16 +92,15 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 
 | Wave | ユニット（並べた順） | 開始コマンド | 編成根拠 |
 |---|---|---|---|
-| **C3**（2 本・**Opus** 2） | ① `rule-matching`（v0.1.0） ∥ ② `aozora-import`（v0.1.0） | `/kiro-start` | 重なるソースのファイルはない。①は `crates/kotomaki-rules/` の新しいフォルダと `doc/言巻_注釈ルール文法.md` を触り、`crates/kotomaki/` は触らない。②は取り込みの新しいフォルダ（`crates/kotomaki/src/` の中か新しい crate）、`cli.rs`・`main.rs`、コーパス、`doc/言巻_本文要件.md`・`doc/プロジェクトの構成とCLI.md` を触り、`crates/kotomaki-rules/` と `crates/kotomaki-core/` は触らない。`Cargo.lock` は両方が触るので、次のウェーブが待つ①の実装を先にする |
+| **C3**（2 本・**Opus** 2） | ① `rule-matching`（v0.1.0） ∥ ② `aozora-import`（v0.1.0・✅ 完了） | `/kiro-start` | 重なるソースのファイルはない。①は `crates/kotomaki-rules/` の新しいフォルダと `doc/言巻_注釈ルール文法.md` を触り、`crates/kotomaki/` は触らない。②は `crates/kotomaki/src/import/`（新規）、`cli.rs`・`main.rs`、コーパス、`doc/言巻_本文要件.md`・`doc/プロジェクトの構成とCLI.md` を触り、`crates/kotomaki-rules/` は触らない。②は依存を足さず `Cargo.lock` を変えなかったので、2本を並行して実装した |
 
-**C3 の開始コマンド**（2本とも Opus）:
+**C3 の開始コマンド**（残り1本・Opus）:
 
 ```
-Wave C3 2本（v0.1.0 2本＋割り込み 0本）
+Wave C3 残り1本（v0.1.0 1本＋割り込み 0本）
 【本来の次の版 v0.1.0】
 Opus
 /kiro-start rule-matching
-/kiro-start aozora-import
 ```
 
 ### その先のウェーブ（2026-12-31 の見込み）
@@ -110,7 +110,7 @@ Opus
 | ウェーブ | spec | 入る条件 | 要件定義 |
 |---|---|---|---|
 | C4 | `rule-context`・`rule-effects` | `rule-matching` が `main` に入った後。2本とも `crates/kotomaki-rules/` を触るので、`rule-matching` の設計がそれぞれのフォルダと組み込みの定義のファイルを分けていることを確かめる | Opus |
-| C5 | `html-output`・`match-snapshot` | `rule-context`・`rule-effects`・`aozora-import` が `main` に入った後 | Opus |
+| C5 | `html-output`・`match-snapshot` | `rule-context`・`rule-effects` が `main` に入った後 | Opus |
 | C6 | v0.1.0 のリリース | v0.1.0 の spec が 0 本になり、「覚え書き」の Windows のテストが済んだ後 | − |
 
 ```
@@ -137,27 +137,27 @@ Wave C6（見込み）リリース（v0.1.0 の spec は 0 本）
 
 ### クラウドでは進めない spec
 
-なし。残りの8本とも、文書づくりも実装も Linux で進められる。
+なし。残りの7本とも、文書づくりも実装も Linux で進められる。
 
 ### 直列の列
 
 - `crates/kotomaki-rules/`: `rule-language`（完了） → `rule-matching` → `rule-context`・`rule-effects`（フォルダを分けて並行） → `match-snapshot` → `incremental-engine`
 - `crates/kotomaki-core/`: `project-layout`（`report/`・`project/`・完了） → `document-model`（`model/`・`markdown/`・`lint/`・完了） → `incremental-engine`
-- `crates/kotomaki/`（CLI）: `aozora-import` → `rule-effects` → `html-output`・`match-snapshot`。どの spec も、受け持つフォルダに検査やコマンドを足し、登録の行だけが重なる。後から実装する側が `main` を取り込んで登録を足す
+- `crates/kotomaki/`（CLI）: `aozora-import`（`import/`・完了） → `rule-effects` → `html-output`・`match-snapshot`。どの spec も、受け持つフォルダに検査やコマンドを足し、登録の行だけが重なる。後から実装する側が `main` を取り込んで登録を足す
 
-## spec 台帳（brief を持つ 8 本と、完了 3 本）
+## spec 台帳（brief を持つ 7 本と、完了 4 本）
 
 | spec | 段 | 何をするか | 規模 | 並び | 前提（先に着地） | Fable |
 |---|---|---|---|---|---|---|
 | `completed/document-model` | ✅ 完了 | 本文を共通モデルと論理テキストにし、元の位置に戻せるようにする | L（30） | − | − | − |
 | `completed/project-layout` | ✅ 完了 | 原稿のファイルの並べ方とフォルダの継承を決め、CLI の土台を作る | M（21） | − | − | − |
 | `completed/rule-language` | ✅ 完了 | 注釈ファイルの文法、定義し直し、重ね方、正規化した書き出しを決める | L（29） | − | − | − |
+| `completed/aozora-import` | ✅ 完了 | 青空文庫形式を本文と注釈に分けて取り込み、検証用のコーパスを作る | M（28） | − | − | − |
 | `rule-matching` | 優先・区分 A | 段落の中で注釈ルールを照合し、情報と指示の付いた領域を作る | L（26〜30） | 先頭 | − | − |
-| `aozora-import` | 優先・区分 A | 青空文庫形式を本文と注釈に分けて取り込み、検証用のコーパスを作る | M（20〜25） | 先頭（`rule-matching` と並行） | − | − |
 | `rule-effects` | 優先・区分 A | 領域の情報と指示をまとめて最終的な値を決め、衝突を報告し、禁則の定義を持つ | M（16〜20） | `rule-matching` の後（`rule-context` と並行） | `rule-matching` | − |
 | `rule-context` | 優先・区分 A | 何回目の出現か、会話文、文節の境界、個別の上書きを条件にする | M（20〜24） | `rule-matching` の後 | `rule-matching` | − |
 | `html-output` | 優先・区分 A | 本文と注釈と CSS から HTML を出力し、スタイルを検査する | L（22〜26） | `rule-effects` の後（`match-snapshot` と並行） | `rule-effects` | − |
-| `match-snapshot` | 優先・区分 A | 一致結果をスナップショットにし、変化を PR の diff で見せる | M（12〜16） | `rule-context`・`rule-effects`・`aozora-import` の後 | `rule-context`・`rule-effects`・`aozora-import` | − |
+| `match-snapshot` | 優先・区分 A | 一致結果をスナップショットにし、変化を PR の diff で見せる | M（12〜16） | `rule-context` と `rule-effects` の後 | `rule-context`・`rule-effects` | − |
 | `incremental-engine` | 優先・区分 A | 編集した段落と、影響を受けた段落だけを評価し直す | M（18〜22） | `rule-context` と `rule-effects` の後 | `rule-context`・`rule-effects` | − |
 | `lsp-server` | 優先・区分 A | VS Code で、注釈の色分け・ルビの読み・警告を見られるようにする | M（18〜22） | `match-snapshot` と `incremental-engine` の後 | `match-snapshot`・`incremental-engine` | − |
 
@@ -174,7 +174,7 @@ Wave C6（見込み）リリース（v0.1.0 の spec は 0 本）
 ## 覚え書き
 
 - `focus.md` はまだない。件数と優先順位は「版の段」と「spec 台帳」で分かるので、必要になるまで作らない。
-- `document-model` と `rule-language` のテストは、Windows ではまだ動かしていない。最後に `test-windows` が成功したのは、`project-layout` が入った `60456a2`（2026-12-25）である。`/release 0.1.0` の前に、GitHub Actions の `crates.io` を `publish` をオフにして1回動かす。
+- `aozora-import` までのテストは、Windows でも成功した（2026-12-31、GitHub Actions の `test-windows`）。`/release 0.1.0` の前に、その後に入った spec のテストを、`crates.io` を `publish` をオフにして1回動かして確かめる。
 - 括弧の入れ子が上限の 250 段ある注釈の行を読むと、デバッグビルドはスタックを約 900 KB 使う。Windows の主スレッドは 1 MB なので、実機で確かめる。リリースビルドは 256 KB 以下で足りる。
 
 ## 直接修正候補
@@ -197,7 +197,7 @@ Wave C6（見込み）リリース（v0.1.0 の spec は 0 本）
 - [x] rule-language -- 注釈ファイルの文法、定義し直し、include、重ね方、正規化した書き出し。Dependencies: document-model, project-layout
 - [ ] rule-matching -- 段落内の照合、正規化、領域、組み込みの定義。Dependencies: rule-language
 - [ ] rule-effects -- 情報の参照、属性の合成、衝突の報告、本文の属性、禁則の定義。Dependencies: rule-matching
-- [ ] aozora-import -- 青空文庫形式を本文と注釈に分ける取り込みと、検証用のコーパス。Dependencies: rule-language
+- [x] aozora-import -- 青空文庫形式を本文と注釈に分ける取り込みと、検証用のコーパス。Dependencies: rule-language
 - [ ] rule-context -- 段落をまたぐ条件、会話文、文節の境界、引用＋文脈による個別の上書き。Dependencies: rule-matching
 - [ ] html-output -- 本文＋注釈＋CSS から HTML＋CSS を出力する CLI、CSS の継承、スタイルのリンター。Dependencies: rule-effects
 - [ ] match-snapshot -- 一致結果のスナップショット、出どころの追跡、ルールの検証報告、コーパスでのゴールデンテスト。Dependencies: rule-context, rule-effects, aozora-import
