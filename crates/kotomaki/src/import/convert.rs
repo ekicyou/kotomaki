@@ -85,11 +85,17 @@ struct Info {
 
 /// 開いている範囲。
 struct Span {
+    /// 段落の範囲か。
+    block: bool,
     key: PairKey,
     /// 範囲の始まりの、段落の中の文字の番号。段落は `note` と同じ。
     start: usize,
+    /// 始まりの行の、開始の注記の前に文字があるか。
+    after_text: bool,
     /// 付ける指定。見出しでは空。
     styles: Vec<Style>,
+    /// 別の字下げが始まって、この範囲の字下げだけが終わる、段落の番号と文字の番号。
+    indent_end: Option<(usize, usize)>,
     /// 閉じて変換できなかったときに残す、開始の注記。
     note: Info,
 }
@@ -126,11 +132,19 @@ fn text_of(cells: &[Cell]) -> String {
     cells.iter().map(|cell| cell.c).collect()
 }
 
+fn text_in(text: &str, chars: Range<usize>) -> String {
+    text.chars().skip(chars.start).take(chars.len()).collect()
+}
+
 /// 前後の空白を除いた段落の文字が、すべて `chars` にあるか。
 fn is_whole_range(text: &str, chars: Range<usize>) -> bool {
     !text.trim().is_empty()
         && text.chars().take(chars.start).all(char::is_whitespace)
         && text.chars().skip(chars.end).all(char::is_whitespace)
+}
+
+fn is_indent(style: &Style) -> bool {
+    matches!(style, Style::Indent { .. })
 }
 
 /// 1つの注記に並ぶ指定をまとめた、定義名の種類と注釈内容。
@@ -383,26 +397,42 @@ impl<'a> Converter<'a> {
             }
             EventKind::Note(
                 Note::Apply {
-                    form: Form::Open, ..
+                    form: Form::Open | Form::OpenBlock,
+                    ..
                 }
                 | Note::Heading {
-                    form: Form::Open, ..
+                    form: Form::Open | Form::OpenBlock,
+                    ..
                 }
-                | Note::Close { block: false, .. },
+                | Note::Close { .. },
             ) if event.in_reading => {
                 warning = Some((NO_TARGET, "ルビの読みの中では、本文の範囲を囲めません"));
             }
             EventKind::Note(Note::Apply {
-                form: Form::Open,
+                form: form @ (Form::Open | Form::OpenBlock),
                 styles,
-            }) => opened = Some((styles[0].key(), styles.clone())),
+            }) => {
+                let block = *form == Form::OpenBlock;
+                let key = styles[0].key();
+                if let Some(indent) = styles.iter().find(|style| is_indent(style)) {
+                    self.end_indent(indent.key(), row, event.at);
+                }
+                opened = Some((block, key, styles.clone()));
+            }
             EventKind::Note(Note::Heading {
-                form: Form::Open,
+                form: form @ (Form::Open | Form::OpenBlock),
                 level,
-            }) => opened = Some((PairKey::Heading(*level), Vec::new())),
-            EventKind::Note(Note::Close { block: false, key }) => {
-                warning = self.close(*key, row.paragraph, event.at.min(row.cells.len()));
+            }) => {
+                let block = *form == Form::OpenBlock;
+                opened = Some((block, PairKey::Heading(*level), Vec::new()));
+            }
+            EventKind::Note(Note::Close { block, key }) => {
+                warning = match self.take_span(*block, *key) {
+                    Some(span) => self.close(span, row, event.at),
+                    None => Some((UNPAIRED_NOTE, "対応する開始の注記がありません")),
+                };
                 if warning.is_none() {
+                    self.work.counts.converted += 1;
                     return;
                 }
             }
@@ -465,33 +495,60 @@ impl<'a> Converter<'a> {
             warning,
         };
         match opened {
-            Some((key, styles)) => self.spans.push(Span {
-                key,
-                start: event.at.min(row.cells.len()),
-                styles,
-                note,
-            }),
+            Some((block, key, styles)) => {
+                let start = event.at.min(row.cells.len());
+                self.spans.push(Span {
+                    block,
+                    key,
+                    start,
+                    after_text: !is_blank(&text_of(&row.cells[..start])),
+                    styles,
+                    indent_end: None,
+                    note,
+                });
+            }
             None => self.infos.push(note),
         }
     }
 
-    /// 最後に開いた同じ鍵の範囲を、`paragraph` の `end` の手前で閉じ、指定か見出しにする。
+    /// 最後に開いた、形と鍵が同じ範囲を取り出す。
+    fn take_span(&mut self, block: bool, key: PairKey) -> Option<Span> {
+        let index = self
+            .spans
+            .iter()
+            .rposition(|span| span.block == block && span.key == key)?;
+        Some(self.spans.remove(index))
+    }
+
+    /// 開いている字下げを `row` の `at` の手前で終わらせる。`key` は字下げの鍵。
+    /// 字下げがほかの指定の後ろに並ぶ範囲では、字下げだけを終わらせる。
+    fn end_indent(&mut self, key: PairKey, row: &Row, at: usize) {
+        if let Some(span) = self.take_span(true, key) {
+            self.close(span, row, at);
+        }
+        for span in &mut self.spans {
+            if span.styles.iter().any(is_indent) {
+                span.indent_end
+                    .get_or_insert((row.paragraph, at.min(row.cells.len())));
+            }
+        }
+    }
+
+    /// 範囲を `row` の `at` の手前で閉じて、指定か見出しにし、開始の注記を数える。
     /// できないときは、開始の注記を情報に回して、終了の注記にも当てはまる警告を返す。
-    fn close(
-        &mut self,
-        key: PairKey,
-        paragraph: usize,
-        end: usize,
-    ) -> Option<(Kind, &'static str)> {
-        let Some(index) = self.spans.iter().rposition(|span| span.key == key) else {
-            return Some((UNPAIRED_NOTE, "対応する開始の注記がありません"));
-        };
-        let span = self.spans.remove(index);
-        let first = span.note.paragraph;
+    fn close(&mut self, mut span: Span, row: &Row, at: usize) -> Option<(Kind, &'static str)> {
+        let paragraph = row.paragraph;
+        let end = at.min(row.cells.len());
+        let in_line = span.note.source.start >= row.start
+            && (span.after_text || !is_blank(&text_of(&row.cells[end..])));
+        let whole = span.block && !in_line;
+        let opened = span.note.paragraph;
+        // 段落の全体に付ける範囲は、開始の注記の前に文字があれば、次の行から始まる。
+        let first = opened + usize::from(whole && span.after_text);
         let paragraphs = &mut self.work.paragraphs;
         let mut pieces = (first..=paragraph)
             .map(|index| {
-                let start = if index == first { span.start } else { 0 };
+                let start = if index == opened { span.start } else { 0 };
                 let end = if index == paragraph {
                     end
                 } else {
@@ -499,22 +556,51 @@ impl<'a> Converter<'a> {
                 };
                 (index, start..end)
             })
-            .filter(|(_, chars)| !chars.is_empty());
-        let warning = match (pieces.next(), key) {
+            .filter(|(index, chars)| {
+                !chars.is_empty()
+                    && !(whole && is_blank(&text_in(&paragraphs[*index].text, chars.clone())))
+            });
+        let warning = match (pieces.next(), span.key) {
+            (None, _) if span.block => Some((NO_TARGET, "範囲の中に、付ける段落がありません")),
             (None, _) => Some((NO_TARGET, "開始と終了の注記のあいだに文字がありません")),
             (Some(piece), PairKey::Style(_)) => {
                 let (kind, items) = combine(&span.styles);
-                let marks = std::iter::once(piece)
-                    .chain(pieces)
-                    .map(|(paragraph, chars)| Mark {
-                        source: span.note.source.start,
-                        paragraph,
-                        chars,
-                        whole: false,
-                        kind,
-                        items: items.clone(),
-                    });
-                self.work.marks.extend(marks);
+                let mut rest = Vec::new();
+                if span.indent_end.is_some() {
+                    span.styles.retain(|style| !is_indent(style));
+                    rest = combine(&span.styles).1;
+                }
+                for (paragraph, mut chars) in std::iter::once(piece).chain(pieces) {
+                    let text = &paragraphs[paragraph].text;
+                    if whole {
+                        chars = 0..text.chars().count();
+                    }
+                    let indented = match span.indent_end {
+                        Some((_, at)) if !whole => at,
+                        Some((last, at))
+                            if paragraph > last
+                                || paragraph == last && is_blank(&text_in(text, 0..at)) =>
+                        {
+                            chars.start
+                        }
+                        _ => chars.end,
+                    };
+                    for (chars, items) in [
+                        (chars.start..indented, &items),
+                        (indented..chars.end, &rest),
+                    ] {
+                        if !chars.is_empty() {
+                            self.work.marks.push(Mark {
+                                source: span.note.source.start,
+                                paragraph,
+                                chars,
+                                whole,
+                                kind,
+                                items: items.clone(),
+                            });
+                        }
+                    }
+                }
                 None
             }
             (Some((index, chars)), PairKey::Heading(level)) => {
@@ -539,7 +625,7 @@ impl<'a> Converter<'a> {
                 ..span.note
             });
         } else {
-            self.work.counts.converted += 2;
+            self.work.counts.converted += 1;
         }
         warning
     }
@@ -722,7 +808,7 @@ mod tests {
             ("甲《》、《よみ》", [0, 2, 0]),
             (
                 "［＃改丁］\n　甲《よみ》※［＃U+5516］\n\n　\n［＃ここから２字下げ］\n乙［＃「乙」に傍点］《おつ\n［＃ここで字下げ終わり］\n",
-                [3, 3, 1],
+                [5, 1, 1],
             ),
         ] {
             check_counts(text, expected);
@@ -1662,6 +1748,441 @@ mod tests {
         let codes: Vec<_> = work.reports.iter().map(|report| report.code).collect();
         assert_eq!(codes, [NO_TARGET.code; 2]);
         check_counts(text, [1, 2, 0]);
+    }
+
+    /// `expected` は、注記ごとの、付ける段落の番号とクラス。警告がないことも確かめる。
+    #[track_caller]
+    fn check_blocks(text: &str, converted: usize, expected: &[(&[usize], &[&str])]) -> Work {
+        let work = convert_text(text);
+        let marks: Vec<_> = work
+            .marks
+            .iter()
+            .map(|mark| {
+                let len = work.paragraphs[mark.paragraph].text.chars().count();
+                assert!(mark.whole, "{text}: {mark:?}");
+                assert_eq!(mark.chars, 0..len, "{text}");
+                (mark.paragraph, mark.items.clone())
+            })
+            .collect();
+        let expected: Vec<_> = expected
+            .iter()
+            .flat_map(|(paragraphs, classes)| {
+                let item = ContentItem::Instruction {
+                    instruction: class(classes),
+                    target: None,
+                };
+                paragraphs.iter().map(move |&p| (p, vec![item.clone()]))
+            })
+            .collect();
+        assert_eq!(marks, expected, "{text}");
+        check_reports(&work, &[]);
+        check_counts(text, [converted, 0, 0]);
+        work
+    }
+
+    #[test]
+    fn a_block_is_attached_to_each_whole_paragraph_in_it() {
+        let work = check_blocks(
+            "甲\n［＃ここから２字下げ］\n乙乙\n\n　丙\n［＃ここで字下げ終わり］\n丁",
+            2,
+            &[(&[1, 2], &["aozora-indent-2"])],
+        );
+        assert!(work.marks.iter().all(|mark| mark.kind == "indent"));
+        for (note, close, name, kind) in [
+            (
+                "１字下げ、折り返して３字下げ",
+                "字下げ",
+                "aozora-indent-1-3",
+                "indent",
+            ),
+            (
+                "改行天付き、折り返して１字下げ",
+                "字下げ",
+                "aozora-indent-0-1",
+                "indent",
+            ),
+            ("地付き", "地付き", "aozora-bottom-0", "bottom"),
+            ("地から３字上げ", "字上げ", "aozora-bottom-3", "bottom"),
+            ("２０字詰め", "字詰め", "aozora-width-20", "style"),
+            (
+                "２段階小さな文字",
+                "小さな文字",
+                "aozora-smaller-2",
+                "style",
+            ),
+            ("太字", "太字", "aozora-bold", "style"),
+        ] {
+            let work = check_blocks(
+                &format!("［＃ここから{note}］\n甲\n乙\n［＃ここで{close}終わり］\n丙"),
+                2,
+                &[(&[0, 1], &[name])],
+            );
+            assert!(work.marks.iter().all(|mark| mark.kind == kind), "{note}");
+        }
+    }
+
+    #[test]
+    fn a_block_covers_a_line_when_the_open_note_is_before_its_text_or_the_close_note_after_it() {
+        let (open, close) = ("［＃ここから２字下げ］", "［＃ここで字下げ終わり］");
+        for (text, paragraphs) in [
+            (format!("{open}甲\n乙\n{close}丙"), &[0, 1][..]),
+            (format!("　{open}甲\n乙\n　{close}丙"), &[0, 1]),
+            (format!("甲{open}\n乙\n丙{close}\n丁"), &[1, 2]),
+            (format!("甲{open}乙\n丙{close}丁"), &[1]),
+            // 開始の注記だけの行の次の行で閉じても、1行の中で閉じる形ではない。
+            (format!("{open}\n甲{close}乙"), &[0]),
+            (format!("{open}甲{close}"), &[0]),
+            (format!("　{open}甲{close}　\n乙"), &[0]),
+        ] {
+            check_blocks(&text, 2, &[(paragraphs, &["aozora-indent-2"])]);
+        }
+    }
+
+    #[test]
+    fn a_block_closed_beside_other_text_in_its_line_is_attached_to_the_text_between() {
+        let (open, close) = ("［＃ここから横組み］", "［＃ここで横組み終わり］");
+        for (text, chars) in [
+            (format!("詩{open}甲乙{close}を"), 1..3),
+            (format!("詩{open}甲乙{close}"), 1..3),
+            (format!("{open}甲乙{close}を"), 0..2),
+        ] {
+            let work = check_marks(&text, &[(0, chars, "style")]);
+            assert_eq!(
+                work.marks[0].items,
+                Style::Class("aozora-horizontal").items()
+            );
+            check_reports(&work, &[]);
+            check_counts(&text, [2, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn an_indent_block_ends_where_another_indent_block_starts() {
+        check_blocks(
+            "［＃ここから２字下げ］\n甲\n乙\n［＃ここから４字下げ、折り返して５字下げ］\n丙\n［＃ここから１字下げ］丁\n［＃ここで字下げ終わり］\n戊",
+            4,
+            &[
+                (&[0, 1], &["aozora-indent-2"]),
+                (&[2], &["aozora-indent-4-5"]),
+                (&[3], &["aozora-indent-1"]),
+            ],
+        );
+        // 前に文字があれば、その行は前の字下げに入る。
+        check_blocks(
+            "［＃ここから２字下げ］\n甲［＃ここから４字下げ］\n乙\n［＃ここで字下げ終わり］",
+            3,
+            &[(&[0], &["aozora-indent-2"]), (&[1], &["aozora-indent-4"])],
+        );
+        // 終わらせた字下げは、後の終了の注記で閉じない。
+        let work = convert_text(
+            "［＃ここから２字下げ］\n甲\n［＃ここから４字下げ］\n乙\n［＃ここで字下げ終わり］\n丙\n［＃ここで字下げ終わり］",
+        );
+        let [report] = &work.reports[..] else {
+            panic!("{:?}", work.reports);
+        };
+        assert_eq!(report.code, UNPAIRED_NOTE.code);
+        assert_eq!(report.range.unwrap().start.line, 7);
+        assert_eq!(work.counts.converted, 3);
+        assert_eq!(work.marks.iter().filter(|mark| mark.whole).count(), 2);
+    }
+
+    #[test]
+    fn an_indent_block_that_ends_without_a_paragraph_has_no_target() {
+        let work = convert_text(
+            "甲\n［＃ここから２字下げ］\n［＃ここから４字下げ］\n乙\n［＃ここで字下げ終わり］",
+        );
+        check_reports(
+            &work,
+            &[(
+                NO_TARGET,
+                "［＃ここから２字下げ］",
+                "範囲の中に、付ける段落がありません",
+                2,
+                1..12,
+            )],
+        );
+        let marks: Vec<_> = work
+            .marks
+            .iter()
+            .map(|mark| (mark.paragraph, mark.whole, mark.kind))
+            .collect();
+        assert_eq!(marks, [(1, false, "note"), (1, true, "indent")]);
+        assert_eq!(work.counts.converted, 2);
+        assert_eq!(work.counts.kept_as_info, 1);
+    }
+
+    #[test]
+    fn blocks_of_different_kinds_do_not_close_each_other() {
+        check_blocks(
+            "［＃ここから罫囲み］\n甲\n［＃ここから２字下げ］\n乙\n［＃ここから３字下げ］\n丙\n［＃ここで字下げ終わり］\n丁\n［＃ここで罫囲み終わり］",
+            5,
+            &[
+                (&[0, 1, 2, 3], &["aozora-box"]),
+                (&[1], &["aozora-indent-2"]),
+                (&[2], &["aozora-indent-3"]),
+            ],
+        );
+        check_blocks(
+            "［＃ここから２字下げ］\n甲\n［＃ここから地付き］\n乙\n［＃ここから２０字詰め］\n丙\n［＃ここで字下げ終わり］\n丁\n［＃ここで地付き終わり］\n［＃ここで字詰め終わり］",
+            6,
+            &[
+                (&[0, 1, 2], &["aozora-indent-2"]),
+                (&[1, 2, 3], &["aozora-bottom-0"]),
+                (&[2, 3], &["aozora-width-20"]),
+            ],
+        );
+    }
+
+    #[test]
+    fn styles_listed_in_a_block_are_closed_by_the_first_one() {
+        let text = "［＃ここから４字下げ、横書き、中央揃え、罫囲み］\n甲\n乙\n";
+        let names: &[&str] = &[
+            "aozora-indent-4",
+            "aozora-horizontal",
+            "aozora-center",
+            "aozora-box",
+        ];
+        let work = check_blocks(
+            &format!("{text}［＃ここで字下げ終わり］"),
+            2,
+            &[(&[0, 1], names)],
+        );
+        assert!(work.marks.iter().all(|mark| mark.kind == "indent"));
+        check_blocks(
+            &format!("{text}［＃ここから２字下げ］\n丙\n［＃ここで字下げ終わり］"),
+            3,
+            &[(&[0, 1], names), (&[2], &["aozora-indent-2"])],
+        );
+    }
+
+    #[test]
+    fn an_indent_listed_after_another_style_ends_alone_where_another_indent_starts() {
+        let (open, close) = ("［＃ここから罫囲み、４字下げ］", "［＃ここで罫囲み終わり］");
+        let both: &[&str] = &["aozora-box", "aozora-indent-4"];
+        check_blocks(
+            &format!(
+                "{open}\n甲\n［＃ここから２字下げ］\n乙\n［＃ここで字下げ終わり］\n丙\n［＃ここから３字下げ］\n丁\n［＃ここで字下げ終わり］\n{close}"
+            ),
+            6,
+            &[
+                (&[0], both),
+                (&[1, 2, 3], &["aozora-box"]),
+                (&[1], &["aozora-indent-2"]),
+                (&[3], &["aozora-indent-3"]),
+            ],
+        );
+        // 前に文字があれば、その行は前の字下げに入る。
+        check_blocks(
+            &format!("{open}\n甲［＃ここから２字下げ］\n乙\n［＃ここで字下げ終わり］\n{close}"),
+            4,
+            &[
+                (&[0], both),
+                (&[1], &["aozora-box"]),
+                (&[1], &["aozora-indent-2"]),
+            ],
+        );
+        check_blocks(
+            &format!("{open}［＃ここから２字下げ］甲\n［＃ここで字下げ終わり］\n{close}"),
+            4,
+            &[(&[0], &["aozora-box"]), (&[0], &["aozora-indent-2"])],
+        );
+    }
+
+    #[test]
+    fn an_indent_listed_after_another_style_ends_the_indent_before_it() {
+        let work = convert_text(
+            "［＃ここから２字下げ］\n甲\n［＃ここから罫囲み、４字下げ］\n乙\n［＃ここで罫囲み終わり］\n［＃ここで字下げ終わり］",
+        );
+        let whole: Vec<_> = work
+            .marks
+            .iter()
+            .filter(|mark| mark.whole)
+            .map(|mark| (mark.paragraph, mark.items.clone()))
+            .collect();
+        let item = |names| ContentItem::Instruction {
+            instruction: class(names),
+            target: None,
+        };
+        assert_eq!(
+            whole,
+            [
+                (0, vec![item(&["aozora-indent-2"])]),
+                (1, vec![item(&["aozora-box", "aozora-indent-4"])]),
+            ]
+        );
+        check_reports(
+            &work,
+            &[(
+                UNPAIRED_NOTE,
+                "［＃ここで字下げ終わり］",
+                "対応する開始の注記がありません",
+                6,
+                1..13,
+            )],
+        );
+        assert_eq!(work.counts.converted, 3);
+        assert_eq!(work.counts.kept_as_info, 1);
+    }
+
+    #[test]
+    fn an_indent_switched_in_an_unclosed_block_leaves_only_the_closed_one() {
+        let work = convert_text(
+            "［＃ここから罫囲み、４字下げ］\n甲\n［＃ここから２字下げ］\n乙\n［＃ここで字下げ終わり］",
+        );
+        let marks: Vec<_> = work
+            .marks
+            .iter()
+            .map(|mark| (mark.paragraph, mark.kind))
+            .collect();
+        assert_eq!(marks, [(0, "note"), (1, "indent")]);
+        let codes: Vec<_> = work.reports.iter().map(|report| report.code).collect();
+        assert_eq!(codes, [UNPAIRED_NOTE.code]);
+    }
+
+    #[test]
+    fn an_indent_switched_inside_a_line_ends_at_the_note() {
+        let (open, close) = ("［＃ここから罫囲み、４字下げ］", "［＃ここで罫囲み終わり］");
+        let (inner, inner_close) = ("［＃ここから２字下げ］", "［＃ここで字下げ終わり］");
+        let both: &[&str] = &["aozora-box", "aozora-indent-4"];
+        for (text, expected) in [
+            (
+                format!("詩{open}甲{inner}乙{inner_close}丙{close}を"),
+                &[
+                    (1..2, both),
+                    (2..4, &["aozora-box"]),
+                    (2..3, &["aozora-indent-2"]),
+                ][..],
+            ),
+            (
+                format!("詩{open}{inner}乙{inner_close}丙{close}を"),
+                &[(1..3, &["aozora-box"]), (1..2, &["aozora-indent-2"])],
+            ),
+        ] {
+            let work = convert_text(&text);
+            let marks: Vec<_> = work
+                .marks
+                .iter()
+                .map(|mark| (mark.chars.clone(), mark.whole, mark.items.clone()))
+                .collect();
+            let expected: Vec<_> = expected
+                .iter()
+                .map(|(chars, names)| {
+                    let item = ContentItem::Instruction {
+                        instruction: class(names),
+                        target: None,
+                    };
+                    (chars.clone(), false, vec![item])
+                })
+                .collect();
+            assert_eq!(marks, expected, "{text}");
+            check_reports(&work, &[]);
+            check_counts(&text, [4, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn blocks_and_text_ranges_are_not_paired() {
+        for (open, close) in [
+            ("［＃ここから太字］", "［＃太字終わり］"),
+            ("［＃太字］", "［＃ここで太字終わり］"),
+            ("［＃ここから大見出し］", "［＃大見出し終わり］"),
+            ("［＃ここから太字］", "［＃ここで斜体終わり］"),
+        ] {
+            let work = check_infos(
+                &format!("{open}\n甲乙\n{close}"),
+                &[
+                    (0, 0..1, "aozora_note", open),
+                    (0, 1..2, "aozora_note", close),
+                ],
+            );
+            let codes: Vec<_> = work.reports.iter().map(|report| report.code).collect();
+            assert_eq!(codes, [UNPAIRED_NOTE.code; 2]);
+        }
+    }
+
+    #[test]
+    fn a_block_without_a_paragraph_has_no_target() {
+        let (open, close) = ("［＃ここから太字］", "［＃ここで太字終わり］");
+        for text in [
+            format!("甲\n{open}\n\n{close}"),
+            format!("甲{open}\n{close}乙"),
+            format!("{open}{close}甲"),
+            format!("甲{open}乙\n{close}"),
+        ] {
+            let work = convert_text(&text);
+            assert!(work.marks.iter().all(|mark| mark.kind == "note"), "{text}");
+            let codes: Vec<_> = work.reports.iter().map(|report| report.code).collect();
+            assert_eq!(codes, [NO_TARGET.code; 2], "{text}");
+            check_counts(&text, [0, 2, 0]);
+        }
+        check_infos(&format!("{open}\n{close}"), &[]);
+        check_counts(&format!("{open}\n{close}"), [0, 0, 2]);
+        check_counts(&format!("{open}　{close}"), [0, 0, 2]);
+    }
+
+    #[test]
+    fn a_heading_block_around_one_line_makes_it_a_heading() {
+        for (name, level) in [("大見出し", 1), ("中見出し", 2), ("小見出し", 3)] {
+            let (open, close) = (
+                format!("［＃ここから{name}］"),
+                format!("［＃ここで{name}終わり］"),
+            );
+            for text in [
+                format!("{open}\n\n　甲乙\n{close}\n"),
+                format!("{open}甲{close}"),
+                format!("{open}\n甲{close}"),
+            ] {
+                let work = check_marks(&text, &[]);
+                assert_eq!(work.paragraphs[0].level, level, "{text}");
+                check_reports(&work, &[]);
+                check_counts(&text, [2, 0, 0]);
+            }
+        }
+        let work = check_marks(
+            "甲［＃ここから中見出し］　\n乙\n　［＃ここで中見出し終わり］丙",
+            &[],
+        );
+        let levels: Vec<u8> = work.paragraphs.iter().map(|p| p.level).collect();
+        assert_eq!(levels, [0, 2, 0]);
+    }
+
+    #[test]
+    fn a_heading_block_that_is_not_one_whole_line_is_kept_as_info() {
+        let (open, close) = ("［＃ここから中見出し］", "［＃ここで中見出し終わり］");
+        for (text, kind) in [
+            (format!("{open}\n甲\n乙\n{close}"), UNSUPPORTED_NOTE),
+            (format!("{open}甲\n乙{close}"), UNSUPPORTED_NOTE),
+            (format!("甲{open}乙{close}"), NO_TARGET),
+            (format!("{open}\n甲{close}乙"), NO_TARGET),
+        ] {
+            let work = convert_text(&text);
+            assert!(work.paragraphs.iter().all(|p| p.level == 0), "{text}");
+            let codes: Vec<_> = work.reports.iter().map(|report| report.code).collect();
+            assert_eq!(codes, [kind.code; 2], "{text}");
+            check_counts(&text, [0, 2, 0]);
+        }
+    }
+
+    #[test]
+    fn a_heading_in_a_block_gets_the_block_style() {
+        let work = check_blocks(
+            "［＃ここから２字下げ］\n甲［＃「甲」は中見出し］\n乙\n［＃ここで字下げ終わり］",
+            3,
+            &[(&[0, 1], &["aozora-indent-2"])],
+        );
+        assert_eq!(work.paragraphs[0].level, 2);
+    }
+
+    #[test]
+    fn block_notes_in_a_reading_do_not_open_or_close_a_block() {
+        let text = "［＃ここから２字下げ］\n甲《よ［＃ここから４字下げ］［＃ここで字下げ終わり］》\n乙\n［＃ここで字下げ終わり］";
+        let work = convert_text(text);
+        let whole: Vec<_> = work.marks.iter().filter(|mark| mark.whole).collect();
+        assert_eq!(whole.len(), 2);
+        assert!(whole.iter().all(|mark| mark.source == 0));
+        let codes: Vec<_> = work.reports.iter().map(|report| report.code).collect();
+        assert_eq!(codes, [NO_TARGET.code; 2]);
+        check_counts(text, [3, 2, 0]);
     }
 
     #[test]
