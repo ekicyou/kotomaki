@@ -1,6 +1,14 @@
 //! 本文・front matter・注釈・`kotomaki.toml` の文字列を作る。
 
-use super::convert::Paragraph;
+use std::ops::Range;
+
+use kotomaki_rules::model::{
+    Atom, Condition, Content, ContentItem, Definition, Item, Name, Pattern, Sequence,
+};
+use kotomaki_rules::writer::format_definition;
+
+use super::context::Contexts;
+use super::convert::{Mark, Paragraph};
 use super::parts::FrontMatter;
 
 /// 小説の読み方を指定する `kotomaki.toml` の中身。
@@ -37,6 +45,77 @@ pub(super) fn body(front: &FrontMatter, paragraphs: &[Paragraph]) -> String {
         out.push('\n');
     }
     out
+}
+
+/// 注釈のファイルの中身を作る。`marks` は、元のファイルで注記が現れる順に並ぶ。
+pub(super) fn rules(paragraphs: &[Paragraph], marks: &[Mark]) -> String {
+    let mut text = String::new();
+    let mut starts = Vec::new();
+    let mut end = 0;
+    for paragraph in paragraphs {
+        starts.push(end);
+        text.push_str(&paragraph.text);
+        text.push('\n');
+        end += paragraph.text.chars().count() + 1;
+    }
+    text.pop();
+    let contexts = Contexts::new(&text);
+
+    let mut marks: Vec<&Mark> = marks.iter().collect();
+    marks.sort_by_key(|mark| (mark.paragraph, mark.chars.start));
+    let width = marks.len().to_string().len().max(4);
+    let mut out = String::new();
+    for (index, mark) in marks.into_iter().enumerate() {
+        let name = format!("aozora.{}.{:0width$}", mark.kind, index + 1);
+        let start = starts[mark.paragraph];
+        let quote = |chars: Range<usize>| contexts.quote(start + chars.start..start + chars.end);
+        let items = mark.items.clone();
+        if mark.whole {
+            let at = format!("{name}.at");
+            push_definition(&mut out, &at, quote(0..1), vec![], vec![]);
+            let has = Condition::Has(reference(&at));
+            push_definition(&mut out, &name, reference("body.block"), vec![has], items);
+        } else {
+            push_definition(&mut out, &name, quote(mark.chars.clone()), vec![], items);
+        }
+    }
+    out
+}
+
+fn push_definition(
+    out: &mut String,
+    name: &str,
+    atom: Atom,
+    conditions: Vec<Condition>,
+    items: Vec<ContentItem>,
+) {
+    let item = Item {
+        atom,
+        repeat: None,
+        label: None,
+    };
+    let definition = Definition {
+        name: ascii_name(name),
+        pattern: Some(Pattern {
+            branches: vec![Sequence { items: vec![item] }],
+        }),
+        conditions,
+        content: Content { items },
+    };
+    let line = format_definition(&definition).expect("空の対象と読みは、変換で除いてある");
+    out.push_str(&line);
+    out.push('\n');
+}
+
+fn reference(name: &str) -> Atom {
+    Atom::Reference {
+        name: ascii_name(name),
+        filter: Vec::new(),
+    }
+}
+
+fn ascii_name(name: &str) -> Name {
+    Name::new(name).expect("ASCII の語と数字と `.` だけでできている")
 }
 
 /// 1行の文字を、Markdown の記法として読まれないように書く。
@@ -103,12 +182,18 @@ fn needs_escape(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::path::Path;
 
     use kotomaki_core::lint::{FsAssetLookup, lint_file};
     use kotomaki_core::markdown::{BodyProfile, FileInput, ReadOptions, read_file};
     use kotomaki_core::model::{BlockKind, MetaValue, ParsedFile};
+    use kotomaki_core::report::ProjectPath;
+    use kotomaki_rules::syntax::{LineKind, parse_file};
 
+    use super::super::convert::convert;
+    use super::super::decode::decode;
+    use super::super::notes::Style;
     use super::super::parts::is_blank;
     use super::*;
 
@@ -505,5 +590,103 @@ aozora_colophon: |2
             }
             assert_round_trip(&FrontMatter { entries }, &random.paragraphs());
         }
+    }
+
+    #[track_caller]
+    fn assert_readable(written: &str) {
+        let file = parse_file(&ProjectPath::new("_kotomaki.rules"), written.as_bytes());
+        assert_eq!(file.reports, []);
+        assert_eq!(file.lines.len(), written.lines().count());
+        assert!(file.ends_with_newline || written.is_empty());
+        let mut names = BTreeSet::new();
+        for line in &file.lines {
+            let LineKind::Definition(read) = &line.kind else {
+                panic!("{line:?}");
+            };
+            assert!(read.canonical, "{line:?}");
+            assert!(names.insert(&read.definition.name), "{line:?}");
+        }
+    }
+
+    /// 青空文庫形式のテキストを変換して、注釈を確かめる。
+    #[track_caller]
+    fn assert_rules(text: &str, expected: &str) {
+        let source = decode(text.as_bytes()).unwrap();
+        let work = convert(&source, 0..source.lines().len(), &ProjectPath::new("a.txt"));
+        let written = rules(&work.paragraphs, &work.marks);
+        assert_eq!(written, expected, "{text}");
+        assert_readable(&written);
+    }
+
+    #[test]
+    fn a_class_of_a_whole_paragraph_takes_two_lines_and_others_take_one() {
+        assert_rules(
+            "［＃３字下げ］一、午后《ごご》の授業［＃「一、午后の授業」は大見出し］\n\n二、午后の授業\n一、午后は",
+            r#"aozora.indent.0001.at : <"" "一" "、午后の"> :
+aozora.indent.0001 : body.block has=aozora.indent.0001.at : class="aozora-indent-3"
+aozora.ruby.0002 : <"一、" "午后" "の授"> : ruby="ごご"
+"#,
+        );
+    }
+
+    #[test]
+    fn definitions_are_ordered_by_position_then_by_note() {
+        assert_rules(
+            "［＃太字］［＃傍点］甲［＃傍点終わり］［＃太字終わり］",
+            r#"aozora.style.0001 : <"" "甲" ""> : class="aozora-bold"
+aozora.kenten.0002 : <"" "甲" ""> : kenten
+"#,
+        );
+        assert_rules(
+            "𠮷野\n甲《こう》乙丙［＃「丙」に傍点］［＃「甲乙」は太字］\n［＃地付き］丁《てい》",
+            r#"aozora.ruby.0001 : <"" "甲" ""> : ruby="こう"
+aozora.style.0002 : <"" "甲乙" ""> : class="aozora-bold"
+aozora.kenten.0003 : <"" "丙" ""> : kenten
+aozora.bottom.0004.at : <"" "丁" ""> :
+aozora.bottom.0004 : body.block has=aozora.bottom.0004.at : class="aozora-bottom-0"
+aozora.ruby.0005 : <"" "丁" ""> : ruby="てい"
+"#,
+        );
+    }
+
+    #[test]
+    fn special_characters_are_escaped() {
+        assert_rules(
+            "｜甲\"\\\u{1}\t乙《よ\"\\\u{2}み》［＃\"\\\u{1}\t謎］",
+            r#"aozora.ruby.0001 : <"" "甲\"\\\u{1}\t乙" ""> : ruby="よ\"\\\u{2}み"
+aozora.note.0002 : <"" "乙" ""> : aozora_note="［＃\"\\\u{1}\t謎］"
+"#,
+        );
+    }
+
+    #[test]
+    fn a_work_without_marks_has_no_rules() {
+        assert_rules("", "");
+        assert_rules("甲\n\n乙", "");
+    }
+
+    #[test]
+    fn numbers_have_four_digits_or_as_many_as_the_last_one() {
+        let text: String = ('\u{4E00}'..).take(10_000).collect();
+        let paragraphs = [paragraph(0, &text, 0)];
+        let mut marks: Vec<Mark> = (0..10_000)
+            .map(|at| Mark {
+                source: at,
+                paragraph: 0,
+                chars: at..at + 1,
+                whole: false,
+                kind: "style",
+                items: Style::Class("aozora-bold").items(),
+            })
+            .collect();
+        let five = rules(&paragraphs, &marks);
+        assert!(five.starts_with("aozora.style.00001 :"));
+        assert!(five.contains("\naozora.style.10000 :"));
+        assert_readable(&five);
+        marks.pop();
+        let four = rules(&paragraphs, &marks);
+        assert!(four.starts_with("aozora.style.0001 :"));
+        assert!(four.contains("\naozora.style.9999 :"));
+        assert_readable(&four);
     }
 }
