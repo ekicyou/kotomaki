@@ -1,0 +1,49 @@
+newline: lf
+ends-with-newline: true
+
+1:1-1:9 «@include» invalid
+  Error rules/directive-syntax 1:9-1:9 «»
+    取り込むファイルのパスを、`@include "用語.rules"` のように `"` で囲んで書いてください
+
+2:1-2:29 «@include "a.rules" "b.rules"» invalid
+  Error rules/directive-syntax 2:20-2:29 «"b.rules"»
+    パスの後ろには何も書けません。消すか、別の行に書いてください
+
+3:1-3:24 «@include "a.rules" # 説明» invalid
+  Error rules/directive-syntax 3:20-3:24 «# 説明»
+    行の後ろにコメントは書けません。`#` で始まる別の行に書いてください。文字として書くときは `"#"` のように囲んでください
+
+4:1-4:18 «@include"a.rules"» invalid
+  Error rules/directive-syntax 4:9-4:18 «"a.rules"»
+    `include` の後ろに空白を入れてから、パスを書いてください
+
+5:1-5:18 «@include 人物.rules» invalid
+  Error rules/directive-syntax 5:10-5:18 «人物.rules»
+    取り込むファイルのパスを、`@include "用語.rules"` のように `"` で囲んで書いてください
+
+6:1-6:20 «@include "a\.rules"» invalid
+  Error rules/directive-syntax 6:12-6:14 «\.»
+    このエスケープは使えません。使えるエスケープは `\"`、`\\`、`\n`、`\r`、`\t`、`\u{3042}`（文字の番号を16進の1〜6桁で書く）です
+
+7:1-7:18 «@include "a.rules» invalid
+  Error rules/directive-syntax 7:10-7:18 «"a.rules»
+    文字列が閉じていません。終わりに `"` を書いてください。`\"` は文字としての `"` で、文字列の終わりになりません
+
+8:1-8:22 «@no-inherit "a.rules"» invalid
+  Error rules/directive-syntax 8:13-8:22 «"a.rules"»
+    `@no-inherit` の後ろには何も書けません。消すか、別の行に書いてください
+
+9:1-9:20 «@ include "a.rules"» invalid
+  Error rules/directive-syntax 9:1-9:10 «@ include»
+    `@` の後ろに空白は書けません。`@include` と続けて書いてください
+
+10:1-10:18 «@import "a.rules"» invalid
+  Error rules/directive-syntax 10:1-10:8 «@import»
+    この指定はありません。指定の行は `@include "相対パス"` か `@no-inherit` と書いてください
+
+11:1-11:2 «@» invalid
+  Error rules/directive-syntax 11:1-11:2 «@»
+    この指定はありません。指定の行は `@include "相対パス"` か `@no-inherit` と書いてください
+
+12:1-12:21 «@include "正しい.rules"» include
+  path: "正しい.rules" 9..26 «"正しい.rules"»

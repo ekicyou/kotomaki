@@ -2,19 +2,21 @@
 
 mod body;
 mod layout;
+mod rules;
 
 use kotomaki_core::project::Project;
 use kotomaki_core::report::Report;
 
 use crate::cli::{CheckArgs, Format};
 use crate::output::{Outcome, check_json, count_line, reports_text};
+use crate::rules::{affecting, all_editions};
 use crate::target::{Failure, open, scoped};
 
 /// 検査の1つ。文書の全体を調べ、見つけた報告をすべて返す。
 pub(crate) type Check = fn(&Project) -> Vec<Report>;
 
 /// 検査の一覧。検査を足すときは、ここに1行足す。
-const CHECKS: &[Check] = &[layout::check, body::check];
+const CHECKS: &[Check] = &[layout::check, body::check, rules::check];
 
 /// すべての検査を動かし、結果をまとめる。処理を実行できなければ、日本語の理由を返す。
 pub(crate) fn run(args: &CheckArgs) -> Result<Outcome, String> {
@@ -28,7 +30,9 @@ fn run_checks(args: &CheckArgs, checks: &[Check]) -> Result<Outcome, String> {
                 .iter()
                 .flat_map(|check| check(&opened.project))
                 .collect();
-            scoped(found, &opened.target)
+            let editions = all_editions(&opened.project);
+            let editions: Vec<_> = editions.iter().collect();
+            scoped(found, &opened.target, &affecting(&opened, &editions))
         }
         Err(Failure::Config(reports)) => reports,
         Err(Failure::CannotRun(reason)) => return Err(reason),

@@ -19,10 +19,10 @@ Kotomaki is a Japanese typesetting system that composes plain text with annotati
 |---|---|
 | `kotomaki` | CLI（`kotomaki` コマンド） |
 | `kotomaki-core` | 共通モデル、本文のパースとリンター、報告の形式、プロジェクトの構成 |
-| `kotomaki-rules` | 注釈ルールの評価エンジン |
+| `kotomaki-rules` | 注釈ルールの評価エンジン。今は注釈ファイルの読み取り、書き出し、定義の重ね合わせまでで、本文との照合はまだない |
 | `kotomaki-lsp` | LSP サーバー |
 
-原稿のフォルダの作り方とコマンドの使い方は [doc/プロジェクトの構成とCLI.md](https://github.com/ekicyou/kotomaki/blob/main/doc/%E3%83%97%E3%83%AD%E3%82%B8%E3%82%A7%E3%82%AF%E3%83%88%E3%81%AE%E6%A7%8B%E6%88%90%E3%81%A8CLI.md) にあります。
+原稿のフォルダの作り方とコマンドの使い方は [doc/プロジェクトの構成とCLI.md](https://github.com/ekicyou/kotomaki/blob/main/doc/%E3%83%97%E3%83%AD%E3%82%B8%E3%82%A7%E3%82%AF%E3%83%88%E3%81%AE%E6%A7%8B%E6%88%90%E3%81%A8CLI.md) にあります。注釈ファイルの書き方は [doc/言巻_注釈ルール文法.md](https://github.com/ekicyou/kotomaki/blob/main/doc/%E8%A8%80%E5%B7%BB_%E6%B3%A8%E9%87%88%E3%83%AB%E3%83%BC%E3%83%AB%E6%96%87%E6%B3%95.md) にあります。
 
 要件は、リポジトリの [doc/言巻_要件定義.md](https://github.com/ekicyou/kotomaki/blob/main/doc/%E8%A8%80%E5%B7%BB_%E8%A6%81%E4%BB%B6%E5%AE%9A%E7%BE%A9.md) にあります。
 

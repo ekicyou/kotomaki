@@ -1,0 +1,88 @@
+newline: lf
+ends-with-newline: true
+
+1:1-1:20 «# 空の行、コメントの行、空白だけの行» comment
+
+2:1-2:1 «» blank
+
+3:1-3:14 «  # 字下げしたコメント» comment
+
+4:1-4:4 « 	 » blank
+
+5:1-5:2 «#» comment
+
+6:1-6:23 «# 両方の欄が空なら、名前の定義を無効にする» comment
+
+7:1-7:10 «索引.人物 : :» definition
+  canonical: true
+  disabling: true
+  name: "索引.人物" 0..13 «索引.人物»
+  match: 16..16 «»
+  content: 17..17 «»
+
+8:1-8:22 «# 空白の数を変えても、同じ定義として読む» comment
+
+9:1-9:86 «敬称 : 人物[分類="敵" reading]{1,2}$p "様" | "殿" scope=chapter nth=1 : ruby$p="あ" priority=-1» definition
+  canonical: true
+  name: "敬称" 0..6 «敬称»
+  match: 9..78 «人物[分類="敵" reading]{1,2}$p "様" | "殿" scope=chapter nth=1»
+    branch: 2 part(s)
+      part: Item { atom: Reference { name: Name("人物"), filter: [AttributeTest { name: AttributeName("分類"), value: Some("敵") }, AttributeTest { name: AttributeName("reading"), value: None }] }, repeat: Some(Repeat { min: 1, max: Some(2) }), label: Some(Name("p")) }
+      part: Item { atom: Text("様") }
+    branch: 1 part(s)
+      part: Item { atom: Text("殿") }
+    condition: Scope(Chapter)
+    condition: Nth(Exactly(1))
+  content: 81..105 «ruby$p="あ" priority=-1»
+    item: Instruction { instruction: Ruby(Some(["あ"])), target: Some(Name("p")) }
+    item: Priority(-1)
+  use: Part "人物" 9..15 «人物»
+
+10:1-10:76 «敬称:人物[分類="敵"reading]{1,2}$p"様"|"殿"scope=chapter nth=1:ruby$p="あ"priority=-1» definition
+  canonical: false
+  name: "敬称" 0..6 «敬称»
+  match: 7..71 «人物[分類="敵"reading]{1,2}$p"様"|"殿"scope=chapter nth=1»
+    branch: 2 part(s)
+      part: Item { atom: Reference { name: Name("人物"), filter: [AttributeTest { name: AttributeName("分類"), value: Some("敵") }, AttributeTest { name: AttributeName("reading"), value: None }] }, repeat: Some(Repeat { min: 1, max: Some(2) }), label: Some(Name("p")) }
+      part: Item { atom: Text("様") }
+    branch: 1 part(s)
+      part: Item { atom: Text("殿") }
+    condition: Scope(Chapter)
+    condition: Nth(Exactly(1))
+  content: 72..95 «ruby$p="あ"priority=-1»
+    item: Instruction { instruction: Ruby(Some(["あ"])), target: Some(Name("p")) }
+    item: Priority(-1)
+  use: Part "人物" 7..13 «人物»
+
+11:1-11:114 «	敬称  :  人物 [ 分類 = "敵"	reading ] { 1 , 2 } $ p "様"  |  "殿" scope = chapter nth = 1 : ruby $ p = "あ" priority = -1 » definition
+  canonical: false
+  name: "敬称" 1..7 «敬称»
+  match: 12..99 «人物 [ 分類 = "敵"	reading ] { 1 , 2 } $ p "様"  |  "殿" scope = chapter nth = 1»
+    branch: 2 part(s)
+      part: Item { atom: Reference { name: Name("人物"), filter: [AttributeTest { name: AttributeName("分類"), value: Some("敵") }, AttributeTest { name: AttributeName("reading"), value: None }] }, repeat: Some(Repeat { min: 1, max: Some(2) }), label: Some(Name("p")) }
+      part: Item { atom: Text("様") }
+    branch: 1 part(s)
+      part: Item { atom: Text("殿") }
+    condition: Scope(Chapter)
+    condition: Nth(Exactly(1))
+  content: 102..132 «ruby $ p = "あ" priority = -1»
+    item: Instruction { instruction: Ruby(Some(["あ"])), target: Some(Name("p")) }
+    item: Priority(-1)
+  use: Part "人物" 12..18 «人物»
+
+12:1-12:11 «# 名前に使える文字» comment
+
+13:1-13:26 «_a.1 : ジョン・スミス Ａ A a..1 :» definition
+  canonical: true
+  name: "_a.1" 0..4 «_a.1»
+  match: 7..39 «ジョン・スミス Ａ A a..1»
+    branch: 4 part(s)
+      part: Item { atom: Reference { name: Name("ジョン・スミス") } }
+      part: Item { atom: Reference { name: Name("Ａ") } }
+      part: Item { atom: Reference { name: Name("A") } }
+      part: Item { atom: Reference { name: Name("a..1") } }
+  content: 41..41 «»
+  use: Part "ジョン・スミス" 7..28 «ジョン・スミス»
+  use: Part "Ａ" 29..32 «Ａ»
+  use: Part "A" 33..34 «A»
+  use: Part "a..1" 35..39 «a..1»

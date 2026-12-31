@@ -92,29 +92,41 @@ pub enum BlockKind {
     Metadata,
 }
 
-impl BlockKind {
-    /// 種類ごとに決まった英語の名前。
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::Heading { .. } => "heading",
-            Self::Paragraph => "paragraph",
-            Self::BlockQuote => "block-quote",
-            Self::Alert { .. } => "alert",
-            Self::List { .. } => "list",
-            Self::ListItem { .. } => "list-item",
-            Self::CodeBlock { .. } => "code-block",
-            Self::Table => "table",
-            Self::TableRow { .. } => "table-row",
-            Self::TableCell => "table-cell",
-            Self::ThematicBreak => "thematic-break",
-            Self::SceneBreak => "scene-break",
-            Self::Figure { .. } => "figure",
-            Self::FigureCaption => "figure-caption",
-            Self::Footnote { .. } => "footnote",
-            Self::HtmlBlock { .. } => "html-block",
-            Self::Metadata => "metadata",
+// 名前の一覧と name() を同じ表から作り、種類を足したときに一覧から漏れないようにする。
+macro_rules! block_kind_names {
+    ($($kind:pat => $name:literal,)+) => {
+        impl BlockKind {
+            /// 種類の名前のすべて。
+            pub const NAMES: &'static [&'static str] = &[$($name),+];
+
+            /// 種類ごとに決まった英語の名前。
+            pub fn name(&self) -> &'static str {
+                match self {
+                    $($kind => $name,)+
+                }
+            }
         }
-    }
+    };
+}
+
+block_kind_names! {
+    BlockKind::Heading { .. } => "heading",
+    BlockKind::Paragraph => "paragraph",
+    BlockKind::BlockQuote => "block-quote",
+    BlockKind::Alert { .. } => "alert",
+    BlockKind::List { .. } => "list",
+    BlockKind::ListItem { .. } => "list-item",
+    BlockKind::CodeBlock { .. } => "code-block",
+    BlockKind::Table => "table",
+    BlockKind::TableRow { .. } => "table-row",
+    BlockKind::TableCell => "table-cell",
+    BlockKind::ThematicBreak => "thematic-break",
+    BlockKind::SceneBreak => "scene-break",
+    BlockKind::Figure { .. } => "figure",
+    BlockKind::FigureCaption => "figure-caption",
+    BlockKind::Footnote { .. } => "footnote",
+    BlockKind::HtmlBlock { .. } => "html-block",
+    BlockKind::Metadata => "metadata",
 }
 
 /// 注記の種類。

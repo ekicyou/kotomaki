@@ -1,9 +1,10 @@
-//! 出力の設定の層：注釈と CSS のパスの確認。
+//! 出力の設定の層：注釈と CSS のパスの確認と、相対パスの解決。
 
 use std::path::Path;
 
 use super::codes::{EDITION_FILE_MISSING, EDITION_PATH_ABSOLUTE};
 use super::config::{CONFIG_FILE, EditionSetting, LayerSetting};
+use super::real_path;
 use super::scan::{EntryKind, read_folder};
 use crate::report::{ProjectPath, Report, sort_reports};
 
@@ -16,6 +17,17 @@ pub struct EditionLayers {
     pub css: Option<ProjectPath>,
 }
 
+/// 相対パスを解決できない理由。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResolveError {
+    /// 絶対パスで書かれている。`\` で始まるパスも含む。
+    Absolute,
+    /// パスの途中に `\` がある。
+    Backslash,
+    /// その名前のファイルがない。リンク、フォルダ、大文字と小文字だけが違う名前も含む。
+    Missing,
+}
+
 /// 出力の設定のパスを確かめる。見つからない層は `None` にし、報告に入れる。
 ///
 /// `root` は、リンクと `..` を含まない絶対パス。
@@ -23,20 +35,18 @@ pub(crate) fn check_layers(root: &Path, setting: &EditionSetting) -> (EditionLay
     let mut reports = Vec::new();
     let mut check = |kind: &str, layer: &Option<LayerSetting>| {
         let LayerSetting { path, range } = layer.as_ref()?;
-        let (code, message) = if is_absolute(path) {
-            (
+        let (code, message) = match resolve_file(root, &ProjectPath::root(), path) {
+            Ok(found) => return Some(found),
+            Err(ResolveError::Absolute) => (
                 EDITION_PATH_ABSOLUTE,
                 format!(
                     "{kind}のファイル「{path}」は、絶対パスです。根からの相対パスで書いてください"
                 ),
-            )
-        } else if let Some(found) = find_file(root, path) {
-            return Some(found);
-        } else {
-            (
+            ),
+            Err(ResolveError::Backslash | ResolveError::Missing) => (
                 EDITION_FILE_MISSING,
                 format!("{kind}のファイル「{path}」がありません"),
-            )
+            ),
         };
         let report = Report::error(code, ProjectPath::new(CONFIG_FILE), message);
         reports.push(report.with_range(*range));
@@ -59,13 +69,25 @@ fn is_absolute(path: &str) -> bool {
     }
 }
 
-/// 根から1つずつたどり、ファイルがあれば、根からのパスを返す。
+/// `folder` からの相対パスを1つずつたどり、ファイルがあれば、根からのパスを返す。
 ///
-/// `C:x` や `\` を含む要素を Windows の `PathBuf::push` に渡すと、別の場所を指す。
+/// `root` は、リンクと `..` を含まない絶対パス。
+///
+/// `C:x` のような要素を Windows の `PathBuf::push` に渡すと、別の場所を指す。
 /// フォルダの一覧にある名前だけをつなぐ。
-fn find_file(root: &Path, path: &str) -> Option<ProjectPath> {
-    let (folders, name) = path.rsplit_once('/').unwrap_or(("", path));
-    let mut real = root.to_owned();
+pub(crate) fn resolve_file(
+    root: &Path,
+    folder: &ProjectPath,
+    relative: &str,
+) -> Result<ProjectPath, ResolveError> {
+    if is_absolute(relative) {
+        return Err(ResolveError::Absolute);
+    }
+    if relative.contains('\\') {
+        return Err(ResolveError::Backslash);
+    }
+    let (folders, name) = relative.rsplit_once('/').unwrap_or(("", relative));
+    let mut real = real_path(root, folder);
     for element in folders.split('/') {
         match element {
             "" | "." => {}
@@ -74,17 +96,17 @@ fn find_file(root: &Path, path: &str) -> Option<ProjectPath> {
             }
             name => {
                 if !contains(&real, name, EntryKind::Folder) {
-                    return None;
+                    return Err(ResolveError::Missing);
                 }
                 real.push(name);
             }
         }
     }
     if !contains(&real, name, EntryKind::File) {
-        return None;
+        return Err(ResolveError::Missing);
     }
     real.push(name);
-    path_from_root(root, &real)
+    path_from_root(root, &real).ok_or(ResolveError::Missing)
 }
 
 fn contains(folder: &Path, name: &str, kind: EntryKind) -> bool {

@@ -1,0 +1,13 @@
+# 空の行、コメントの行、空白だけの行
+
+  # 字下げしたコメント
+ 	 
+#
+# 両方の欄が空なら、名前の定義を無効にする
+索引.人物 : :
+# 空白の数を変えても、同じ定義として読む
+敬称 : 人物[分類="敵" reading]{1,2}$p "様" | "殿" scope=chapter nth=1 : ruby$p="あ" priority=-1
+敬称:人物[分類="敵"reading]{1,2}$p"様"|"殿"scope=chapter nth=1:ruby$p="あ"priority=-1
+	敬称  :  人物 [ 分類 = "敵"	reading ] { 1 , 2 } $ p "様"  |  "殿" scope = chapter nth = 1 : ruby $ p = "あ" priority = -1 
+# 名前に使える文字
+_a.1 : ジョン・スミス Ａ A a..1 :

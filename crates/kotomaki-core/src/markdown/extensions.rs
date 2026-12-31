@@ -6,15 +6,12 @@ use pulldown_cmark::{Options, Parser};
 
 use super::{Container, Draft, DraftBlock, Fragment, FragmentKind};
 use crate::model::{
-    Attribute, AttributeScope, Block, BlockId, BlockKind, FixedId, InlineKind, SourceSpan,
-    SyntaxNote, SyntaxNoteKind,
+    Attribute, AttributeScope, Block, BlockId, BlockKind, FixedId, INSTRUCTIONS, InlineKind,
+    SourceSpan, SyntaxNote, SyntaxNoteKind,
 };
 
 /// 波括弧の中の項目を区切る空白。
 const BLANKS: [char; 2] = [' ', '\t'];
-
-/// 「指示」に当たる属性の名前。本文には書けない。
-const INSTRUCTIONS: [&str; 7] = ["class", "ruby", "kenten", "tcy", "nobreak", "index", "abbr"];
 
 /// 裸の URL の始まり。
 const SCHEMES: [&str; 2] = ["http://", "https://"];

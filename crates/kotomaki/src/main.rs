@@ -8,6 +8,7 @@ mod check;
 mod cli;
 mod list;
 mod output;
+mod rules;
 mod target;
 
 use std::io::{self, ErrorKind, Write};

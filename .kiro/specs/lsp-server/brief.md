@@ -61,3 +61,9 @@ LSP の標準の機能に対応づける。クラスはセマンティックト�
 - 本文の検査は `kotomaki_core::lint` の `lint_file` と `lint_document` を直接呼べる。前者はファイルの中だけで判定できる項目、後者は文書の全体の項目を返す。型と関数は`.kiro/specs/completed/document-model/design.md` の「Service Interface」に書いた。
 - カーソルの位置から論理テキストの位置は `Document::locate_source` で得る。
 - `FsAssetLookup` は読んだフォルダの一覧を覚える。画像の追加や削除を反映するには、検査のたびに作り直す。
+
+## 申し送り（`rule-language` より、2026-12-31）
+
+- 1行の読み取りは `syntax::parse_line`、ファイル全体は `parse_file` でできる。欄と定義名の範囲は `DefinitionLine` にある。型と関数は `.kiro/specs/completed/rule-language/design.md` に書いた。
+- 編集中の内容を読ませるには、`RuleSource` を実装して `RuleSet::load` に渡す。`RuleSet` は読み込んだ後にファイルを読み直さないので、注釈ファイルが変わったら作り直す。
+- 注釈を1行足すときは `format_definition` と `append_line`、差し替えるときは `replace_line` を使う。

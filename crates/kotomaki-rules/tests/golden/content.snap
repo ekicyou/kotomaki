@@ -1,0 +1,185 @@
+newline: lf
+ends-with-newline: true
+
+1:1-1:9 «# 値を書く指示» comment
+
+2:1-2:27 «クラス : "a" : class="tcy 人名"» definition
+  canonical: true
+  name: "クラス" 0..9 «クラス»
+  match: 12..15 «"a"»
+    branch: 1 part(s)
+      part: Item { atom: Text("a") }
+  content: 18..36 «class="tcy 人名"»
+    item: Instruction { instruction: Class(["tcy", "人名"]) }
+
+3:1-3:23 «読み : "a" : ruby="ゆうしゃ"» definition
+  canonical: true
+  name: "読み" 0..6 «読み»
+  match: 9..12 «"a"»
+    branch: 1 part(s)
+      part: Item { atom: Text("a") }
+  content: 15..34 «ruby="ゆうしゃ"»
+    item: Instruction { instruction: Ruby(Some(["ゆうしゃ"])) }
+
+4:1-4:32 «グループごとの読み : "優者" : ruby="ゆう|しゃ"» definition
+  canonical: true
+  name: "グループごとの読み" 0..27 «グループごとの読み»
+  match: 30..38 «"優者"»
+    branch: 1 part(s)
+      part: Item { atom: Text("優者") }
+  content: 41..61 «ruby="ゆう|しゃ"»
+    item: Instruction { instruction: Ruby(Some(["ゆう", "しゃ"])) }
+
+5:1-5:24 «索引 : "a" : index="ゆうしゃ"» definition
+  canonical: true
+  name: "索引" 0..6 «索引»
+  match: 9..12 «"a"»
+    branch: 1 part(s)
+      part: Item { atom: Text("a") }
+  content: 15..35 «index="ゆうしゃ"»
+    item: Instruction { instruction: Index(Some("ゆうしゃ")) }
+
+6:1-6:35 «略語 : "WWW" : abbr="World Wide Web"» definition
+  canonical: true
+  name: "略語" 0..6 «略語»
+  match: 9..14 «"WWW"»
+    branch: 1 part(s)
+      part: Item { atom: Text("WWW") }
+  content: 17..38 «abbr="World Wide Web"»
+    item: Instruction { instruction: Abbr(Some("World Wide Web")) }
+
+7:1-7:18 «# 値を省いた指示と、値のない指示» comment
+
+8:1-8:32 «領域の情報を使う : 人物 : ruby index abbr» definition
+  canonical: true
+  name: "領域の情報を使う" 0..24 «領域の情報を使う»
+  match: 27..33 «人物»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+  content: 36..51 «ruby index abbr»
+    item: Instruction { instruction: Ruby(None) }
+    item: Instruction { instruction: Index(None) }
+    item: Instruction { instruction: Abbr(None) }
+  use: Part "人物" 27..33 «人物»
+
+9:1-9:33 «値のない指示 : 人物 : kenten tcy nobreak» definition
+  canonical: true
+  name: "値のない指示" 0..18 «値のない指示»
+  match: 21..27 «人物»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+  content: 30..48 «kenten tcy nobreak»
+    item: Instruction { instruction: Kenten }
+    item: Instruction { instruction: Tcy }
+    item: Instruction { instruction: Nobreak }
+  use: Part "人物" 21..27 «人物»
+
+10:1-10:6 «# 優先度» comment
+
+11:1-11:26 «高い優先度 : "a" : priority=10» definition
+  canonical: true
+  name: "高い優先度" 0..15 «高い優先度»
+  match: 18..21 «"a"»
+    branch: 1 part(s)
+      part: Item { atom: Text("a") }
+  content: 24..35 «priority=10»
+    item: Priority(10)
+
+12:1-12:26 «低い優先度 : "a" : priority=-1» definition
+  canonical: true
+  name: "低い優先度" 0..15 «低い優先度»
+  match: 18..21 «"a"»
+    branch: 1 part(s)
+      part: Item { atom: Text("a") }
+  content: 24..35 «priority=-1»
+    item: Priority(-1)
+
+13:1-13:5 «# 情報» comment
+
+14:1-14:40 «情報 : "a" : reading="おかもと" 分類="人物" 説明=""» definition
+  canonical: true
+  name: "情報" 0..6 «情報»
+  match: 9..12 «"a"»
+    branch: 1 part(s)
+      part: Item { atom: Text("a") }
+  content: 15..63 «reading="おかもと" 分類="人物" 説明=""»
+    item: Info { name: AttributeName("reading"), value: "おかもと" }
+    item: Info { name: AttributeName("分類"), value: "人物" }
+    item: Info { name: AttributeName("説明"), value: "" }
+
+15:1-15:33 «名前の形でない情報 : "a" : "空白 を含む名前"="値"» definition
+  canonical: true
+  name: "名前の形でない情報" 0..27 «名前の形でない情報»
+  match: 30..33 «"a"»
+    branch: 1 part(s)
+      part: Item { atom: Text("a") }
+  content: 36..66 «"空白 を含む名前"="値"»
+    item: Info { name: AttributeName("空白 を含む名前"), value: "値" }
+
+16:1-16:12 «# ラベルに付ける属性» comment
+
+17:1-17:49 «付け先 : 人物$p 敬称$k : ruby$p class$k="tcy" 分類$p="人物"» definition
+  canonical: true
+  name: "付け先" 0..9 «付け先»
+  match: 12..29 «人物$p 敬称$k»
+    branch: 2 part(s)
+      part: Item { atom: Reference { name: Name("人物") }, label: Some(Name("p")) }
+      part: Item { atom: Reference { name: Name("敬称") }, label: Some(Name("k")) }
+  content: 32..70 «ruby$p class$k="tcy" 分類$p="人物"»
+    item: Instruction { instruction: Ruby(None), target: Some(Name("p")) }
+    item: Instruction { instruction: Class(["tcy"]), target: Some(Name("k")) }
+    item: Info { name: AttributeName("分類"), value: "人物", target: Some(Name("p")) }
+  use: Part "人物" 12..18 «人物»
+  use: Part "敬称" 21..27 «敬称»
+
+18:1-18:7 «# 引き継ぎ» comment
+
+19:1-19:23 «人物 : 人物 | 人物.賢者ミナ : 人物» definition
+  canonical: true
+  name: "人物" 0..6 «人物»
+  match: 9..37 «人物 | 人物.賢者ミナ»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物.賢者ミナ") } }
+  content: 40..46 «人物»
+    item: Inherit
+  use: Part "人物" 9..15 «人物»
+  use: Part "人物.賢者ミナ" 18..37 «人物.賢者ミナ»
+  use: InheritContent "人物" 40..46 «人物»
+
+20:1-20:44 «引き継いで足す : "a" : 引き継いで足す ruby="あ" priority=1» definition
+  canonical: true
+  name: "引き継いで足す" 0..21 «引き継いで足す»
+  match: 24..27 «"a"»
+    branch: 1 part(s)
+      part: Item { atom: Text("a") }
+  content: 30..73 «引き継いで足す ruby="あ" priority=1»
+    item: Inherit
+    item: Instruction { instruction: Ruby(Some(["あ"])) }
+    item: Priority(1)
+  use: InheritContent "引き継いで足す" 30..51 «引き継いで足す»
+
+21:1-21:30 «条件にも使う名前 : 人物 in=敵 : 条件にも使う名前» definition
+  canonical: true
+  name: "条件にも使う名前" 0..24 «条件にも使う名前»
+  match: 27..40 «人物 in=敵»
+    branch: 1 part(s)
+      part: Item { atom: Reference { name: Name("人物") } }
+    condition: In(Reference { name: Name("敵") })
+  content: 43..67 «条件にも使う名前»
+    item: Inherit
+  use: Part "人物" 27..33 «人物»
+  use: Condition "敵" 37..40 «敵»
+  use: InheritContent "条件にも使う名前" 43..67 «条件にも使う名前»
+
+22:1-22:21 «# 定義名と同じ名前でも、値があれば情報» comment
+
+23:1-23:24 «同名の情報 : "a" : 同名の情報="値"» definition
+  canonical: true
+  name: "同名の情報" 0..15 «同名の情報»
+  match: 18..21 «"a"»
+    branch: 1 part(s)
+      part: Item { atom: Text("a") }
+  content: 24..45 «同名の情報="値"»
+    item: Info { name: AttributeName("同名の情報"), value: "値" }

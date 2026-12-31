@@ -18,6 +18,9 @@ pub use inline::{Attribute, AttributeScope, Inline, InlineKind};
 pub use meta::{MetaValue, Metadata};
 pub use text::{CODE_PLACEHOLDER, LogicalText, Segment, SegmentKind, TextHit};
 
+/// 「指示」に当たる属性の名前。本文には書けない。
+pub const INSTRUCTIONS: [&str; 7] = ["class", "ruby", "kenten", "tcy", "nobreak", "index", "abbr"];
+
 /// ソースの範囲。ファイルの頭からのバイト位置で、end は含まない。
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct SourceSpan {
@@ -389,6 +392,40 @@ mod tests {
                 "line-break",
                 "raw-html",
                 "attributes",
+            ]
+        );
+    }
+
+    #[test]
+    fn lists_the_instruction_names() {
+        assert_eq!(
+            INSTRUCTIONS,
+            ["class", "ruby", "kenten", "tcy", "nobreak", "index", "abbr"]
+        );
+    }
+
+    #[test]
+    fn lists_the_block_kind_names() {
+        assert_eq!(
+            BlockKind::NAMES,
+            [
+                "heading",
+                "paragraph",
+                "block-quote",
+                "alert",
+                "list",
+                "list-item",
+                "code-block",
+                "table",
+                "table-row",
+                "table-cell",
+                "thematic-break",
+                "scene-break",
+                "figure",
+                "figure-caption",
+                "footnote",
+                "html-block",
+                "metadata",
             ]
         );
     }

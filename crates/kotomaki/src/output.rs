@@ -44,8 +44,19 @@ impl Outcome {
 #[derive(Serialize)]
 pub(crate) struct FileEntry {
     pub(crate) path: ProjectPath,
-    pub(crate) rules: Vec<Layer>,
+    pub(crate) rules: Vec<RulesEntry>,
     pub(crate) css: Vec<Layer>,
+}
+
+/// 効く注釈ファイルの1件。
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct RulesEntry {
+    pub(crate) path: ProjectPath,
+    /// 取り込まれたファイルでは、入口のファイルと同じ値。
+    pub(crate) origin: LayerOrigin,
+    /// 直接取り込んでいるファイル。取り込まれていなければ `None`。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) included_from: Option<ProjectPath>,
 }
 
 #[derive(Serialize)]
@@ -69,17 +80,31 @@ pub(crate) fn list_text(files: &[FileEntry]) -> String {
     let mut text = String::new();
     for file in files {
         text += &format!("{}\n", escaped(file.path.as_str()));
-        for (kind, layers) in [("注釈  ", &file.rules), ("CSS   ", &file.css)] {
-            for layer in layers {
-                let origin = match layer.origin {
-                    LayerOrigin::Folder => "",
-                    LayerOrigin::Edition => "（出力の設定）",
-                };
-                text += &format!("  {kind}{}{origin}\n", escaped(layer.path.as_str()));
-            }
+        for entry in &file.rules {
+            let from = entry.included_from.as_ref();
+            text += &layer_line("注釈  ", &entry.path, entry.origin, from);
+        }
+        for layer in &file.css {
+            text += &layer_line("CSS   ", &layer.path, layer.origin, None);
         }
     }
     text
+}
+
+fn layer_line(
+    kind: &str,
+    path: &ProjectPath,
+    origin: LayerOrigin,
+    included_from: Option<&ProjectPath>,
+) -> String {
+    let from = included_from.map(|from| format!("{} から取り込み", escaped(from.as_str())));
+    let note = match (origin, from) {
+        (LayerOrigin::Folder, None) => String::new(),
+        (LayerOrigin::Folder, Some(from)) => format!("（{from}）"),
+        (LayerOrigin::Edition, None) => "（出力の設定）".to_owned(),
+        (LayerOrigin::Edition, Some(from)) => format!("（出力の設定、{from}）"),
+    };
+    format!("  {kind}{}{note}\n", escaped(path.as_str()))
 }
 
 /// 報告を、人が読む形式にする。`data` は出さない。
@@ -191,12 +216,20 @@ mod tests {
         }
     }
 
+    fn rules(path: &str, origin: LayerOrigin, included_from: Option<&str>) -> RulesEntry {
+        RulesEntry {
+            path: ProjectPath::new(path),
+            origin,
+            included_from: included_from.map(ProjectPath::new),
+        }
+    }
+
     fn entry() -> FileEntry {
         FileEntry {
             path: ProjectPath::new("020_第一章/010_出会い.md"),
             rules: vec![
-                layer("_kotomaki.rules", LayerOrigin::Folder),
-                layer("判型/文庫.rules", LayerOrigin::Edition),
+                rules("_kotomaki.rules", LayerOrigin::Folder, None),
+                rules("判型/文庫.rules", LayerOrigin::Edition, None),
             ],
             css: vec![layer("_kotomaki.css", LayerOrigin::Folder)],
         }
@@ -317,12 +350,12 @@ mod tests {
         );
         let file = FileEntry {
             path: ProjectPath::new("a\nb.md"),
-            rules: vec![layer("c\nd.rules", LayerOrigin::Folder)],
+            rules: vec![rules("c\nd.rules", LayerOrigin::Folder, Some("g\nh.rules"))],
             css: vec![layer("e\nf.css", LayerOrigin::Edition)],
         };
         assert_eq!(
             list_text(&[file]),
-            "a\\nb.md\n  注釈  c\\nd.rules\n  CSS   e\\nf.css（出力の設定）\n"
+            "a\\nb.md\n  注釈  c\\nd.rules（g\\nh.rules から取り込み）\n  CSS   e\\nf.css（出力の設定）\n"
         );
     }
 

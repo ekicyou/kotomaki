@@ -52,3 +52,9 @@
 - 優先度の区分: A（開発者が要件文書で求めた）
 - 要件定義のモデル: Opus
 - クラウド: 可
+
+## 申し送り（`rule-language` より、2026-12-31）
+
+- 条件の書き方は `doc/言巻_注釈ルール文法.md` の「条件」で決まった。文節の境界は、`@start` でなく `start=bunsetsu` と書く。
+- `scope`・`nth`・`count`・`interval`・`block-nth`・`group`・`expect`・`force`・`suppress` は、構文木（`Condition`）として読めるだけで、評価はない。`nth` と `block-nth` は 1 から数え、0 は読み取りでエラーになる。
+- 引用＋文脈は `Atom::Quote` で、マッチのただ1つの部品としてだけ書ける。`force` と `suppress` は、評価できない定義の印を伝えない。

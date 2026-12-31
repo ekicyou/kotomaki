@@ -1,0 +1,15 @@
+newline: lf
+ends-with-newline: true
+
+1:1-1:20 «@include "人物.rules"» include
+  path: "人物.rules" 9..23 «"人物.rules"»
+
+2:1-2:26 «@include "../共通/用語.rules"» include
+  path: "../共通/用語.rules" 9..33 «"../共通/用語.rules"»
+
+3:1-3:12 «@no-inherit» no-inherit
+
+4:1-4:25 «	@include  "a\"b.rules" » include
+  path: "a\"b.rules" 11..23 «"a\"b.rules"»
+
+5:1-5:14 « @no-inherit	» no-inherit

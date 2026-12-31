@@ -139,6 +139,7 @@ version = "0.0.3"
 dependencies = [
  "clap",
  "kotomaki-core",
+ "kotomaki-rules",
  "serde",
  "serde_json",
  "tempfile",
@@ -165,6 +166,13 @@ version = "0.0.3"
 [[package]]
 name = "kotomaki-rules"
 version = "0.0.3"
+dependencies = [
+ "kotomaki-core",
+ "regex-syntax",
+ "tempfile",
+ "unicode-ident",
+ "unicode-normalization",
+]
 
 [[package]]
 name = "libc"
@@ -242,6 +250,12 @@ name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
+
+[[package]]
+name = "regex-syntax"
+version = "0.8.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rustix"
