@@ -72,3 +72,11 @@
 - 取り込んだ作品では、1つの段落の全体に、`body.block` のクラスの定義が2つ以上付くことがある（字下げと罫囲み、改丁と左右中央など）。ルビと傍点と情報も、同じ範囲か、一部だけ重なる範囲に付く。クラスはすべて残る必要がある。
 - 同じ範囲に付く同じ名前の情報（`aozora_note`・`aozora_remark`）は、取り込みが1つの定義につないでいる。範囲が一部だけ重なるときは、つながない。
 - コーパスの取り込んだ作品（`corpus/imported/`）で `kotomaki check` の報告が 0 件であることを、`crates/kotomaki/tests/import.rs` と同じ約束として守る。
+
+## 申し送り（`rule-matching` より、2026-12-31）
+
+- 照合の入口は `kotomaki_rules::matching` の `match_document` と `Matcher`。領域は `Region`、属性は `Matcher::attributes`、未評価の定義は `Matcher::unevaluated` で得る。同じ範囲の領域や、ぶつかった値は、まとめずに返す。型の説明は `.kiro/specs/completed/rule-matching/design.md` の「公開する型と入口」にある。
+- 書くファイルは `src/builtin/effects.rules`・`effects.rs` と新しい `src/effects/`。`builtin/mod.rs` と `matching/` は触らない。分担の表は同じ文書の「次のウェーブの2つの spec が触るファイル」にある。中身を入れると変わるテストは `tests/matching/golden/*.snap` だけで、`KOTOMAKI_UPDATE_GOLDEN` で書き直す。
+- `builtin::rule_file()` を `RuleSet::load` に渡すと、組み込みの定義が効く。`kotomaki` のコマンドは、まだ渡していない。
+- Rust で評価する組み込みの定義（`Native`）では、`block`・`level`・`anchor`・`meta` のほかの条件を調べない。
+- 英数字の前後の条件だけで落ちた一致は `BlockMatches::boundary_drops` で返す。報告するかどうかは決めていない。

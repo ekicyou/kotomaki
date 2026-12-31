@@ -57,3 +57,8 @@
 - コーパスはリポジトリの直下の `corpus/` にある。元のファイル（`source/`）は7作品、取り込んだ作品（`imported/`）は『銀河鉄道の夜』『羅生門』『山月記』『注文の多い料理店』の4つである。残りの3作品は、テストの中で `kotomaki import` を動かして作る。本文が 30 万字以上の『吾輩は猫である』と『ドグラ・マグラ』は、最適化しないビルドで1作品 0.6 秒ほどで取り込める。
 - コーパスは crates.io のパッケージの外にある。コーパスを読むテストは、`crates/kotomaki/Cargo.toml` の `exclude` に足す。
 - 取り込みのテストは `crates/kotomaki/tests/corpus.rs` にある。どの引用も本文の1か所だけに当たることを、評価エンジンを使わずに確かめている。評価の結果と比べる相手に使える。
+
+## 申し送り（`rule-matching` より、2026-12-31）
+
+- 結果の公開の型は `Debug`・`Clone`・`PartialEq` を持つ。領域からファイル・行・層・優先度とソースの位置をたどる例は、`crates/kotomaki-rules/tests/matching/golden.rs` にある。小さなゴールデンテストの形式も、そこで決めた。
+- 速さの計測は `crates/kotomaki-rules/tests/matching/speed.rs` にある。手で動かす。結果は `.kiro/specs/completed/rule-matching/research.md` の 11 に記録した。
