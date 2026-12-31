@@ -6,7 +6,7 @@ mod units;
 
 use unicode_normalization::char::decompose_compatible;
 
-pub(crate) use stream::{MarkedChars, Stream, UNASSIGNED};
+pub(crate) use stream::{MarkedChars, Stream, UNASSIGNED, continues_kana_run, is_final_long_vowel};
 pub(crate) use units::UnitText;
 
 /// 同じとみなす文字の違い。`long-vowel` は固定の文字列だけに効くので、流れを作るときに別に渡す。

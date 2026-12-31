@@ -68,11 +68,14 @@ pub(crate) struct Stream {
 const INSIDE: u32 = u32::MAX;
 
 impl Stream {
-    /// 1文字の並びから、照合に渡す文字列を作る。
-    pub fn new(units: &UnitText<'_>, folds: Folds, marked: &MarkedChars) -> Self {
+    /// 1文字の並びから、照合に渡す文字列を作る。`long_vowel` なら、語末の `ー` を前の文字にまとめる。
+    pub fn new(units: &UnitText<'_>, folds: Folds, long_vowel: bool, marked: &MarkedChars) -> Self {
         let mut text = String::new();
         let mut starts = Vec::new();
         for at in 0..units.len() {
+            if long_vowel && is_final_long_vowel(units, at, folds) {
+                continue;
+            }
             starts.resize(text.len(), INSIDE);
             starts.push(at as u32);
             match plain_or_key(units, at, folds) {
@@ -99,6 +102,43 @@ impl Stream {
     /// `text` のバイトの位置から始まる1文字の番号。末尾では1文字の数、1文字の途中では `None`。
     pub fn unit_at(&self, byte: usize) -> Option<u32> {
         Some(self.units[byte]).filter(|&unit| unit != INSIDE)
+    }
+}
+
+/// カタカナの並びの終わりにあって、前の文字にまとめられる `ー` か。
+pub(crate) fn is_final_long_vowel(units: &UnitText<'_>, at: usize, folds: Folds) -> bool {
+    units.plain(at) == Some('ー')
+        && (at + 1 == units.len() || !continues_kana_run(units.base(at + 1), folds))
+        && (0..at)
+            .rev()
+            .map(|before| units.base(before))
+            .find(|&before| before != 'ー')
+            .is_some_and(|before| continues_kana_run(before, folds))
+}
+
+/// 語末を決める並びに入る文字か。カタカナと `ー` で、`fold=kana` があればひらがなも入る。`c` は正規化した文字。
+pub(crate) fn continues_kana_run(c: char, folds: Folds) -> bool {
+    match c {
+        'ー'
+        | 'ァ'..='ヺ'
+        | 'ヽ'..='ヿ'
+        | 'ㇰ'..='ㇿ'
+        | '㋐'..='㋾'
+        | '㌀'..='㍗'
+        | '\u{1AFF0}'..='\u{1AFF3}'
+        | '\u{1AFF5}'..='\u{1AFFB}'
+        | '\u{1AFFD}'..='\u{1AFFE}'
+        | '\u{1B000}'
+        | '\u{1B120}'..='\u{1B122}'
+        | '\u{1B155}'
+        | '\u{1B164}'..='\u{1B167}' => true,
+        'ぁ'..='ゖ'
+        | 'ゝ'..='ゟ'
+        | '\u{1B001}'..='\u{1B11F}'
+        | '\u{1B132}'
+        | '\u{1B150}'..='\u{1B152}'
+        | '\u{1F200}' => folds.kana,
+        _ => false,
     }
 }
 
@@ -132,7 +172,7 @@ mod tests {
     }
 
     fn encode(text: &str, folds: Folds, marked: &MarkedChars) -> String {
-        Stream::new(&UnitText::new(text), folds, marked).text
+        Stream::new(&UnitText::new(text), folds, false, marked).text
     }
 
     /// 流れのすべてのバイトの位置の、1文字の番号。
@@ -215,7 +255,7 @@ mod tests {
     fn plane_16_text_never_equals_an_assigned_number() {
         let marked = assigned(&["葛\u{E0100}"], EXACT);
         let units = UnitText::new("\u{100000}\u{10FFFF}");
-        let stream = Stream::new(&units, EXACT, &marked);
+        let stream = Stream::new(&units, EXACT, false, &marked);
         assert_eq!(stream.text(), "\u{10FFFF}\u{100000}\u{10FFFF}\u{10FFFF}");
         let boundaries: Vec<_> = stream
             .text()
@@ -238,7 +278,7 @@ mod tests {
     fn bytes_map_to_units_only_at_unit_starts() {
         let marked = assigned(&["e\u{301}"], EXACT);
         let units = UnitText::new("aｶﾞe\u{301}葛\u{E0100}");
-        let stream = Stream::new(&units, EXACT, &marked);
+        let stream = Stream::new(&units, EXACT, false, &marked);
         assert_eq!(stream.text(), "aガ\u{100000}\u{10FFFF}葛");
         let mut expected = vec![None; 1 + 3 + 4 + 4 + 3 + 1];
         for (unit, byte) in [0, 1, 4, 8, 15].into_iter().enumerate() {
@@ -249,8 +289,131 @@ mod tests {
 
     #[test]
     fn empty_text_has_only_the_end() {
-        let stream = Stream::new(&UnitText::new(""), EXACT, &MarkedChars::default());
+        let stream = Stream::new(&UnitText::new(""), EXACT, false, &MarkedChars::default());
         assert_eq!(stream.text(), "");
         assert_eq!(positions(&stream), [Some(0)]);
+    }
+
+    /// 語末の長音をまとめた流れの文字列と、1文字ずつ対応する元の文字列。
+    fn merged(text: &str, folds: Folds) -> (String, Vec<&str>) {
+        let units = UnitText::new(text);
+        let stream = Stream::new(&units, folds, true, &MarkedChars::default());
+        let bounds: Vec<u32> = positions(&stream).into_iter().flatten().collect();
+        let sources = bounds
+            .windows(2)
+            .map(|pair| {
+                let span = units.span(pair[0]..pair[1]);
+                &text[span.start..span.end]
+            })
+            .collect();
+        (stream.text, sources)
+    }
+
+    #[test]
+    fn one_final_long_vowel_of_each_katakana_run_is_merged() {
+        for (text, expected) in [
+            ("サーバー", "サーバ"),
+            ("サーバ", "サーバ"),
+            ("サーバーー", "サーバー"),
+            ("サーバー管理", "サーバ管理"),
+            ("サーバーとユーザー。", "サーバとユーザ。"),
+            ("ｻｰﾊﾞｰ", "サーバ"),
+            ("ーアー", "ーア"),
+            ("キー・ー", "キ・ー"),
+            ("カーﾞ", "カﾞ"),
+            ("サーバン", "サーバン"),
+        ] {
+            assert_eq!(merged(text, EXACT).0, expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn long_vowel_without_katakana_before_it_stays() {
+        for text in [
+            "あー",
+            "さーばー",
+            "ー",
+            "ーー",
+            "あーー",
+            "漢ー",
+            "Aー",
+            "",
+        ] {
+            assert_eq!(merged(text, EXACT).0, text);
+        }
+    }
+
+    #[test]
+    fn kana_fold_judges_runs_of_hiragana_and_katakana() {
+        for (text, exact, kana) in [
+            ("さーばー", "さーばー", "さーば"),
+            ("あー", "あー", "あ"),
+            ("サーバーの", "サーバの", "さーばーの"),
+            ("サーばー。", "サばー。", "さーば。"),
+            ("ーー", "ーー", "ーー"),
+        ] {
+            assert_eq!(merged(text, EXACT).0, exact, "{text}");
+            assert_eq!(merged(text, KANA).0, kana, "{text}");
+        }
+    }
+
+    #[test]
+    fn merged_unit_extends_to_the_end_of_the_long_vowel() {
+        assert_eq!(
+            merged("サーバー管理", EXACT).1,
+            ["サ", "ー", "バー", "管", "理"]
+        );
+        assert_eq!(merged("ｻｰﾊﾞｰ", EXACT).1, ["ｻ", "ｰ", "ﾊﾞｰ"]);
+        assert_eq!(merged("サーバーー", EXACT).1, ["サ", "ー", "バ", "ーー"]);
+
+        let units = UnitText::new("サーバー管理");
+        let stream = Stream::new(&units, EXACT, true, &MarkedChars::default());
+        let start = stream.text().find("バ").unwrap();
+        let end = start + "バ".len();
+        assert_eq!(
+            (stream.unit_at(start), stream.unit_at(end)),
+            (Some(2), Some(4))
+        );
+    }
+
+    #[test]
+    fn marked_chars_keep_their_marks_when_long_vowels_are_merged() {
+        assert_eq!(
+            merged("カ\u{309A}ー", EXACT),
+            ("\u{10FFFF}カ".into(), vec!["カ\u{309A}ー"])
+        );
+        assert_eq!(
+            merged("カー\u{301}", EXACT).0,
+            "カ\u{10FFFF}ー",
+            "結合文字の付いた長音は、別の文字なのでまとめない"
+        );
+    }
+
+    #[test]
+    fn long_vowels_stay_when_not_requested() {
+        assert_eq!(
+            encode("サーバー", EXACT, &MarkedChars::default()),
+            "サーバー"
+        );
+    }
+
+    #[test]
+    fn kana_runs_follow_the_unicode_scripts() {
+        let set = |pattern: &str| match regex_syntax::parse(pattern).unwrap().into_kind() {
+            regex_syntax::hir::HirKind::Class(regex_syntax::hir::Class::Unicode(set)) => set,
+            kind => panic!("{kind:?}"),
+        };
+        for (folds, pattern) in [
+            (EXACT, r"[\p{Katakana}ーｰ]"),
+            (KANA, r"[\p{Katakana}\p{Hiragana}ーｰ]"),
+        ] {
+            let mut actual = Vec::new();
+            for c in '\0'..=char::MAX {
+                if continues_kana_run(super::super::normalize_char(c), folds) {
+                    actual.push(regex_syntax::hir::ClassUnicodeRange::new(c, c));
+                }
+            }
+            assert_eq!(regex_syntax::hir::ClassUnicode::new(actual), set(pattern));
+        }
     }
 }

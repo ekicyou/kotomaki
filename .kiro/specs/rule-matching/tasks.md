@@ -33,7 +33,7 @@
   - _Dispatch: standard — 表し方は設計にあり、位置の対応を新しく書く_
   - _Requirements: 1.6, 1.7, 1.8, 1.9, 3.1, 3.2, 3.3_
 
-- [ ] 2.3 語末の長音をまとめた文字列を作る
+- [x] 2.3 語末の長音をまとめた文字列を作る
   - カタカナの並びの終わりの `ー` を1つだけ前の文字にまとめた文字列と、位置の対応を作る。前にカタカナのない `ー` はまとめない
   - `fold=kana` もあるときは、ひらがなとカタカナの並びで判定する
   - 完了の状態：`サーバー管理`・`サーバーー`・`あー`・`さーばー`（`fold=kana` あり、なし）の結果と、まとめた文字を含む範囲が `ー` まで戻ることを、単体テストで確かめられる
@@ -279,3 +279,4 @@
 - 2.1: `normalize` の入口は `UnitText::{new, len, span, cover, plain, base, marks}`、`Folds::apply`、`normalize_char`。`normalize/mod.rs` の `allow(dead_code, unused_imports)` は 7.3 で外す。
 - 2.2: `MarkedChars`（`assign`・`iter`）と `Stream`（`new`・`text`・`unit_at`）。1つの表をすべての `Folds` で共有できる。番号のない印付きの文字の2つ目が、割り当てた番号と同じ文字になることがあるので、固定の文字列と正規表現の走査は、始まりと終わりの両方で `unit_at` が `None` の一致を必ず捨てる。文字クラスは U+10FFFF だけに一致させず、次の1文字と組で一致させる。
 - 2.2: 定義に現れる印付きの文字が 65,534 種類を超えると `assign` が panic する。`Matcher::new` の説明に書く（7.1）。
+- 2.3: `Stream::new(units, folds, long_vowel, marked)`。まとめた文字の直後の `unit_at` は `ー` の次の番号を返す。`is_final_long_vowel(units, at, folds)` と `continues_kana_run(units.base(at), folds)` を 4.4 で使う。
