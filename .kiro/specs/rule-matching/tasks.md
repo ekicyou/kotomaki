@@ -79,7 +79,7 @@
   - _Dispatch: standard — 集合の計算を新しく書く_
   - _Requirements: 2.3, 4.10_
 
-- [ ] 4.3 (P) 固定の文字列をまとめて探す処理を作る
+- [x] 4.3 (P) 固定の文字列をまとめて探す処理を作る
   - 定義の文字列を、`fold` の組み合わせごとに1つの索引にまとめ、文字列ごとに、始まりと終わりの組をすべて返す。1文字の途中に当たる範囲は捨てる
   - 完了の状態：重なる文字列（`岡本` と `岡本太郎`）の両方が見つかり、全角と半角、`fold=case`・`fold=kana` の有無の違い、U+FFFC を含む文字列がどこにも一致しないことを、単体テストで確かめられる
   - _Boundary: literals_
@@ -284,3 +284,4 @@
 - 3.2: `bracket` の処理は、範囲を閉じた順（終わりの昇順）で返す。始まりの順が要る側で並べ替える。
 - 4.1: 単体テストは `matching::testing::{load, entry_id}` を使う。`load` は注釈に報告があると panic するので、誤りのある定義を使うテスト（4.8 の `Cause::InvalidDefinition`）では、報告を確かめない形を足す。`BlockMatches::new(block, boundary_drops, regions, listed)` が組み立ての入口。
 - 4.2: `positions` の入口は `PositionSet`、`run_ends`・`run_starts`（段落の長さに比例）、`run_ends_from`（1つの始まりから、昇順の連続した範囲）。回数は `model::Repeat` で渡す。
+- 4.3: `Literals::new(texts, marked)` の番号（`TextId`）は並びの位置。`scan` は `HashMap<StreamKey, Stream>` を受け取り、使う組み合わせの流れがないと panic する。呼び出し側は、すべての文字列に `MarkedChars::assign` を済ませ、使う `StreamKey` をすべて作る（4.7・7.1・7.2）。
