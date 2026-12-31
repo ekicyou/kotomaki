@@ -36,7 +36,7 @@
 
 ## Existing Spec Touchpoints
 - **Extends**: なし
-- **Adjacent**: `aozora-import`（引用＋文脈の指定を大量に書き出す）
+- **Adjacent**: `aozora-import`（引用＋文脈の指定を大量に書き出す）、`rule-effects`（並行して作る）
 
 ## Constraints
 - 評価の順は要件の「評価の意味論」に従う
@@ -58,3 +58,8 @@
 - 条件の書き方は `doc/言巻_注釈ルール文法.md` の「条件」で決まった。文節の境界は、`@start` でなく `start=bunsetsu` と書く。
 - `scope`・`nth`・`count`・`interval`・`block-nth`・`group`・`expect`・`force`・`suppress` は、構文木（`Condition`）として読めるだけで、評価はない。`nth` と `block-nth` は 1 から数え、0 は読み取りでエラーになる。
 - 引用＋文脈は `Atom::Quote` で、マッチのただ1つの部品としてだけ書ける。`force` と `suppress` は、評価できない定義の印を伝えない。
+
+## 申し送り（棚卸3より、2026-12-31）
+
+- `rule-effects` と並行して作る。`rule-matching` の設計が決めた専用のフォルダと、組み込みの定義のファイルだけを触る。
+- 引用の前後の文字列が段落をまたげるかは、文法で決めていない。同じ文だけの段落が2つあると、段落の中の文字列では1か所に決まらない。先に作る `aozora-import` の要件で決めるので、その結果に合わせる。

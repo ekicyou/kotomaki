@@ -27,7 +27,7 @@
 - 個々の報告を見つける処理は、それぞれの spec が受け持つ。ここでは集めて、足りない判定だけを足す
 
 ## Upstream / Downstream
-- **Upstream**: `rule-context`、`aozora-import`
+- **Upstream**: `rule-context`、`rule-effects`、`aozora-import`
 - **Downstream**: `lsp-server`（診断と出どころの表示）
 
 ## Existing Spec Touchpoints
@@ -42,7 +42,12 @@
 
 - 触るファイル: `crates/kotomaki-rules/`、`crates/kotomaki/`、スナップショット（新規）
 - 規模: M（12〜16）タスク（見込み）
-- 先に要るもの: `rule-context`・`aozora-import`
+- 先に要るもの: `rule-context`・`rule-effects`・`aozora-import`
 - 優先度の区分: A（開発者が要件文書で求めた）
 - 要件定義のモデル: Opus
 - クラウド: 可
+
+## 申し送り（棚卸3より、2026-12-31）
+
+- 衝突と、重なって捨てた一致は `rule-effects` が報告する。
+- `html-output` と並行して作る。未定義のクラスを見つける処理は `html-output` が持ち、この spec は報告を集めるだけにする。`cli.rs` と `main.rs` は、コマンドの登録の行を足すだけにする。

@@ -34,12 +34,12 @@ CSS の範囲と継承は `doc/言巻_スタイル要件.md` で定めている�
 - 編集のための画面と、差分での表示の更新
 
 ## Upstream / Downstream
-- **Upstream**: `rule-matching`、`project-layout`、`document-model`
+- **Upstream**: `rule-effects`、`project-layout`、`document-model`
 - **Downstream**: スタイルを適用した画面での編集、段階2の PDF
 
 ## Existing Spec Touchpoints
 - **Extends**: なし
-- **Adjacent**: `rule-context`（並行して作る。評価の結果の型を共有する）
+- **Adjacent**: `match-snapshot`（並行して作る。評価の結果の型を共有する）
 
 ## Constraints
 - CSS は素の標準 CSS とし、WebView2（Chromium）が表現できる範囲に限る
@@ -51,7 +51,7 @@ CSS の範囲と継承は `doc/言巻_スタイル要件.md` で定めている�
 
 - 触るファイル: HTML 出力の crate か `crates/kotomaki/` の新規モジュール（設計で決める）、サンプルの原稿（新規）、`Cargo.lock`。`crates/kotomaki-rules/` は触らない
 - 規模: L（22〜26）タスク（見込み）
-- 先に要るもの: `rule-matching`
+- 先に要るもの: `rule-effects`
 - 優先度の区分: A（開発者が要件文書で求めた）
 - 要件定義のモデル: Opus
 - クラウド: 可
@@ -69,3 +69,8 @@ CSS の範囲と継承は `doc/言巻_スタイル要件.md` で定めている�
 - `ImagePath` の解決した結果は、根の外へ出るパス（`../`）を含むことがある。画像を写すか参照するときに、根の外を読まないようにする。
 - 小説の設定では、画像だけの行の次の行からその段落の終わりまでがキャプションになる。場面転換は `BlockKind::SceneBreak` で、最上位にだけ置かれる。
 - 強調・太字・打ち消し線は要素にならない。HTML のタグは生の文字列として共通モデルに残る。出力に含めるかどうかを決める。
+
+## 申し送り（棚卸3より、2026-12-31）
+
+- `rule-matching` から `rule-effects` を分けた。領域の最終的なクラス・指示・情報は `rule-effects` が返す。そのため、始めるのは `rule-effects` の後になる。
+- `match-snapshot` と並行して作る。未定義のクラスを見つける処理はこの spec が持ち、`match-snapshot` は報告を集めるだけにする。`cli.rs` と `main.rs` は、コマンドの登録の行を足すだけにする。

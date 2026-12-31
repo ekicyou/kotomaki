@@ -27,7 +27,7 @@
 - 注釈の意味は変えない。結果が全体の評価と違えば、この spec の不具合とする
 
 ## Upstream / Downstream
-- **Upstream**: `rule-context`
+- **Upstream**: `rule-context`、`rule-effects`
 - **Downstream**: `lsp-server`、スタイルを適用した画面での編集
 
 ## Existing Spec Touchpoints
@@ -43,7 +43,7 @@
 
 - 触るファイル: `crates/kotomaki-core/`、`crates/kotomaki-rules/`
 - 規模: M（18〜22）タスク（見込み）
-- 先に要るもの: `rule-context`
+- 先に要るもの: `rule-context`・`rule-effects`
 - 優先度の区分: A（開発者が要件文書で求めた）
 - 要件定義のモデル: Opus
 - クラウド: 可
@@ -56,3 +56,7 @@
 ## 申し送り（`rule-language` より、2026-12-31）
 
 - `RuleSet` は、継承の列ごとに `DefinitionList` を持ち、同じ列には同じ `Arc` を返す。読み込んだ後にファイルを読み直さないので、注釈ファイルが変わったときに何を作り直すかを決める。
+
+## 申し送り（棚卸3より、2026-12-31）
+
+- 属性をまとめる処理は `rule-effects` が持つ。差分の評価は、この処理の結果も全体の評価と一致させる。
