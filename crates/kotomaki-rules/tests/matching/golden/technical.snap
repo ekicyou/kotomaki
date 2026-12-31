@@ -1,0 +1,350 @@
+unevaluated
+  初出@36 <- 初出@36 [Condition(Scope(Chapter)), Condition(Nth(Exactly(1)))]
+  初出の強調@37 <- 初出@36 [Condition(Scope(Chapter)), Condition(Nth(Exactly(1)))]
+  異体字@38 <- 異体字@38 [Condition(Fold(Variant))]
+  行頭@39 <- 行頭@39 [BuiltinWithoutBody(Name("line_start_prohibited"))]
+  大きな正規表現@40 <- 大きな正規表現@40 [RegexTooLarge("(a{1,1000}){1,1000}")]
+  見せ場@41 <- 見せ場@41 [Quote]
+
+#0 metadata 1:1-7:4
+  [0] 1:1-7:4 body.block@builtin
+
+#1 heading 9:1-9:21
+  text «Web APIの手引き»
+  [0] 9:3-9:14 «Web APIの手引き» body.block@builtin
+  [1] 9:3-9:10 «Web API» ウェブAPI@10
+      Class(["head"]) $w 9:3-9:6 «Web»
+      説明="後ろの部品" $a 9:7-9:10 «API»
+      label $w 9:3-9:6 «Web» [2]
+      label $a 9:7-9:10 «API» [5]
+  [2] 9:3-9:6 «Web» 用語.ウェブ@4
+      Class(["latin"])
+  [3] 9:3-9:6 «Web» 用語@8
+      Class(["term"])
+      same [2]
+  [4] 9:3-9:6 «Web» 題の中の用語@28
+      same [3]
+  [5] 9:7-9:10 «API» 用語.API@5
+      Abbr(Some("Application Programming Interface"))
+      分類="略語"
+  [6] 9:7-9:10 «API» 用語@8
+      Class(["term"])
+      same [5]
+  [7] 9:7-9:10 «API» 略語@9
+      Nobreak
+      same [6]
+  [8] 9:7-9:10 «API» 題の中の用語@28
+      same [6]
+  [9] 9:7-9:10 «API» 技術文書の略語@32
+
+#2 paragraph 11:1-11:46
+  text «ＡＰＩは２０２６年に\u{fffc}を公開した．APIsとMAPIは別の語である。旧称は使わない。»
+  [0] 11:1-11:46 «ＡＰＩは２０２６年に\u{fffc}を公開した．APIsとMAPIは別の語である。旧称は使わない。» body.block@builtin
+  [1] 11:1-11:4 «ＡＰＩ» 用語.API@5
+      Abbr(Some("Application Programming Interface"))
+      分類="略語"
+  [2] 11:1-11:4 «ＡＰＩ» 用語@8
+      Class(["term"])
+      same [1]
+  [3] 11:1-11:4 «ＡＰＩ» 略語@9
+      Nobreak
+      same [2]
+  [4] 11:1-11:4 «ＡＰＩ» 技術文書の略語@32
+  [5] 11:5-11:10 «２０２６年» 年@15
+      Tcy $n 11:5-11:9 «２０２６»
+      label $n 11:5-11:9 «２０２６» [14, 15, 16, 17]
+  [6] 11:20-11:21 «．» 文末@13
+      same [7]
+  [7] 11:20-11:21 «．» sentence_end@14
+  [8] 11:21-11:24 «API» 技術文書の略語@32
+  [9] 11:27-11:30 «API» 技術文書の略語@32
+  [10] 11:37-11:38 «。» 文末@13
+      same [11]
+  [11] 11:37-11:38 «。» sentence_end@14
+      same [18]
+  [12] 11:45-11:46 «。» 文末@13
+      same [13]
+  [13] 11:45-11:46 «。» sentence_end@14
+      same [19]
+  parts
+  [14] 11:5-11:6 «２» digit@builtin
+  [15] 11:6-11:7 «０» digit@builtin
+  [16] 11:7-11:8 «２» digit@builtin
+  [17] 11:8-11:9 «６» digit@builtin
+  [18] 11:37-11:38 «。» sentence_end@builtin
+  [19] 11:45-11:46 «。» sentence_end@builtin
+  dropped 11:21-11:24 «API» 用語.API@5
+  dropped 11:27-11:30 «API» 用語.API@5
+
+#3 heading 13:1-13:12
+  text «構成»
+  [0] 13:4-13:6 «構成» body.block@builtin
+  [1] 13:4-13:6 «構成» 節の題@26
+      Class(["section"])
+      same [0]
+
+#4 paragraph 15:1-15:44
+  text «サーバとｻｰﾊﾞｰとサーバー、ルーター（機器の総称）を置く。サーバントは別の語である。»
+  [0] 15:1-15:44 «サーバとｻｰﾊﾞｰとサーバー、ルーター（機器の総称）を置く。サーバントは別の語である。» body.block@builtin
+  [1] 15:1-15:4 «サーバ» 機器@2
+      分類="機器"
+      same [2]
+  [2] 15:1-15:4 «サーバ» 用語.サーバー@3
+      Index(Some("さーばー"))
+  [3] 15:1-15:4 «サーバ» 用語@8
+      Class(["term"])
+      same [1, 2]
+  [4] 15:1-15:4 «サーバ» 構成の節の用語@29
+      same [3]
+  [5] 15:5-15:10 «ｻｰﾊﾞｰ» 機器@2
+      分類="機器"
+      same [6]
+  [6] 15:5-15:10 «ｻｰﾊﾞｰ» 用語.サーバー@3
+      Index(Some("さーばー"))
+  [7] 15:5-15:10 «ｻｰﾊﾞｰ» 用語@8
+      Class(["term"])
+      same [5, 6]
+  [8] 15:5-15:10 «ｻｰﾊﾞｰ» 構成の節の用語@29
+      same [7]
+  [9] 15:11-15:15 «サーバー» 機器@2
+      分類="機器"
+      same [10]
+  [10] 15:11-15:15 «サーバー» 用語.サーバー@3
+      Index(Some("さーばー"))
+  [11] 15:11-15:15 «サーバー» 用語@8
+      Class(["term"])
+      same [9, 10]
+  [12] 15:11-15:15 «サーバー» 構成の節の用語@29
+      same [11]
+  [13] 15:16-15:20 «ルーター» 機器@2
+      分類="機器"
+  [14] 15:16-15:20 «ルーター» 用語@8
+      Class(["term"])
+      same [13]
+  [15] 15:16-15:20 «ルーター» 構成の節の用語@29
+      same [14]
+  [16] 15:20-15:27 «（機器の総称）» bracket@builtin
+      kind="（）"
+  [17] 15:21-15:26 «機器の総称» 括弧の中の語@20
+  [18] 15:30-15:31 «。» 文末@13
+      same [19]
+  [19] 15:30-15:31 «。» sentence_end@14
+      same [23]
+  [20] 15:31-15:36 «サーバント» 片仮名語@19
+      Class(["loan"])
+  [21] 15:43-15:44 «。» 文末@13
+      same [22]
+  [22] 15:43-15:44 «。» sentence_end@14
+      same [24]
+  parts
+  [23] 15:30-15:31 «。» sentence_end@builtin
+  [24] 15:43-15:44 «。» sentence_end@builtin
+
+#5 paragraph 17:1-17:55
+  text «\u{fffc}コマンドは250 msで終わり、負荷は12%と1234%、型番はA12、v2.10とv3がある……。»
+  [0] 17:1-17:55 «\u{fffc}コマンドは250 msで終わり、負荷は12%と1234%、型番はA12、v2.10とv3がある……。» body.block@builtin
+  [1] 17:1-17:9 «\u{fffc}コマンド» コードの後@21
+      Class(["command"]) $k 17:5-17:9 «コマンド»
+      label $c 17:1-17:5 «\u{fffc}» [15]
+      label $k 17:5-17:9 «コマンド» []
+  [2] 17:5-17:9 «コマンド» 片仮名語@19
+      Class(["loan"])
+  [3] 17:10-17:16 «250 ms» 数値と単位@17
+      Nobreak
+      Class(["unit"]) $u 17:14-17:16 «ms»
+      label $n 17:10-17:13 «250» [16, 17, 18]
+      label $u 17:14-17:16 «ms» []
+  [4] 17:10-17:13 «250» 桁@16
+      Tcy
+  [5] 17:24-17:27 «12%» 数値と単位@17
+      Nobreak
+      Class(["unit"]) $u 17:26-17:27 «%»
+      label $n 17:24-17:26 «12» [19, 20]
+      label $u 17:26-17:27 «%» []
+  [6] 17:24-17:26 «12» 桁@16
+      Tcy
+  [7] 17:28-17:33 «1234%» 数値と単位@17
+      Nobreak
+      Class(["unit"]) $u 17:32-17:33 «%»
+      label $n 17:28-17:32 «1234» [21, 22, 23, 24]
+      label $u 17:32-17:33 «%» []
+  [8] 17:32-17:34 «%、» 記号の並び@23
+  [9] 17:41-17:46 «v2.10» 版@18
+      Class(["version"])
+  [10] 17:44-17:46 «10» 桁@16
+      Tcy
+  [11] 17:47-17:49 «v3» 版@18
+      Class(["version"])
+  [12] 17:52-17:55 «……。» 記号の並び@23
+  [13] 17:54-17:55 «。» 文末@13
+      same [14]
+  [14] 17:54-17:55 «。» sentence_end@14
+      same [25]
+  parts
+  [15] 17:1-17:5 «\u{fffc}» any@builtin
+  [16] 17:10-17:11 «2» digit@builtin
+  [17] 17:11-17:12 «5» digit@builtin
+  [18] 17:12-17:13 «0» digit@builtin
+  [19] 17:24-17:25 «1» digit@builtin
+  [20] 17:25-17:26 «2» digit@builtin
+  [21] 17:28-17:29 «1» digit@builtin
+  [22] 17:29-17:30 «2» digit@builtin
+  [23] 17:30-17:31 «3» digit@builtin
+  [24] 17:31-17:32 «4» digit@builtin
+  [25] 17:54-17:55 «。» sentence_end@builtin
+  dropped 17:38-17:40 «12» 桁@16
+
+#6 paragraph 19:1-20:4
+  text «一行目\n二行目»
+  [0] 19:1-20:4 «一行目\n二行目» body.block@builtin
+  [1] 19:3-20:2 «目\n二» 改行の前後@22
+
+#7 heading 22:1-22:7
+  text «一覧»
+  [0] 22:5-22:7 «一覧» body.block@builtin
+
+#8 table 24:1-26:27
+  [0] 24:1-26:27 body.block@builtin
+
+#9 table-row 24:1-24:11
+  [0] 24:1-24:11 body.block@builtin
+
+#10 table-cell 24:2-24:6
+  text «用語»
+  [0] 24:3-24:5 «用語» body.block@builtin
+
+#11 table-cell 24:7-24:10
+  text «値»
+  [0] 24:8-24:9 «値» body.block@builtin
+
+#12 table-row 26:1-26:27
+  [0] 26:1-26:27 body.block@builtin
+
+#13 table-cell 26:2-26:8
+  text «サーバー»
+  [0] 26:3-26:7 «サーバー» body.block@builtin
+  [1] 26:3-26:7 «サーバー» 機器@2
+      分類="機器"
+      same [2]
+  [2] 26:3-26:7 «サーバー» 用語.サーバー@3
+      Index(Some("さーばー"))
+  [3] 26:3-26:7 «サーバー» 用語@8
+      Class(["term"])
+      same [1, 2]
+  [4] 26:3-26:7 «サーバー» 構成の節の用語@29
+      same [3]
+  [5] 26:3-26:7 «サーバー» 表の先頭の用語@30
+      same [3]
+
+#14 table-cell 26:9-26:26
+  text «ウェブとweb»
+  [0] 26:11-26:14+26:21-26:25 «ウェブとweb» body.block@builtin
+  [1] 26:11-26:14 «ウェブ» 片仮名語@19
+      Class(["loan"])
+  [2] 26:22-26:25 «web» 用語.ウェブ@4
+      Class(["latin"])
+  [3] 26:22-26:25 «web» 用語@8
+      Class(["term"])
+      same [2]
+  [4] 26:22-26:25 «web» 構成の節の用語@29
+      same [3]
+
+#15 block-quote 28:1-30:20
+  [0] 28:1-30:20 body.block@builtin
+  [1] 28:1-30:20 引用の全体@27
+      Class(["quote"])
+      same [0]
+
+#16 paragraph 28:3-28:14
+  text «引用のサーバーが動く。»
+  [0] 28:3-28:14 «引用のサーバーが動く。» body.block@builtin
+  [1] 28:6-28:10 «サーバー» 機器@2
+      分類="機器"
+      same [2]
+  [2] 28:6-28:10 «サーバー» 用語.サーバー@3
+      Index(Some("さーばー"))
+  [3] 28:6-28:10 «サーバー» 用語@8
+      Class(["term"])
+      same [1, 2]
+  [4] 28:6-28:10 «サーバー» 構成の節の用語@29
+      same [3]
+  [5] 28:6-28:10 «サーバー» 引用の用語@31
+      same [3]
+  [6] 28:13-28:14 «。» 文末@13
+      same [7]
+  [7] 28:13-28:14 «。» sentence_end@14
+      same [8]
+  parts
+  [8] 28:13-28:14 «。» sentence_end@builtin
+
+#17 block-quote 30:3-30:20
+  [0] 30:3-30:20 body.block@builtin
+  [1] 30:3-30:20 引用の全体@27
+      Class(["quote"])
+      same [0]
+
+#18 paragraph 30:5-30:20
+  text «入れ子のAPIとルーターが続く»
+  [0] 30:5-30:20 «入れ子のAPIとルーターが続く» body.block@builtin
+  [1] 30:9-30:12 «API» 用語.API@5
+      Abbr(Some("Application Programming Interface"))
+      分類="略語"
+  [2] 30:9-30:12 «API» 用語@8
+      Class(["term"])
+      same [1]
+  [3] 30:9-30:12 «API» 略語@9
+      Nobreak
+      same [2]
+  [4] 30:9-30:12 «API» 構成の節の用語@29
+      same [2]
+  [5] 30:9-30:12 «API» 引用の用語@31
+      same [2]
+  [6] 30:9-30:12 «API» 技術文書の略語@32
+  [7] 30:13-30:17 «ルーター» 機器@2
+      分類="機器"
+  [8] 30:13-30:17 «ルーター» 用語@8
+      Class(["term"])
+      same [7]
+  [9] 30:13-30:17 «ルーター» 構成の節の用語@29
+      same [8]
+
+#19 heading 32:1-32:6
+  text «運用»
+  [0] 32:4-32:6 «運用» body.block@builtin
+  [1] 32:4-32:6 «運用» 節の題@26
+      Class(["section"])
+      same [0]
+
+#20 list 34:1-35:15
+  [0] 34:1-35:15 body.block@builtin
+
+#21 list-item 34:1-34:10
+  [0] 34:1-34:10 body.block@builtin
+
+#22 paragraph 34:3-34:10
+  text «API(試作)»
+  [0] 34:3-34:10 «API(試作)» body.block@builtin
+  [1] 34:3-34:6 «API» 用語.API@5
+      Abbr(Some("Application Programming Interface"))
+      分類="略語"
+  [2] 34:3-34:6 «API» 用語@8
+      Class(["term"])
+      same [1]
+  [3] 34:3-34:6 «API» 略語@9
+      Nobreak
+      same [2]
+  [4] 34:3-34:6 «API» 技術文書の略語@32
+  [5] 34:6-34:10 «(試作)» bracket@builtin
+      kind="()"
+
+#23 list-item 35:1-35:15
+  [0] 35:1-35:15 body.block@builtin
+
+#24 paragraph 35:3-35:15
+  text «ルーター»
+  [0] 35:4-35:6+35:13-35:15 «ルーター» body.block@builtin
+  [1] 35:4-35:6+35:13-35:15 «ルーター» 機器@2
+      分類="機器"
+  [2] 35:4-35:6+35:13-35:15 «ルーター» 用語@8
+      Class(["term"])
+      same [1]

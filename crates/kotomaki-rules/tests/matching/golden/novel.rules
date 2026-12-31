@@ -1,0 +1,40 @@
+# 人物
+勇者 : 人物.勇者岡本 : 立場="主役"
+人物.勇者岡本 : "勇者岡本" | "岡本" not-followed-by="町" group=term : reading="ゆうしゃおかもと" 分類="味方"
+人物.賢者ミナ : "ミナ" fold=kana expect=match : reading="みな" 分類="味方"
+人物.魔王 : "魔王" : 分類="敵"
+人物 : 人物.勇者岡本 | 人物.賢者ミナ | 人物.魔王 | 勇者 : class="person"
+人物 : 人物 not-in=bracket[kind="『』"] : 人物 nobreak
+敬称 : "様" | "殿" | "さん" :
+呼びかけ : 人物$p 敬称$k : ruby$p class$k="honorific" priority=10
+敵の近く : 人物[分類="味方"]$a any{0,5} 人物[分類="敵"]$b : class$b="alert"
+主役 : 人物[立場="主役" reading] :
+連名 : (人物 "と"){1,2}$p 人物$q : class$p="pair"
+
+# 括弧と文
+括弧 : bracket : class="bracket"
+台詞 : bracket[kind="「」"] start=paragraph : class="dialogue"
+作中作 : bracket[kind="『』"] in=bracket[kind="「」"] : kenten
+文頭の人物 : 人物 start=sentence :
+文末の人物 : 人物 end=sentence :
+段落の頭の人物 : 人物 start=paragraph :
+段落の末の漢字 : kanji{1,} end=paragraph :
+一文だけの段落 : /.+/ has=人物 not-has=sentence_end :
+
+# 語と構造
+地名 : "葛󠄀城" : ruby="かつら|ぎ"
+難読 : "雨催い" : 種類="当て字" kenten
+難読 : 難読 | "東雲" : 難読 種類="難読"
+漢字の連なり : kanji{1,} length=2..4 not-preceded-by=hiragana not-before=人物 : 種類="熟語"
+第一章の人物 : 人物 anchor="第一章" after="、" :
+章の題 : body.block block=heading : class="chapter"
+場面 : body.block block=scene-break : class="scene"
+
+# まだ評価しない定義
+会話の人物 : 人物 in=dialogue : class="speaker"
+場面の初出 : 人物 scope=scene nth=1 : ruby
+場面の最後 : 人物 scope=scene nth=last :
+場面の最後の敬称 : 場面の最後 敬称 :
+地の文 : any{1,} not-in=場面の最後 :
+文節の頭 : kanji{1,} start=bunsetsu :
+場面の初出 : 人物 start=paragraph not-has=敬称 not-after=人物 : 場面の初出
