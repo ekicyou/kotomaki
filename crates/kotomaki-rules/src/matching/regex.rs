@@ -6,7 +6,11 @@ use std::convert::Infallible;
 use std::mem;
 use std::ops::Range;
 use std::slice;
+use std::sync::Mutex;
 
+use regex_automata::hybrid::dfa::{Cache, DFA, OverlappingState};
+use regex_automata::nfa::thompson::{NFA, WhichCaptures};
+use regex_automata::{Anchored, Input, MatchKind};
 use regex_syntax::ast::parse::Parser;
 use regex_syntax::ast::{
     self, Ast, ClassBracketed, ClassSet, ClassSetItem, RepetitionKind, RepetitionRange,
@@ -17,11 +21,16 @@ use unicode_normalization::char::is_combining_mark;
 
 use crate::normalize::{Folds, MarkedChars, Stream, UNASSIGNED, UnitText, normalize_char};
 
+use super::positions::PositionSet;
+
 /// インラインコードを置き換えた記号。
 const OBJECT: char = '\u{FFFC}';
 
 /// 面16の始まり。流れの面16の文字は、割り当てた番号か `UNASSIGNED` である。
 const PLANE_16: char = '\u{100000}';
+
+/// 大きさの上限。繰り返しを書き並べた形に開いたときの、文字と文字クラスの数で比べる。
+const MAX_SIZE: u32 = 1000;
 
 /// 正規化か `fold` で変わる文字を、すべて含む範囲。
 const CHANGING: [(char, char); 4] = [('A', 'Z'), ('ァ', 'ヾ'), ('０', 'ｚ'), ('ｦ', 'ﾝ')];
@@ -35,9 +44,150 @@ pub(super) fn assign_marked(source: &str, folds: Folds, marked: &mut MarkedChars
     }
 }
 
-/// 正規表現を、照合に渡す文字列に合わせた形に変える。印付きの文字には、先に `assign_marked` で番号を割り当てておく。
-pub(super) fn translate(source: &str, folds: Folds, marked: &MarkedChars) -> Hir {
-    Translation { folds, marked }.hir(&join_units(source, folds, marked))
+/// 正規表現1つの、一致の始まりと終わりの走査。
+pub(super) struct Regex {
+    forward: Scanner,
+    reverse: Scanner,
+}
+
+impl Regex {
+    /// 照合の準備をする。大きさの上限を超えるなら `None` を返す。
+    ///
+    /// `source` は `regex_scope::check` を通った正規表現にし、印付きの文字には、先に `assign_marked` で番号を割り当てておく。
+    pub fn new(source: &str, folds: Folds, marked: &MarkedChars) -> Option<Self> {
+        let ast = join_units(source, folds, marked);
+        if size(&ast) > MAX_SIZE {
+            return None;
+        }
+        let hir = Translation { folds, marked }.hir(&ast);
+        Some(Self {
+            forward: Scanner::new(&hir, false),
+            reverse: Scanner::new(&hir, true),
+        })
+    }
+
+    /// 一致の始まりになる位置を、流れの1回の走査で集める。
+    ///
+    /// `stream` は、`new` と同じ `folds` と番号の表で作ったものにする。
+    pub fn starts(&self, stream: &Stream) -> PositionSet {
+        let len = stream.unit_at(stream.text().len());
+        let mut starts = PositionSet::new(len.expect("末尾には番号がある"));
+        self.reverse
+            .scan(stream, Input::new(stream.text()), |start| {
+                starts.insert(start)
+            });
+        starts
+    }
+
+    /// `start` 番の1文字から始まる一致の終わりを、昇順ですべて返す。
+    ///
+    /// `stream` は `starts` と同じものにする。
+    pub fn ends(&self, stream: &Stream, start: u32) -> Vec<u32> {
+        let input = Input::new(stream.text())
+            .range(byte_at(stream, start)..)
+            .anchored(Anchored::Yes);
+        let mut ends = Vec::new();
+        self.forward.scan(stream, input, |end| ends.push(end));
+        ends
+    }
+}
+
+struct Scanner {
+    dfa: DFA,
+    cache: Mutex<Cache>,
+    reverse: bool,
+}
+
+impl Scanner {
+    fn new(hir: &Hir, reverse: bool) -> Self {
+        let nfa = NFA::compiler()
+            .configure(
+                NFA::config()
+                    .reverse(reverse)
+                    .which_captures(WhichCaptures::None)
+                    .nfa_size_limit(None),
+            )
+            .build_from_hir(hir)
+            .expect("大きさは `MAX_SIZE` だけで決める");
+        let dfa = DFA::builder()
+            .configure(
+                DFA::config()
+                    .match_kind(MatchKind::All)
+                    .skip_cache_capacity_check(true)
+                    .minimum_cache_clear_count(None),
+            )
+            .build_from_nfa(nfa)
+            .expect("作業領域の下限を確かめない設定");
+        let cache = Mutex::new(dfa.create_cache());
+        Self {
+            dfa,
+            cache,
+            reverse,
+        }
+    }
+
+    /// 一致の端になる1文字の番号を、走査の順にすべて渡す。1文字の途中に当たる端は捨てる。
+    fn scan(&self, stream: &Stream, input: Input<'_>, mut found: impl FnMut(u32)) {
+        let mut cache = self.cache.lock().expect("走査は panic しない");
+        let mut state = OverlappingState::start();
+        loop {
+            if self.reverse {
+                self.dfa
+                    .try_search_overlapping_rev(&mut cache, &input, &mut state)
+            } else {
+                self.dfa
+                    .try_search_overlapping_fwd(&mut cache, &input, &mut state)
+            }
+            .expect("走査をあきらめない設定");
+            let Some(edge) = state.get_match() else { break };
+            if let Some(unit) = stream.unit_at(edge.offset()) {
+                found(unit);
+            }
+        }
+    }
+}
+
+/// `unit` 番の1文字が始まる、流れのバイトの位置。
+fn byte_at(stream: &Stream, unit: u32) -> usize {
+    let unit_before = |byte: usize| (0..=byte).rev().find_map(|at| stream.unit_at(at));
+    let (mut low, mut high) = (0, stream.text().len());
+    while low < high {
+        let middle = low.midpoint(high);
+        if unit_before(middle) < Some(unit) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    assert_eq!(stream.unit_at(low), Some(unit), "流れにない番号");
+    low
+}
+
+/// 繰り返しを書き並べた形に開いたときの、文字と文字クラスの数。
+fn size(ast: &Ast) -> u32 {
+    let sum = |asts: &[Ast]| asts.iter().map(size).fold(0, u32::saturating_add);
+    match ast {
+        Ast::Repetition(repetition) => {
+            let (min, max) = counts(&repetition.op.kind);
+            size(&repetition.ast).saturating_mul(max.unwrap_or(min.max(1)))
+        }
+        Ast::Group(group) => size(&group.ast),
+        Ast::Alternation(branches) => sum(&branches.asts),
+        Ast::Concat(parts) => sum(&parts.asts),
+        _ => 1,
+    }
+}
+
+/// 繰り返しの最小と最大の回数。
+fn counts(kind: &RepetitionKind) -> (u32, Option<u32>) {
+    match *kind {
+        RepetitionKind::ZeroOrOne => (0, Some(1)),
+        RepetitionKind::ZeroOrMore => (0, None),
+        RepetitionKind::OneOrMore => (1, None),
+        RepetitionKind::Range(RepetitionRange::Exactly(n)) => (n, Some(n)),
+        RepetitionKind::Range(RepetitionRange::AtLeast(min)) => (min, None),
+        RepetitionKind::Range(RepetitionRange::Bounded(min, max)) => (min, Some(max)),
+    }
 }
 
 fn parse(source: &str) -> Ast {
@@ -191,14 +341,7 @@ impl Translation<'_> {
             }
             Ast::ClassBracketed(class) => self.class(&segments(class), items(class), class.negated),
             Ast::Repetition(repetition) => {
-                let (min, max) = match repetition.op.kind {
-                    RepetitionKind::ZeroOrOne => (0, Some(1)),
-                    RepetitionKind::ZeroOrMore => (0, None),
-                    RepetitionKind::OneOrMore => (1, None),
-                    RepetitionKind::Range(RepetitionRange::Exactly(n)) => (n, Some(n)),
-                    RepetitionKind::Range(RepetitionRange::AtLeast(min)) => (min, None),
-                    RepetitionKind::Range(RepetitionRange::Bounded(min, max)) => (min, Some(max)),
-                };
+                let (min, max) = counts(&repetition.op.kind);
                 Hir::repetition(Repetition {
                     min,
                     max,
@@ -354,10 +497,6 @@ fn contains(set: &ClassUnicode, c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use regex_automata::hybrid::dfa::DFA;
-    use regex_automata::nfa::thompson::NFA;
-    use regex_automata::{Anchored, Input, MatchKind};
-
     use super::*;
     use crate::regex_scope;
 
@@ -377,7 +516,9 @@ mod tests {
     /// 正規表現が、本文の全体に一致しうるか。
     fn covers(source: &str, folds: Folds, body: &str, marked: &MarkedChars) -> bool {
         let nfa = NFA::compiler()
-            .build_from_hir(&translate(source, folds, marked))
+            .build_from_hir(
+                &(Translation { folds, marked }).hir(&join_units(source, folds, marked)),
+            )
             .unwrap();
         let dfa = DFA::builder()
             .configure(DFA::config().match_kind(MatchKind::All))
@@ -756,5 +897,203 @@ mod tests {
         let nested = |inner| format!("{}{inner}{}", "(".repeat(249), ")".repeat(249));
         assert_covers(&nested("葛\u{E0100}"), EXACT, &["葛\u{E0100}"], &["葛"]);
         assert_covers(&nested("(\u{FFFC})"), EXACT, &[], &["\u{FFFC}"]);
+    }
+
+    fn regex(
+        source: &str,
+        folds: Folds,
+        bodies: &[&str],
+        number_bodies: bool,
+    ) -> (Regex, Vec<Stream>) {
+        assert_eq!(regex_scope::check(source), Ok(()), "{source}");
+        let mut marked = MarkedChars::default();
+        assign_marked(source, folds, &mut marked);
+        if number_bodies {
+            for body in bodies {
+                marked.assign(&UnitText::new(body), folds);
+            }
+        }
+        let streams = bodies
+            .iter()
+            .map(|body| Stream::new(&UnitText::new(body), folds, false, &marked));
+        (
+            Regex::new(source, folds, &marked).expect(source),
+            streams.collect(),
+        )
+    }
+
+    /// 始まりと、始まりごとの終わりの組をすべて並べる。始まりの候補でない位置に終わりがあれば panic する。
+    fn all_ranges(regex: &Regex, stream: &Stream) -> Vec<(u32, u32)> {
+        let starts = regex.starts(stream);
+        let len = stream.unit_at(stream.text().len()).unwrap();
+        let mut ranges = Vec::new();
+        for start in 0..=len {
+            let ends = regex.ends(stream, start);
+            assert!(ends.is_sorted_by(|a, b| a < b), "{ends:?}");
+            assert_eq!(starts.contains(start), !ends.is_empty(), "{start}");
+            ranges.extend(ends.into_iter().map(|end| (start, end)));
+        }
+        ranges
+    }
+
+    #[test]
+    fn every_start_and_end_is_found() {
+        for (source, body, expected) in [
+            ("a+", "aab", vec![(0, 1), (0, 2), (1, 2)]),
+            ("a|ab", "ab", vec![(0, 1), (0, 2)]),
+            ("a{0,1}b", "bab", vec![(0, 1), (1, 3), (2, 3)]),
+            ("a", "", vec![]),
+            (
+                "葛\u{E0100}+",
+                "葛\u{E0100}葛\u{E0100}葛",
+                vec![(0, 1), (0, 2), (1, 2)],
+            ),
+            // 番号のない印付きの文字の途中は、始まりにも終わりにもならない。
+            ("葛", "葛\u{E0100}", vec![]),
+            ("葛\u{E0100}", "\u{100000}", vec![]),
+            ("葛*あ", "葛\u{E0100}あ", vec![(1, 2)]),
+            (".", "あ\n葛\u{E0100}", vec![(0, 1), (1, 2), (2, 3)]),
+        ] {
+            let (regex, streams) = regex(source, EXACT, &[body], false);
+            assert_eq!(
+                all_ranges(&regex, &streams[0]),
+                expected,
+                "{source:?} {body:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn starts_and_ends_equal_a_full_match_of_every_range() {
+        let bodies = [
+            "",
+            "葛\u{E0100}葛\u{E0100}葛葛\u{E0101}",
+            "a\nあ\u{FFFC}葛\u{E0100}\u{100000}\n",
+            "\u{301}Ａａか\u{3099}ｶﾞ",
+            "\n\n",
+        ];
+        for source in [
+            "葛\u{E0100}+",
+            ".",
+            ".{2,3}",
+            "(.葛)+",
+            "[^葛]+",
+            r"\p{Han}{1,2}",
+            "a|(ab|が)+|a.",
+            "(a*|.{2})+\n",
+            "\u{100000}{1,2}",
+            r"[^\s\S]",
+        ] {
+            for folds in [EXACT, CASE, KANA] {
+                for number_bodies in [false, true] {
+                    let (regex, streams) = regex(source, folds, &bodies, number_bodies);
+                    let mut marked = MarkedChars::default();
+                    assign_marked(source, folds, &mut marked);
+                    for (body, stream) in bodies.iter().zip(&streams) {
+                        let units = UnitText::new(body);
+                        let len = units.len() as u32;
+                        let ranges =
+                            (0..=len).flat_map(|start| (start..=len).map(move |end| (start, end)));
+                        let expected: Vec<_> = ranges
+                            .filter(|&(start, end)| {
+                                let span = units.span(start..end);
+                                covers(source, folds, &body[span.start..span.end], &marked)
+                            })
+                            .collect();
+                        assert_eq!(
+                            all_ranges(&regex, stream),
+                            expected,
+                            "{source:?} {folds:?} {body:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_size_counts_chars_and_classes_up_to_the_limit() {
+        let marked_char = "葛\u{E0100}";
+        for (allowed, rejected) in [
+            ("a{1,1000}", "a{1,1000}b"),
+            ("[ab]{1,1000}", "[^」]{0,1000}」"),
+            ("a{1000,}", "ba{1000,}"),
+            ("(a*b+){500}", "(a*b+){500}c?"),
+            ("(ab|c){333}d", "(ab|c){333}(d|e)"),
+            ("(a{10}){100}", "(a{1,1000}){1,1000}"),
+            (&marked_char.repeat(1000), &marked_char.repeat(1001)),
+            (&"ｶﾞ".repeat(1000), &"ｶﾞ".repeat(1001)),
+        ] {
+            let mut marked = MarkedChars::default();
+            for source in [allowed, rejected] {
+                assert_eq!(regex_scope::check(source), Ok(()), "{source}");
+                assign_marked(source, EXACT, &mut marked);
+            }
+            assert!(Regex::new(allowed, EXACT, &marked).is_some(), "{allowed}");
+            assert!(Regex::new(rejected, EXACT, &marked).is_none(), "{rejected}");
+        }
+    }
+
+    #[test]
+    fn a_huge_size_does_not_overflow() {
+        let huge = format!("{}a{}", "(".repeat(100), "{1,1000})".repeat(100));
+        assert_eq!(regex_scope::check(&huge), Ok(()));
+        let marked = MarkedChars::default();
+        for source in [
+            huge.clone(),
+            format!("{huge}{huge}"),
+            format!("{huge}|{huge}"),
+        ] {
+            assert!(Regex::new(&source, EXACT, &marked).is_none());
+        }
+        let (regex, streams) = regex(&format!("{huge}{{0}}a"), EXACT, &["a"], false);
+        assert_eq!(all_ranges(&regex, &streams[0]), [(0, 1)]);
+    }
+
+    #[test]
+    fn a_reused_cache_does_not_change_the_result() {
+        let bodies = ["aab", "", "葛\u{E0100}ab", "bbbb", "aab"];
+        let (reused, streams) = regex("(a|葛\u{E0100})+b?|b{2}", EXACT, &bodies, false);
+        for stream in streams.iter().chain(streams.iter().rev()) {
+            let (fresh, _) = regex("(a|葛\u{E0100})+b?|b{2}", EXACT, &bodies, false);
+            assert_eq!(all_ranges(&reused, stream), all_ranges(&fresh, stream));
+        }
+    }
+
+    #[test]
+    fn a_scan_goes_on_after_the_cache_is_cleared() {
+        let mut random = 1u32;
+        let body: String = (0..40_000)
+            .map(|_| {
+                random ^= random << 13;
+                random ^= random >> 17;
+                random ^= random << 5;
+                if random & 1 == 0 { 'a' } else { 'b' }
+            })
+            .collect();
+        let at_a = |at: usize| body.as_bytes().get(at) == Some(&b'a');
+
+        let (regex_ends, streams) = regex("[ab]*a[ab]{15}", EXACT, &[&body], false);
+        let expected: Vec<_> = (16..=40_000)
+            .filter(|&end| at_a(end as usize - 16))
+            .collect();
+        assert_eq!(regex_ends.ends(&streams[0], 0), expected);
+        assert!(regex_ends.forward.cache.lock().unwrap().clear_count() > 0);
+
+        let (regex_starts, _) = regex("[ab]{15}a[ab]*", EXACT, &[], false);
+        let expected: Vec<_> = (0..40_000)
+            .filter(|&start| at_a(start as usize + 15))
+            .collect();
+        assert_eq!(
+            regex_starts.starts(&streams[0]).iter().collect::<Vec<_>>(),
+            expected
+        );
+        assert!(regex_starts.reverse.cache.lock().unwrap().clear_count() > 0);
+    }
+
+    #[test]
+    fn a_regex_is_shared_between_threads() {
+        fn shared<T: Send + Sync>() {}
+        shared::<Regex>();
     }
 }
