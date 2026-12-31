@@ -6,6 +6,8 @@
 
 mod check;
 mod cli;
+#[allow(dead_code)]
+mod import;
 mod list;
 mod output;
 mod rules;

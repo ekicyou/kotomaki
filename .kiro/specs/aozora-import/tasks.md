@@ -9,7 +9,7 @@
 > - 対応表と利用者向けの文書は、要件 1 と要件 13 の成果物なので、タスクに含める。
 > - Windows での動き（11.5、11.10）は、クラウドでは確かめられない。`/kiro-complete` のときに、`crates-io.yml` を `publish` なしで動かして `test-windows` で確かめる。
 
-- [ ] 1. 土台：取り込みのモジュールを用意する
+- [x] 1. 土台：取り込みのモジュールを用意する
   - 設計のファイル構成どおりのモジュールを宣言し、中身のない形で置く。それぞれに、日本語の1行の説明を付ける
   - 完了の状態：`cargo build -p kotomaki --locked` が通り、`Cargo.lock` に差分がない
   - _Dispatch: mechanical — ファイル構成が設計にある_
@@ -283,3 +283,8 @@
   - _Depends: 5.3, 6.2, 7.1_
   - _Dispatch: mechanical — 直す場所と内容が設計にある_
   - _Requirements: 13.1, 13.2, 13.3, 13.4_
+
+## Implementation Notes
+
+- 1: `Counts` は `convert.rs` に置いた。`convert` は `mod` を使えない層で、`Work` が `Counts` を持つためである。`mod.rs` と `output.rs` は `convert::Counts` を使う。
+- 全体テスト: `/kiro-complete` で動かす（full suite: left to /kiro-complete）。
