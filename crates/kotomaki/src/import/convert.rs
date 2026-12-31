@@ -8,10 +8,11 @@ use kotomaki_rules::model::{AttributeName, ContentItem, Instruction};
 use serde::Serialize;
 
 use super::codes::{
-    Kind, NO_TARGET, Outcome, RUBY, UNCLOSED_MARK, UNKNOWN_GAIJI, UNKNOWN_NOTE, UNSUPPORTED_NOTE,
+    Kind, NO_TARGET, Outcome, RUBY, UNCLOSED_MARK, UNKNOWN_GAIJI, UNKNOWN_NOTE, UNPAIRED_NOTE,
+    UNSUPPORTED_NOTE,
 };
 use super::decode::Source;
-use super::notes::{Form, Note, Style, Target};
+use super::notes::{Form, Note, PairKey, Style, Target};
 use super::parts::is_blank;
 use super::scan::{Cell, CharClass, Event, EventKind, scan};
 
@@ -82,6 +83,17 @@ struct Info {
     warning: Option<(Kind, &'static str)>,
 }
 
+/// 開いている範囲。
+struct Span {
+    key: PairKey,
+    /// 範囲の始まりの、段落の中の文字の番号。段落は `note` と同じ。
+    start: usize,
+    /// 付ける指定。見出しでは空。
+    styles: Vec<Style>,
+    /// 閉じて変換できなかったときに残す、開始の注記。
+    note: Info,
+}
+
 /// 読んでいる行。
 struct Row<'a> {
     /// 行の頭の、元のファイルでの文字の番号。
@@ -112,6 +124,13 @@ fn quoted_cells(event: &Event, quotation: &str) -> Vec<Cell> {
 
 fn text_of(cells: &[Cell]) -> String {
     cells.iter().map(|cell| cell.c).collect()
+}
+
+/// 前後の空白を除いた段落の文字が、すべて `chars` にあるか。
+fn is_whole_range(text: &str, chars: Range<usize>) -> bool {
+    !text.trim().is_empty()
+        && text.chars().take(chars.start).all(char::is_whitespace)
+        && text.chars().skip(chars.end).all(char::is_whitespace)
 }
 
 /// 1つの注記に並ぶ指定をまとめた、定義名の種類と注釈内容。
@@ -248,6 +267,8 @@ struct Converter<'a> {
     /// 直前の段落の後ろにたまった空行の数。
     blanks: usize,
     infos: Vec<Info>,
+    /// 開いた順に並ぶ。
+    spans: Vec<Span>,
 }
 
 impl<'a> Converter<'a> {
@@ -258,6 +279,7 @@ impl<'a> Converter<'a> {
             work: Work::default(),
             blanks: 0,
             infos: Vec::new(),
+            spans: Vec::new(),
         }
     }
 
@@ -300,6 +322,7 @@ impl<'a> Converter<'a> {
         };
         let mut kind = "note";
         let mut warning = None;
+        let mut opened = None;
         match &event.kind {
             EventKind::Bar | EventKind::AccentGroup { .. } => return,
             EventKind::Gaiji { known: true } => {
@@ -358,6 +381,31 @@ impl<'a> Converter<'a> {
                 };
                 warning = Some((NO_TARGET, reason));
             }
+            EventKind::Note(
+                Note::Apply {
+                    form: Form::Open, ..
+                }
+                | Note::Heading {
+                    form: Form::Open, ..
+                }
+                | Note::Close { block: false, .. },
+            ) if event.in_reading => {
+                warning = Some((NO_TARGET, "ルビの読みの中では、本文の範囲を囲めません"));
+            }
+            EventKind::Note(Note::Apply {
+                form: Form::Open,
+                styles,
+            }) => opened = Some((styles[0].key(), styles.clone())),
+            EventKind::Note(Note::Heading {
+                form: Form::Open,
+                level,
+            }) => opened = Some((PairKey::Heading(*level), Vec::new())),
+            EventKind::Note(Note::Close { block: false, key }) => {
+                warning = self.close(*key, row.paragraph, event.at.min(row.cells.len()));
+                if warning.is_none() {
+                    return;
+                }
+            }
             EventKind::Note(note) => {
                 let target = match note {
                     Note::Remark { target } => {
@@ -409,13 +457,91 @@ impl<'a> Converter<'a> {
                 warning = Some((RUBY, reason));
             }
         }
-        self.infos.push(Info {
+        let note = Info {
             source,
             paragraph: row.paragraph,
             chars,
             kind,
             warning,
-        });
+        };
+        match opened {
+            Some((key, styles)) => self.spans.push(Span {
+                key,
+                start: event.at.min(row.cells.len()),
+                styles,
+                note,
+            }),
+            None => self.infos.push(note),
+        }
+    }
+
+    /// 最後に開いた同じ鍵の範囲を、`paragraph` の `end` の手前で閉じ、指定か見出しにする。
+    /// できないときは、開始の注記を情報に回して、終了の注記にも当てはまる警告を返す。
+    fn close(
+        &mut self,
+        key: PairKey,
+        paragraph: usize,
+        end: usize,
+    ) -> Option<(Kind, &'static str)> {
+        let Some(index) = self.spans.iter().rposition(|span| span.key == key) else {
+            return Some((UNPAIRED_NOTE, "対応する開始の注記がありません"));
+        };
+        let span = self.spans.remove(index);
+        let first = span.note.paragraph;
+        let paragraphs = &mut self.work.paragraphs;
+        let mut pieces = (first..=paragraph)
+            .map(|index| {
+                let start = if index == first { span.start } else { 0 };
+                let end = if index == paragraph {
+                    end
+                } else {
+                    paragraphs[index].text.chars().count()
+                };
+                (index, start..end)
+            })
+            .filter(|(_, chars)| !chars.is_empty());
+        let warning = match (pieces.next(), key) {
+            (None, _) => Some((NO_TARGET, "開始と終了の注記のあいだに文字がありません")),
+            (Some(piece), PairKey::Style(_)) => {
+                let (kind, items) = combine(&span.styles);
+                let marks = std::iter::once(piece)
+                    .chain(pieces)
+                    .map(|(paragraph, chars)| Mark {
+                        source: span.note.source.start,
+                        paragraph,
+                        chars,
+                        whole: false,
+                        kind,
+                        items: items.clone(),
+                    });
+                self.work.marks.extend(marks);
+                None
+            }
+            (Some((index, chars)), PairKey::Heading(level)) => {
+                if pieces.next().is_some() {
+                    Some((
+                        UNSUPPORTED_NOTE,
+                        "2行以上にわたる見出しを表す書き方がありません",
+                    ))
+                } else if !is_whole_range(&paragraphs[index].text, chars) {
+                    Some((NO_TARGET, "囲んだ文字が、行の文字の全体と一致しません"))
+                } else if paragraphs[index].level > 0 {
+                    Some((NO_TARGET, "この行は、ほかの注記で見出しになっています"))
+                } else {
+                    paragraphs[index].level = level;
+                    None
+                }
+            }
+        };
+        if warning.is_some() {
+            self.infos.push(Info {
+                warning,
+                ..span.note
+            });
+        } else {
+            self.work.counts.converted += 2;
+        }
+        warning
     }
 
     fn report(&mut self, source: Range<usize>, warning: (Kind, &str), outcome: Outcome) {
@@ -431,6 +557,11 @@ impl<'a> Converter<'a> {
     }
 
     fn finish(mut self) -> Work {
+        let unpaired = Some((UNPAIRED_NOTE, "対応する終了の注記がありません"));
+        self.infos.extend(self.spans.drain(..).map(|span| Info {
+            warning: unpaired,
+            ..span.note
+        }));
         self.keep_infos();
         self.work.marks.sort_by_key(|mark| mark.source);
         self.work
@@ -1257,6 +1388,298 @@ mod tests {
             assert_eq!(report.code, NO_TARGET.code);
             assert_eq!(report.data["note"], note);
         }
+    }
+
+    /// `expected` は、段落の番号、文字の範囲、定義名の種類。
+    #[track_caller]
+    fn check_marks(text: &str, expected: &[(usize, Range<usize>, &str)]) -> Work {
+        let work = convert_text(text);
+        let marks: Vec<_> = work
+            .marks
+            .iter()
+            .map(|mark| {
+                assert!(!mark.whole, "{text}");
+                (mark.paragraph, mark.chars.clone(), mark.kind)
+            })
+            .collect();
+        assert_eq!(marks, expected, "{text}");
+        work
+    }
+
+    #[test]
+    fn styles_are_attached_to_the_text_between_the_open_and_close_notes() {
+        for (text, chars, kind, instructions) in [
+            (
+                "甲［＃傍点］乙《おつ》丙［＃傍点終わり］丁",
+                1..3,
+                "kenten",
+                vec![Instruction::Kenten],
+            ),
+            (
+                "［＃左に二重傍線］甲［＃左に二重傍線終わり］",
+                0..1,
+                "line",
+                vec![class(&["aozora-line-double", "aozora-left"])],
+            ),
+            (
+                "［＃２段階大きな文字］〔e'〕甲［＃大きな文字終わり］",
+                0..2,
+                "style",
+                vec![class(&["aozora-larger-2"])],
+            ),
+            // 並ぶ指定は、先頭の指定の終了の注記で閉じる。
+            (
+                "［＃太字、縦中横、斜体］甲［＃太字終わり］乙",
+                0..1,
+                "style",
+                vec![Instruction::Tcy, class(&["aozora-bold", "aozora-italic"])],
+            ),
+        ] {
+            let work = convert_text(text);
+            let mark = work.marks.iter().find(|mark| mark.kind == kind).unwrap();
+            assert_eq!(mark.chars, chars, "{text}");
+            let expected: Vec<_> = instructions
+                .into_iter()
+                .map(|instruction| ContentItem::Instruction {
+                    instruction,
+                    target: None,
+                })
+                .collect();
+            assert_eq!(mark.items, expected, "{text}");
+            check_reports(&work, &[]);
+        }
+        check_counts("甲［＃傍点］乙《おつ》丙［＃傍点終わり］丁", [3, 0, 0]);
+    }
+
+    #[test]
+    fn crossing_and_nested_ranges_close_the_last_opened_one_with_the_same_key() {
+        for (text, expected) in [
+            (
+                "［＃太字］甲［＃斜体］乙［＃太字終わり］丙［＃斜体終わり］",
+                [(0, 0..2, "style"), (0, 1..3, "style")],
+            ),
+            (
+                "［＃傍点］甲［＃傍線］乙［＃傍線終わり］丙［＃傍点終わり］",
+                [(0, 0..3, "kenten"), (0, 1..2, "line")],
+            ),
+            (
+                "［＃１段階大きな文字］甲［＃２段階大きな文字］乙［＃大きな文字終わり］丙［＃大きな文字終わり］",
+                [(0, 0..3, "style"), (0, 1..2, "style")],
+            ),
+        ] {
+            let work = check_marks(text, &expected);
+            check_reports(&work, &[]);
+            check_counts(text, [4, 0, 0]);
+        }
+        let work = convert_text("［＃太字］甲［＃斜体］乙［＃太字終わり］丙［＃斜体終わり］");
+        assert_eq!(work.marks[0].items, Style::Class("aozora-bold").items());
+        assert_eq!(work.marks[1].items, Style::Class("aozora-italic").items());
+    }
+
+    #[test]
+    fn a_range_over_paragraphs_is_split_into_each_paragraph() {
+        for (text, expected) in [
+            (
+                "甲［＃傍点］乙丙\n丁［＃傍点終わり］戊",
+                vec![(0, 1..3, "kenten"), (1, 0..1, "kenten")],
+            ),
+            (
+                "甲［＃傍点］乙\n\n　丙丁\n　\n［＃傍点終わり］戊",
+                vec![(0, 1..2, "kenten"), (1, 0..3, "kenten")],
+            ),
+            (
+                "甲\n　［＃傍点］　\n\n乙\n丙\n　［＃傍点終わり］\n丁",
+                vec![(1, 0..1, "kenten"), (2, 0..1, "kenten")],
+            ),
+            (
+                "甲［＃傍点］\n乙\n［＃傍点終わり］",
+                vec![(1, 0..1, "kenten")],
+            ),
+        ] {
+            let work = check_marks(text, &expected);
+            assert!(work.marks.iter().all(|m| m.source == work.marks[0].source));
+            check_reports(&work, &[]);
+            check_counts(text, [2, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn a_range_without_text_has_no_target() {
+        let reason = "開始と終了の注記のあいだに文字がありません";
+        let (open, close) = ("［＃傍点］", "［＃傍点終わり］");
+        let work = check_infos(
+            &format!("甲{open}{close}乙"),
+            &[(0, 0..1, "aozora_note", "［＃傍点］［＃傍点終わり］")],
+        );
+        check_reports(
+            &work,
+            &[
+                (NO_TARGET, open, reason, 1, 2..7),
+                (NO_TARGET, close, reason, 1, 7..15),
+            ],
+        );
+        let work = check_infos(
+            &format!("甲{open}\n\n{close}乙"),
+            &[
+                (0, 0..1, "aozora_note", open),
+                (1, 0..1, "aozora_note", close),
+            ],
+        );
+        assert_eq!(work.reports.len(), 2);
+        // 注記だけの行の空白は、本文の文字ではない。
+        let work = check_infos(
+            &format!("甲乙\n{open}　{close}"),
+            &[(0, 1..2, "aozora_note", "［＃傍点］［＃傍点終わり］")],
+        );
+        assert_eq!(work.reports.len(), 2);
+        check_infos(&format!("{open}　{close}"), &[]);
+        check_counts(&format!("{open}　{close}"), [0, 0, 2]);
+    }
+
+    #[test]
+    fn notes_without_their_pair_are_kept_as_info() {
+        let no_open = "対応する開始の注記がありません";
+        let no_close = "対応する終了の注記がありません";
+        for (open, close) in [
+            ("［＃太字］", "［＃斜体終わり］"),
+            ("［＃傍点］", "［＃丸傍点終わり］"),
+            ("［＃傍線］", "［＃左に傍線終わり］"),
+            ("［＃大見出し］", "［＃中見出し終わり］"),
+        ] {
+            let text = format!("{open}甲乙{close}");
+            let work = check_infos(
+                &text,
+                &[
+                    (0, 0..1, "aozora_note", open),
+                    (0, 1..2, "aozora_note", close),
+                ],
+            );
+            let middle = open.chars().count() + 1;
+            let end = middle + 2 + close.chars().count();
+            check_reports(
+                &work,
+                &[
+                    (UNPAIRED_NOTE, open, no_close, 1, 1..middle),
+                    (UNPAIRED_NOTE, close, no_open, 1, middle + 2..end),
+                ],
+            );
+            assert_eq!(work.paragraphs[0].level, 0);
+            check_counts(&text, [0, 2, 0]);
+        }
+        // 終了の注記は、後ろで開く範囲を閉じない。
+        check_infos(
+            "甲［＃傍点終わり］乙［＃傍点］丙",
+            &[
+                (0, 0..1, "aozora_note", "［＃傍点終わり］"),
+                (0, 1..2, "aozora_note", "［＃傍点］"),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_range_left_open_is_joined_before_the_notes_after_it() {
+        let work = check_infos(
+            "甲［＃傍点］［＃謎］乙\n丙",
+            &[(0, 0..1, "aozora_note", "［＃傍点］［＃謎］")],
+        );
+        check_reports(
+            &work,
+            &[
+                (
+                    UNPAIRED_NOTE,
+                    "［＃傍点］",
+                    "対応する終了の注記がありません",
+                    1,
+                    2..7,
+                ),
+                (UNKNOWN_NOTE, "［＃謎］", "書式を読めません", 1, 7..11),
+            ],
+        );
+        check_infos(
+            "甲乙\n［＃傍点］\n［＃謎］",
+            &[(0, 1..2, "aozora_note", "［＃傍点］［＃謎］")],
+        );
+    }
+
+    #[test]
+    fn a_heading_range_around_a_whole_line_makes_it_a_heading() {
+        for (text, level) in [
+            ("［＃大見出し］甲乙［＃大見出し終わり］", 1),
+            ("　［＃中見出し］甲乙　［＃中見出し終わり］　", 2),
+            ("［＃小見出し］\n　甲乙\n\n［＃小見出し終わり］", 3),
+        ] {
+            let work = check_marks(text, &[]);
+            assert_eq!(work.paragraphs[0].level, level, "{text}");
+            check_reports(&work, &[]);
+            check_counts(text, [2, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn a_heading_range_that_is_not_one_whole_line_is_kept_as_info() {
+        let part = "囲んだ文字が、行の文字の全体と一致しません";
+        let lines = "2行以上にわたる見出しを表す書き方がありません";
+        let (open, close) = ("［＃大見出し］", "［＃大見出し終わり］");
+        for (text, kind, reason) in [
+            (format!("甲{open}乙{close}"), NO_TARGET, part),
+            (format!("{open}甲{close}乙"), NO_TARGET, part),
+            (format!("{open}　{close}甲"), NO_TARGET, part),
+            (format!("{open}\u{a0}{close}"), NO_TARGET, part),
+            (format!("{open}甲\n乙{close}"), UNSUPPORTED_NOTE, lines),
+            (format!("甲{open}乙\n丙{close}丁"), UNSUPPORTED_NOTE, lines),
+        ] {
+            let work = convert_text(&text);
+            assert!(work.paragraphs.iter().all(|paragraph| paragraph.level == 0));
+            let reports: Vec<_> = work
+                .reports
+                .iter()
+                .map(|report| {
+                    let reason = report.message.split('。').nth(1).unwrap();
+                    (report.code, report.data["note"].as_str().unwrap(), reason)
+                })
+                .collect();
+            let expected = [(kind.code, open, reason), (kind.code, close, reason)];
+            assert_eq!(reports, expected, "{text}");
+            check_counts(&text, [0, 2, 0]);
+        }
+        check_infos(
+            &format!("{open}甲\n乙丙{close}"),
+            &[
+                (0, 0..1, "aozora_note", open),
+                (1, 1..2, "aozora_note", close),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_heading_range_does_not_change_the_level_decided_by_another_note() {
+        let text = "［＃大見出し］甲［＃「甲」は小見出し］［＃大見出し終わり］";
+        let work = check_infos(
+            text,
+            &[(0, 0..1, "aozora_note", "［＃大見出し］［＃大見出し終わり］")],
+        );
+        assert_eq!(work.paragraphs[0].level, 3);
+        let codes: Vec<_> = work.reports.iter().map(|report| report.code).collect();
+        assert_eq!(codes, [NO_TARGET.code; 2]);
+        check_counts(text, [1, 2, 0]);
+    }
+
+    #[test]
+    fn notes_in_a_reading_do_not_open_or_close_a_range() {
+        let text =
+            "［＃傍点］甲《よ［＃傍点終わり］［＃太字］み》乙［＃傍点終わり］［＃太字終わり］";
+        let work = check_marks(
+            text,
+            &[
+                (0, 0..2, "kenten"),
+                (0, 0..1, "ruby"),
+                (0, 0..1, "note"),
+                (0, 1..2, "note"),
+            ],
+        );
+        let codes: Vec<_> = work.reports.iter().map(|report| report.code).collect();
+        assert_eq!(codes, [NO_TARGET.code, NO_TARGET.code, UNPAIRED_NOTE.code]);
+        check_counts(text, [3, 3, 0]);
     }
 
     #[test]
