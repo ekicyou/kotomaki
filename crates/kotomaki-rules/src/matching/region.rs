@@ -10,7 +10,7 @@ use crate::overlay::EntryId;
 pub struct BlockMatches {
     /// 評価したブロック。
     pub block: BlockRef,
-    /// 有効な定義の一致のうち、英数字の前後の条件だけで落ちたもの。
+    /// 有効な定義の一致のうち、英数字の前後の条件だけで落ちたもの。`regions` と同じ順。
     pub boundary_drops: Vec<BoundaryDrop>,
     /// 前から `listed` 個が結果の一覧で、残りは部品としてだけ使われた領域。
     regions: Vec<Region>,
@@ -18,8 +18,6 @@ pub struct BlockMatches {
 }
 
 impl BlockMatches {
-    // 組み立てる処理をつなぐまで、テストだけが呼ぶ。
-    #[allow(dead_code)]
     pub(crate) fn new(
         block: BlockRef,
         boundary_drops: Vec<BoundaryDrop>,
@@ -87,7 +85,116 @@ pub struct BoundaryDrop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::matching::Matcher;
     use crate::matching::testing::{entry_id, load};
+
+    /// 最初のブロックの、すべての領域と落ちた一致の、定義の名前と行、文字列。領域は、結果の一覧とその後ろに分ける。
+    fn evaluate(rules: &str, markdown: &str) -> (BlockMatches, [Vec<String>; 3]) {
+        let (list, document) = load(&[rules], markdown);
+        let block = document.blocks().next().unwrap();
+        let matches = Matcher::new(list.clone()).match_block(&document, block);
+        let text = document.block(block).text.as_ref().unwrap().as_str();
+        let show = |entry: EntryId, range: TextSpan| {
+            let entry = &list.entries[entry.0 as usize];
+            let name = entry.definition.definition.name.as_str();
+            let line = if entry.origin.file.is_some() {
+                entry.origin.line
+            } else {
+                0
+            };
+            format!("{name}:{line} {}", &text[range.start..range.end])
+        };
+        let (listed, parts) = matches.regions.split_at(matches.listed);
+        let regions = [listed, parts].map(|regions| {
+            let regions = regions.iter();
+            regions
+                .map(|region| show(region.entry, region.range))
+                .collect()
+        });
+        let [listed, parts] = regions;
+        let drops = matches.boundary_drops.iter();
+        let drops = drops.map(|drop| show(drop.entry, drop.range)).collect();
+        (matches, [listed, parts, drops])
+    }
+
+    #[test]
+    fn listed_regions_are_ordered_by_start_then_longest_then_definition() {
+        let rules = concat!(
+            "後 : 姓$p \"太郎\" :\n",
+            "名 : \"太郎\" :\n",
+            "全 : \"岡本太郎\" :\n",
+            "姓 : \"岡本\" :\n",
+        );
+        let (matches, [listed, parts, _]) = evaluate(rules, "岡本太郎と岡本");
+        assert_eq!(
+            listed,
+            [
+                "body.block:0 岡本太郎と岡本",
+                "後:1 岡本太郎",
+                "全:3 岡本太郎",
+                "姓:4 岡本",
+                "名:2 太郎",
+                "姓:4 岡本",
+            ]
+        );
+        assert_eq!(parts, [""; 0]);
+        assert_eq!(matches.regions()[1].labels[0].regions, [RegionId(3)]);
+    }
+
+    #[test]
+    fn regions_used_only_as_parts_follow_the_list_when_they_can_be_reached() {
+        let rules = concat!(
+            "x : kanji{1,1}$k \"様\" :\n",
+            "人物 : \"保\" | \"岡\" | \"川\" :\n",
+            "人物 : 人物 | \"村\" :\n",
+            "人物 : 人物 not-in=\"川\" :\n",
+            "y : 人物{1,}$p :\n",
+        );
+        let (matches, [listed, parts, _]) = evaluate(rules, "岡様川保");
+        assert_eq!(
+            listed,
+            [
+                "body.block:0 岡様川保",
+                "x:1 岡様",
+                "人物:4 岡",
+                "y:5 岡",
+                "人物:4 保",
+                "y:5 保"
+            ]
+        );
+        // `川` の領域は、結果の一覧からたどれない。
+        assert_eq!(
+            parts,
+            [
+                "kanji:0 岡",
+                "人物:2 岡",
+                "人物:3 岡",
+                "人物:2 保",
+                "人物:3 保"
+            ]
+        );
+        let id = RegionId;
+        let regions = matches.regions();
+        assert_eq!(regions[1].labels[0].regions, [id(6)]);
+        assert_eq!(regions[2].same_range, [id(8)]);
+        assert_eq!(matches.region(id(8)).same_range, [id(7)]);
+        assert_eq!(regions[5].labels[0].regions, [id(4)]);
+        assert_eq!(matches.region(id(10)).same_range, [id(9)]);
+    }
+
+    #[test]
+    fn char_classes_are_listed_only_when_redefined() {
+        let (_, [listed, parts, _]) = evaluate("x : digit$a alpha$b :\ndigit : digit :\n", "1a");
+        assert_eq!(listed, ["body.block:0 1a", "x:1 1a", "digit:2 1"]);
+        assert_eq!(parts, ["alpha:0 a"]);
+    }
+
+    #[test]
+    fn dropped_matches_are_in_the_same_order_as_regions() {
+        let rules = "数 : \"12\" :\n短 : \"AI\" :\n長 : \"AIL\" :\n別 : \"AIL\" :\n";
+        let (_, [_, _, drops]) = evaluate(rules, "MAILSと123");
+        assert_eq!(drops, ["長:3 AIL", "別:4 AIL", "短:2 AI", "数:1 12"]);
+    }
 
     fn region(entry: EntryId, start: usize, end: usize, same_range: Vec<RegionId>) -> Region {
         Region {

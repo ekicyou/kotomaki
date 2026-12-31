@@ -1,6 +1,4 @@
 //! 固定の文字列の索引と走査。
-// 探索の処理をつなぐまで、テストだけが呼ぶ。
-#![allow(dead_code)]
 
 use std::collections::HashMap;
 

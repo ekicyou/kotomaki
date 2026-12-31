@@ -1,6 +1,4 @@
 //! 始まりの候補と終わりの集合を求め、最も左で最も長い一致を決める。
-// 1つのブロックの評価をつなぐまで、テストだけが呼ぶ。
-#![allow(dead_code)]
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};

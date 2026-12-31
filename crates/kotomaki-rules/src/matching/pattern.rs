@@ -1,6 +1,4 @@
 //! 構文木を照合の木に変える。
-// 照合の準備をつなぐまで、テストだけが呼ぶ。
-#![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
 use std::slice;

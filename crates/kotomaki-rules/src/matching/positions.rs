@@ -1,6 +1,4 @@
 //! 位置の集合と、文字クラスの連なりの計算。
-// 探索の処理をつなぐまで、テストだけが呼ぶ。
-#![allow(dead_code)]
 
 use std::iter;
 use std::ops::RangeInclusive;
@@ -79,33 +77,6 @@ impl PositionSet {
         }
     }
 
-    /// すべての位置を `by` 文字後ろにずらす。本文の終わりを越えた位置は捨てる。
-    pub fn shifted_later(&self, by: u32) -> Self {
-        let (skip, bits) = (by as usize / 64, by % 64);
-        let mut shifted = Self::new(self.len);
-        let mut carry = 0;
-        for (to, &word) in shifted.words.iter_mut().skip(skip).zip(&self.words) {
-            *to = word << bits | carry;
-            carry = word.checked_shr(64 - bits).unwrap_or(0);
-        }
-        shifted.trim();
-        shifted
-    }
-
-    /// すべての位置を `by` 文字前にずらす。本文の始まりを越えた位置は捨てる。
-    pub fn shifted_earlier(&self, by: u32) -> Self {
-        let (skip, bits) = (by as usize / 64, by % 64);
-        let mut shifted = Self::new(self.len);
-        let mut carry = 0;
-        let from = self.words.iter().skip(skip).rev();
-        let kept = self.words.len().saturating_sub(skip);
-        for (to, &word) in shifted.words[..kept].iter_mut().rev().zip(from) {
-            *to = word >> bits | carry;
-            carry = word.checked_shl(64 - bits).unwrap_or(0);
-        }
-        shifted
-    }
-
     /// `len` より後ろのビットを消す。
     fn trim(&mut self) {
         let last = self.words.len() - 1;
@@ -113,29 +84,16 @@ impl PositionSet {
     }
 }
 
-/// `starts` のどれかから文字クラスの1文字を `repeat` の回数だけ並べたときの、終わりの集合を返す。
+/// 文字クラスの1文字を `repeat` の回数だけ並べて `ends` のどれかで終わるときの、始まりの集合を返す。
 ///
 /// `class` は、文字クラスに当たる1文字の番号の集合とする。本文の長さに比例する時間で終わる。
-pub(crate) fn run_ends(class: &PositionSet, starts: &PositionSet, repeat: Repeat) -> PositionSet {
-    run_reach(class, starts, repeat, |step| step)
-}
-
-/// 文字クラスの1文字を `repeat` の回数だけ並べて `ends` のどれかで終わるときの、始まりの集合を返す。
 pub(crate) fn run_starts(class: &PositionSet, ends: &PositionSet, repeat: Repeat) -> PositionSet {
-    run_reach(class, ends, repeat, |step| class.len - step)
-}
-
-/// 本文の端から `position` の順に1度だけ走査し、`from` から連なりで届く位置を集める。
-fn run_reach(
-    class: &PositionSet,
-    from: &PositionSet,
-    repeat: Repeat,
-    position: impl Fn(u32) -> u32,
-) -> PositionSet {
-    debug_assert_eq!(class.len, from.len);
+    // 本文の終わりから前に1度だけ走査する。`step` は終わりからの距離である。
+    let position = |step| class.len - step;
+    debug_assert_eq!(class.len, ends.len);
     let mut reached = PositionSet::new(class.len);
     let mut run_start = 0;
-    // 最小の回数だけ手前までにある、最も近い `from` の位置。遠い位置が届くなら、これも最大の回数で届く。
+    // 最小の回数だけ手前までにある、最も近い `ends` の位置。遠い位置が届くなら、これも最大の回数で届く。
     let mut nearest = None;
     for step in 0..=class.len {
         if step > 0 && !class.contains(position(step).min(position(step - 1))) {
@@ -144,7 +102,7 @@ fn run_reach(
         }
         if let Some(candidate) = step.checked_sub(repeat.min)
             && candidate >= run_start
-            && from.contains(position(candidate))
+            && ends.contains(position(candidate))
         {
             nearest = Some(candidate);
         }
@@ -256,22 +214,6 @@ mod tests {
     }
 
     #[test]
-    fn shifts_agree_with_a_table_and_drop_positions_outside() {
-        let mut random = Random(3);
-        for len in LENGTHS {
-            for table in [random.table(len, 50), random.table(len, 100)] {
-                let set = set(&table);
-                for by in (0..=len + 2).chain([192, 193, u32::MAX]) {
-                    let later = brute(len, |at| at >= by && table[(at - by) as usize]);
-                    assert_eq!(set.shifted_later(by), later, "len={len} by={by}");
-                    let earlier = brute(len, |at| by <= len - at && table[(at + by) as usize]);
-                    assert_eq!(set.shifted_earlier(by), earlier, "len={len} by={by}");
-                }
-            }
-        }
-    }
-
-    #[test]
     fn runs_agree_with_trying_every_range() {
         let mut random = Random(4);
         for len in LENGTHS {
@@ -306,11 +248,9 @@ mod tests {
                         };
                         let repeat = Repeat { min, max };
                         let case = format!("len={len} class={class:?} {repeat:?}");
-                        let (class, from) = (set(&class), set(&positions));
-                        let ends = brute(len, |end| from.iter().any(|at| is_match(at, end)));
-                        assert_eq!(run_ends(&class, &from, repeat), ends, "{case}");
-                        let starts = brute(len, |start| from.iter().any(|at| is_match(start, at)));
-                        assert_eq!(run_starts(&class, &from, repeat), starts, "{case}");
+                        let (class, ends) = (set(&class), set(&positions));
+                        let starts = brute(len, |start| ends.iter().any(|at| is_match(start, at)));
+                        assert_eq!(run_starts(&class, &ends, repeat), starts, "{case}");
                         for start in 0..=len {
                             let found: Vec<u32> = run_ends_from(&class, start, repeat).collect();
                             let ends: Vec<u32> =

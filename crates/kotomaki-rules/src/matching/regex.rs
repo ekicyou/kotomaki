@@ -1,6 +1,4 @@
 //! 文字クラスの正規化、大きさの上限、一致の始まりと終わりの走査。
-// 探索の処理をつなぐまで、テストだけが呼ぶ。
-#![allow(dead_code)]
 
 use std::convert::Infallible;
 use std::mem;

@@ -1,5 +1,4 @@
 //! 組み込みの定義の中身。
-#![allow(dead_code)]
 
 mod bracket;
 mod context;

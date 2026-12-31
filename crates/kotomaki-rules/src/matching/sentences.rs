@@ -1,6 +1,4 @@
 //! 文の区切りを求める。
-// 1つのブロックの評価をつなぐまで、テストだけが呼ぶ。
-#![allow(dead_code)]
 
 use crate::normalize::UnitText;
 

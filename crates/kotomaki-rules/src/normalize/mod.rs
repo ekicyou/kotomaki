@@ -1,5 +1,4 @@
 //! 1文字ごとの正規化をする。
-#![allow(dead_code, unused_imports)]
 
 mod stream;
 mod units;

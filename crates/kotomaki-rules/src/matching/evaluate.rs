@@ -1,11 +1,10 @@
 //! 1つのブロックの評価。
-// 公開の入口をつなぐまで、テストだけが呼ぶ。
-#![allow(dead_code)]
 
 use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::collections::HashMap;
 
-use kotomaki_core::model::{BlockRef, Document};
+use kotomaki_core::model::{BlockRef, Document, TextSpan};
 
 use crate::model::{Boundary, Condition, EndEdge, StartEdge};
 use crate::normalize::{Stream, UnitText};
@@ -125,9 +124,55 @@ impl Matcher {
     }
 
     /// 状態を結果にまとめる。
+    ///
+    /// 領域と落ちた一致は、始まりの昇順、終わりの降順、定義の番号の順に並べる。部品としてだけ使われた領域は、
+    /// 結果の一覧からたどれるものだけを、同じ順で一覧の後ろに置く。
     pub(crate) fn finish(&self, state: BlockState<'_>) -> BlockMatches {
-        let listed = state.regions.len();
-        BlockMatches::new(state.at, state.boundary_drops, state.regions, listed)
+        let regions = state.regions;
+        let is_listed = |region: &Region| {
+            let at = region.entry.0 as usize;
+            self.list.entries[at].state == EntryState::Effective
+                && !matches!(self.methods[at], Some(Method::Class(_)))
+        };
+        let mut reached: Vec<_> = regions.iter().map(is_listed).collect();
+        let mut kept: Vec<_> = (0..regions.len()).filter(|&at| reached[at]).collect();
+        let listed = kept.len();
+        let mut next = 0;
+        while let Some(&at) = kept.get(next) {
+            next += 1;
+            let labelled = regions[at].labels.iter().flat_map(|part| &part.regions);
+            for id in labelled.chain(&regions[at].same_range) {
+                let part = id.0 as usize;
+                if !std::mem::replace(&mut reached[part], true) {
+                    kept.push(part);
+                }
+            }
+        }
+        // 1つの定義に同じ範囲の領域が2つあるときは、評価した順に並べる。
+        let position = |&at: &usize| (order(regions[at].entry, regions[at].range), at);
+        kept[..listed].sort_unstable_by_key(position);
+        kept[listed..].sort_unstable_by_key(position);
+
+        let mut numbers = vec![RegionId(0); regions.len()];
+        for (number, &at) in (0..).map(RegionId).zip(&kept) {
+            numbers[at] = number;
+        }
+        let mut regions: Vec<_> = regions.into_iter().map(Some).collect();
+        let kept = kept.into_iter().map(|at| {
+            let region = regions[at].take();
+            let mut region = region.expect("同じ領域を2回残さない");
+            let labelled = region.labels.iter_mut().flat_map(|part| &mut part.regions);
+            for id in labelled.chain(&mut region.same_range) {
+                *id = numbers[id.0 as usize];
+            }
+            region.same_range.sort_unstable();
+            region
+        });
+        let kept = kept.collect();
+
+        let mut drops = state.boundary_drops;
+        drops.sort_by_key(|drop| order(drop.entry, drop.range));
+        BlockMatches::new(state.at, drops, kept, listed)
     }
 
     /// 照合の木に変えた定義の領域。範囲の昇順に並ぶ。
@@ -290,6 +335,11 @@ fn bare_region(units: &UnitText<'_>, entry: EntryId, (start, end): Span) -> Regi
     }
 }
 
+/// 結果に並べる順。
+fn order(entry: EntryId, range: TextSpan) -> (usize, Reverse<usize>, EntryId) {
+    (range.start, Reverse(range.end), entry)
+}
+
 fn add(regions: &mut Vec<Region>, region: Region) -> RegionId {
     regions.push(region);
     RegionId(regions.len() as u32 - 1)
@@ -298,8 +348,6 @@ fn add(regions: &mut Vec<Region>, region: Region) -> RegionId {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-
-    use kotomaki_core::model::TextSpan;
 
     use super::super::AttributeValue;
     use super::super::testing::{entry_id, load};
@@ -317,12 +365,10 @@ mod tests {
         fn new(layers: &[&str], markdown: &str) -> Self {
             let (list, document) = load(layers, markdown);
             let matcher = Matcher::new(Arc::clone(&list));
-            let blocks = document.blocks().map(|at| {
-                let mut state = matcher.begin(&document, at);
-                matcher.run(&mut state, &matcher.order);
-                matcher.finish(state)
-            });
-            let blocks = blocks.collect();
+            let blocks = document.blocks();
+            let blocks = blocks
+                .map(|at| matcher.match_block(&document, at))
+                .collect();
             Self {
                 list,
                 document,
@@ -656,7 +702,7 @@ mod tests {
         let chars = labels("x").into_iter().map(|id| found.blocks[0].region(id));
         let chars = chars.map(|unit| (found.name(unit.entry), unit.range.start));
         assert_eq!(chars.collect::<Vec<_>>(), [("kanji", 0), ("kanji", 3)]);
-        assert_eq!(found.regions("kanji").len(), 2);
+        assert_eq!(found.regions("kanji").len(), 0);
 
         let unlabelled = Evaluated::new(&["x : kanji :\n"], "岡本");
         assert_eq!(unlabelled.regions("kanji").len(), 0);

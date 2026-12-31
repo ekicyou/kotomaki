@@ -1,6 +1,4 @@
 //! 位置・長さ・段落と文の条件。
-// 1つのブロックの評価をつなぐまで、テストだけが呼ぶ。
-#![allow(dead_code)]
 
 use std::cell::LazyCell;
 

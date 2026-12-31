@@ -1,6 +1,4 @@
 //! 引き継ぎを含む属性の一覧と、属性の条件。
-// 照合の準備をつなぐまで、テストだけが呼ぶ。
-#![allow(dead_code)]
 
 use std::collections::HashSet;
 use std::iter;
