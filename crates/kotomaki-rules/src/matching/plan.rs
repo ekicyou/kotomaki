@@ -1,8 +1,5 @@
 //! 定義を評価する順と、未評価の定義を決める。
 
-// 照合の準備をつなぐまで、テストだけが呼ぶ。
-#![allow(dead_code)]
-
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -49,6 +46,10 @@ pub(super) struct Plan {
     pub order: Vec<EntryId>,
     /// 未評価の定義。一覧の番号の順。
     pub unevaluated: Vec<Unevaluated>,
+    /// 文の区切りに使う `sentence_end`。無効にされていれば `None`。
+    pub sentence_end: Option<EntryId>,
+    /// 文の区切りに使う `bracket`。無効にされていれば `None`。
+    pub bracket: Option<EntryId>,
 }
 
 /// 有効な定義からマッチと条件の参照をたどり、評価の順と、未評価の定義を決める。
@@ -124,7 +125,16 @@ pub(super) fn plan(list: &DefinitionList) -> Plan {
             })
         })
         .collect();
-    Plan { order, unevaluated }
+    let [sentence_end, bracket] = sentence_parts.map(|(_, target)| match target {
+        Target::Entry(at) => Some(at),
+        Target::Nothing | Target::BuiltinWithoutBody | Target::Undefined => None,
+    });
+    Plan {
+        order,
+        unevaluated,
+        sentence_end,
+        bracket,
+    }
 }
 
 const SENTENCE_END: &str = "sentence_end";

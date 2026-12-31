@@ -82,6 +82,8 @@ pub(super) struct Translated {
 #[derive(Default)]
 pub(super) struct Collector {
     texts: Vec<(String, StreamKey)>,
+    /// `texts` の逆引き。同じ文字列が多いと、索引を作る時間がその数の2乗になるので、1つにまとめる。
+    text_ids: HashMap<(String, StreamKey), TextId>,
     regexes: Vec<(String, Folds)>,
     marked: MarkedChars,
 }
@@ -139,6 +141,7 @@ impl Collector {
             texts,
             regexes,
             marked,
+            ..
         } = self;
         let text_keys = texts.iter().map(|&(_, key)| key);
         let plain_keys = text_keys
@@ -216,10 +219,19 @@ impl Translation<'_> {
         let (folds, _) = self.key;
         match atom {
             Atom::Text(text) => {
-                let Collector { texts, marked, .. } = &mut *self.collector;
-                marked.assign(&UnitText::new(text), folds);
-                texts.push((text.clone(), self.key));
-                Node::Spans(vec![Leaf::Text(TextId(texts.len() as u32 - 1))])
+                let Collector {
+                    texts,
+                    text_ids,
+                    marked,
+                    ..
+                } = &mut *self.collector;
+                let text = (text.clone(), self.key);
+                let id = *text_ids.entry(text).or_insert_with_key(|text| {
+                    marked.assign(&UnitText::new(&text.0), folds);
+                    texts.push(text.clone());
+                    TextId(texts.len() as u32 - 1)
+                });
+                Node::Spans(vec![Leaf::Text(id)])
             }
             Atom::Regex(source) => {
                 let Collector {
@@ -477,6 +489,20 @@ mod tests {
         ] {
             assert_pattern(pattern, expected);
         }
+    }
+
+    #[test]
+    fn equal_texts_share_a_number_unless_their_keys_differ() {
+        let rules = "a : \"様\" | \"殿\" :\nb : a \"様\" in=\"様\" :\nc : \"様\" fold=case :";
+        let (list, _) = load(&[rules], "");
+        let mut collector = Collector::default();
+        for name in ["a", "b", "c"] {
+            collector.translate(&list, entry_id(&list, name)).unwrap();
+        }
+        let texts = collector.texts.iter();
+        let texts: Vec<_> = texts.map(|(text, key)| (text.as_str(), *key)).collect();
+        let exact = (Folds::default(), false);
+        assert_eq!(texts, [("様", exact), ("殿", exact), ("様", (CASE, false))]);
     }
 
     #[test]
