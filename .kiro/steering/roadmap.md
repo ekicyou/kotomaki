@@ -174,7 +174,7 @@ Wave C6（見込み）リリース（v0.1.0 の spec は 0 本）
 ## 覚え書き
 
 - `focus.md` はまだない。件数と優先順位は「版の段」と「spec 台帳」で分かるので、必要になるまで作らない。
-- `document-model` と `rule-language` のテストは、Windows ではまだ動かしていない。最後に `test-windows` が成功したのは、`project-layout` が入った `60456a2`（2026-12-25）である。`/release 0.1.0` の前に、GitHub Actions の `crates.io` を `publish` をオフにして1回動かす。
+- `aozora-import` までのテストは、Windows でも成功した（2026-12-31、GitHub Actions の `test-windows`）。`/release 0.1.0` の前に、その後に入った spec のテストを、`crates.io` を `publish` をオフにして1回動かして確かめる。
 - 括弧の入れ子が上限の 250 段ある注釈の行を読むと、デバッグビルドはスタックを約 900 KB 使う。Windows の主スレッドは 1 MB なので、実機で確かめる。リリースビルドは 256 KB 以下で足りる。
 
 ## 直接修正候補
