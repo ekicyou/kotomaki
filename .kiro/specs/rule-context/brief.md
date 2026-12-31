@@ -68,3 +68,10 @@
 
 - 引用の前後の文字列は、段落をまたげることに決めた。段落・見出しの境は改行1つで表し、あいだの空行は表さない。`aozora-import` はこの形で個別の指定を書き出すので、評価もこれに合わせる。
 - 論理テキストの中の改行は、強制改行でも現れる。段落の境の改行と、強制改行を区別するかを決める。`aozora-import` は強制改行を書き出さない。
+
+## 申し送り（`rule-matching` より、2026-12-31）
+
+- 段落の中の照合は `kotomaki_rules::matching` にある。まだ評価できない条件と引用＋文脈は、`Matcher::unevaluated` が原因（`Cause`）を付けて返す。評価できるようにした条件は、`matching/plan.rs` の `can_evaluate` で外す。
+- 触ってよいファイルは `.kiro/specs/completed/rule-matching/design.md` の「次のウェーブの2つの spec が触るファイル」にある。`dialogue` は `src/builtin/context.rules`・`context.rs` に書く。変わるテストは `tests/matching/golden/*.snap` だけになる。
+- 段落をまたぐ条件は、`evaluate.rs` の `begin`・`run`・`finish` を区切って足す。`run` の後で領域を外す処理は、まだない。
+- `matching` の単体テストの `testing::load` は、架空の組み込みの定義を使う。本物の `dialogue` を使うテストは、`load_with_reports(Some(rule_file()), …)` で書く。

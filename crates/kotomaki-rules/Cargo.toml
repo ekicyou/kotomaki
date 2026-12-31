@@ -11,7 +11,9 @@ readme.workspace = true
 keywords.workspace = true
 
 [dependencies]
+aho-corasick = { version = "1", default-features = false, features = ["std", "perf-literal"] }
 kotomaki-core.workspace = true
+regex-automata = { version = "0.4.19", default-features = false, features = ["std", "syntax", "hybrid", "nfa-thompson"] }
 regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode-gencat", "unicode-script", "unicode-perl"] }
 unicode-ident = "1"
 unicode-normalization = "0.1.26"

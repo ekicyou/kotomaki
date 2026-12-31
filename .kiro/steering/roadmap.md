@@ -35,7 +35,7 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 
 採用は各 spec の設計で決める。
 
-- `regex-automata` 0.4.19 の一致の種類は `All` と `LeftmostFirst` だけで、「最も左で最も長い一致」はない。`aho-corasick` 1.1.5 には `LeftmostLongest` がある。この差を `rule-matching` の設計で埋める。
+- `regex-automata` 0.4.19 の一致の種類は `All` と `LeftmostFirst` だけで、「最も左で最も長い一致」はない。`aho-corasick` 1.1.5 には `LeftmostLongest` がある。この差は `rule-matching` が埋めた。
 - BudouX の Rust 版は複数ある。`budoux` crate は 2022 年から更新がない。更新が続いているのは `budoux-phf-rs`、`celesta-budoux`、`budouy`。固定したモデルの JSON を読めるかを `rule-context` の設計で比べる。日本語のモデル `ja.json` は約 20KB で、npm の `budoux` のライセンスは Apache-2.0。
 - `tower-lsp` は 2023 年から更新がない。`tower-lsp-server`、`async-lsp`、`lsp-server` は 2026 年に更新がある。
 - `lightningcss` と `cssparser` は MPL-2.0。依存として使えるが、ソースを変えて配るときは変えたファイルの公開が要る。
@@ -46,8 +46,8 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 - **Why this split**: 本文を読む処理、ルールの書式、ルールの評価、出力を分ける。書式と評価を分けると、青空文庫形式の取り込みは評価エンジンを待たずに作れる。
 - **Shared seams to watch**:
   - **本文の属性**：下の「本文の属性（2026-12-25 決定）」。`document-model`、`rule-language`、`rule-effects` にまたがる。
-  - **領域の位置**：段落の頭からの相対位置で持つ案（設計メモ）を `rule-matching` の設計で確かめる。`incremental-engine` で作り直さないため。
-  - **評価の結果の型**：`html-output`、`match-snapshot`、`lsp-server` が同じ型を読む。型は `rule-matching` と `rule-effects` が決める。出どころ（フォルダ、ファイル、定義名）を最初から持たせる。
+  - **領域の位置**：ブロックの論理テキストの中の位置で持つ。`rule-matching` が決めた。
+  - **評価の結果の型**：`html-output`、`match-snapshot`、`lsp-server` が同じ型を読む。照合の結果の型は `rule-matching` が決めた。値をまとめた後の型は `rule-effects` が決める。出どころ（フォルダ、ファイル、定義名）を最初から持たせる。
   - **報告の形式**：各 spec のリンターの報告を、機械で読める1つの形式にそろえる。形式は `project-layout` が決めた。
   - **フォルダの継承**：`_kotomaki.rules` と `_kotomaki.css` は、`project-layout` が作る同じ一覧を使う。
 
@@ -67,10 +67,10 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 
 | 版 | 目標 | spec（並びは依存の順） |
 |---|---|---|
-| **v0.1.0** | 本文＋注釈＋CSS から HTML を出力する CLI（要件定義の段階1の 1 と 2） | `rule-matching` → `rule-context`・`rule-effects` → `html-output`・`match-snapshot`＝**5 本**（完了：`project-layout`・`document-model`・`rule-language`・`aozora-import`） |
+| **v0.1.0** | 本文＋注釈＋CSS から HTML を出力する CLI（要件定義の段階1の 1 と 2） | `rule-context`・`rule-effects` → `html-output`・`match-snapshot`＝**4 本**（完了：`project-layout`・`document-model`・`rule-language`・`aozora-import`・`rule-matching`） |
 | **v0.2.0** | VS Code で注釈を確かめながら書ける（エディタの段階0） | `incremental-engine` → `lsp-server`＝**2 本** |
 
-- **数**: 5＋2 ＝ **7**（ほかに完了 4）。
+- **数**: 4＋2 ＝ **6**（ほかに完了 5）。
 
 ## 完了サマリ
 
@@ -80,6 +80,7 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 | C1 | 2026-12-26 | `document-model`（PR #15） | 共通モデル、論理テキストと元の位置の対応、Markdown の読み込み（技術文書と小説）、本文のリンター |
 | C2 | 2026-12-31 | `rule-language`（PR #17） | 注釈ファイルの文法と仕様書、読み取り、重ね合わせ、正規化した書き出しと、CLI の `check`・`list` への反映 |
 | C3 | 2026-12-31 | `aozora-import`（PR #19） | 青空文庫のテキストの取り込み（CLI の `import`）、注記の対応表、著作権の切れた7作品のコーパス |
+| C3 | 2026-12-31 | `rule-matching`（PR #20） | 段落の中での照合、文字の正規化、組み込みの定義の中身、情報と指示の付いた領域と、文法の文書の「照合」の章 |
 
 ## ウェーブ編成（着手順の基準・2026-12-31 棚卸3）
 
@@ -92,16 +93,9 @@ git で管理できるテキストに、注釈とスタイル（CSS）を合成�
 
 | Wave | ユニット（並べた順） | 開始コマンド | 編成根拠 |
 |---|---|---|---|
-| **C3**（2 本・**Opus** 2） | ① `rule-matching`（v0.1.0） ∥ ② `aozora-import`（v0.1.0・✅ 完了） | `/kiro-start` | 重なるソースのファイルはない。①は `crates/kotomaki-rules/` の新しいフォルダと `doc/言巻_注釈ルール文法.md` を触り、`crates/kotomaki/` は触らない。②は `crates/kotomaki/src/import/`（新規）、`cli.rs`・`main.rs`、コーパス、`doc/言巻_本文要件.md`・`doc/プロジェクトの構成とCLI.md` を触り、`crates/kotomaki-rules/` は触らない。②は依存を足さず `Cargo.lock` を変えなかったので、2本を並行して実装した |
+| **C3**（2 本・**Opus** 2） | ① `rule-matching`（v0.1.0・✅ 完了） ∥ ② `aozora-import`（v0.1.0・✅ 完了） | `/kiro-start` | 重なるソースのファイルはない。①は `crates/kotomaki-rules/` の新しいフォルダと `doc/言巻_注釈ルール文法.md` を触り、`crates/kotomaki/` は触らない。②は `crates/kotomaki/src/import/`（新規）、`cli.rs`・`main.rs`、コーパス、`doc/言巻_本文要件.md`・`doc/プロジェクトの構成とCLI.md` を触り、`crates/kotomaki-rules/` は触らない。②は依存を足さず `Cargo.lock` を変えなかったので、2本を並行して実装した |
 
-**C3 の開始コマンド**（残り1本・Opus）:
-
-```
-Wave C3 残り1本（v0.1.0 1本＋割り込み 0本）
-【本来の次の版 v0.1.0】
-Opus
-/kiro-start rule-matching
-```
+C3 は2本とも完了した。次のウェーブは `/kiro-next` で決める。
 
 ### その先のウェーブ（2026-12-31 の見込み）
 
@@ -109,7 +103,7 @@ Opus
 
 | ウェーブ | spec | 入る条件 | 要件定義 |
 |---|---|---|---|
-| C4 | `rule-context`・`rule-effects` | `rule-matching` が `main` に入った後。2本とも `crates/kotomaki-rules/` を触るので、`rule-matching` の設計がそれぞれのフォルダと組み込みの定義のファイルを分けていることを確かめる | Opus |
+| C4 | `rule-context`・`rule-effects` | すぐに始められる。2本とも `crates/kotomaki-rules/` を触るが、触るファイルは `completed/rule-matching/design.md` の「次のウェーブの2つの spec が触るファイル」で分けた | Opus |
 | C5 | `html-output`・`match-snapshot` | `rule-context`・`rule-effects` が `main` に入った後 | Opus |
 | C6 | v0.1.0 のリリース | v0.1.0 の spec が 0 本になり、「覚え書き」の Windows のテストが済んだ後 | − |
 
@@ -137,15 +131,15 @@ Wave C6（見込み）リリース（v0.1.0 の spec は 0 本）
 
 ### クラウドでは進めない spec
 
-なし。残りの7本とも、文書づくりも実装も Linux で進められる。
+なし。残りの6本とも、文書づくりも実装も Linux で進められる。
 
 ### 直列の列
 
-- `crates/kotomaki-rules/`: `rule-language`（完了） → `rule-matching` → `rule-context`・`rule-effects`（フォルダを分けて並行） → `match-snapshot` → `incremental-engine`
+- `crates/kotomaki-rules/`: `rule-language`・`rule-matching`（完了） → `rule-context`・`rule-effects`（フォルダを分けて並行） → `match-snapshot` → `incremental-engine`
 - `crates/kotomaki-core/`: `project-layout`（`report/`・`project/`・完了） → `document-model`（`model/`・`markdown/`・`lint/`・完了） → `incremental-engine`
 - `crates/kotomaki/`（CLI）: `aozora-import`（`import/`・完了） → `rule-effects` → `html-output`・`match-snapshot`。どの spec も、受け持つフォルダに検査やコマンドを足し、登録の行だけが重なる。後から実装する側が `main` を取り込んで登録を足す
 
-## spec 台帳（brief を持つ 7 本と、完了 4 本）
+## spec 台帳（brief を持つ 6 本と、完了 5 本）
 
 | spec | 段 | 何をするか | 規模 | 並び | 前提（先に着地） | Fable |
 |---|---|---|---|---|---|---|
@@ -153,9 +147,9 @@ Wave C6（見込み）リリース（v0.1.0 の spec は 0 本）
 | `completed/project-layout` | ✅ 完了 | 原稿のファイルの並べ方とフォルダの継承を決め、CLI の土台を作る | M（21） | − | − | − |
 | `completed/rule-language` | ✅ 完了 | 注釈ファイルの文法、定義し直し、重ね方、正規化した書き出しを決める | L（29） | − | − | − |
 | `completed/aozora-import` | ✅ 完了 | 青空文庫形式を本文と注釈に分けて取り込み、検証用のコーパスを作る | M（28） | − | − | − |
-| `rule-matching` | 優先・区分 A | 段落の中で注釈ルールを照合し、情報と指示の付いた領域を作る | L（26〜30） | 先頭 | − | − |
-| `rule-effects` | 優先・区分 A | 領域の情報と指示をまとめて最終的な値を決め、衝突を報告し、禁則の定義を持つ | M（16〜20） | `rule-matching` の後（`rule-context` と並行） | `rule-matching` | − |
-| `rule-context` | 優先・区分 A | 何回目の出現か、会話文、文節の境界、個別の上書きを条件にする | M（20〜24） | `rule-matching` の後 | `rule-matching` | − |
+| `completed/rule-matching` | ✅ 完了 | 段落の中で注釈ルールを照合し、情報と指示の付いた領域を作る | L（24） | − | − | − |
+| `rule-effects` | 優先・区分 A | 領域の情報と指示をまとめて最終的な値を決め、衝突を報告し、禁則の定義を持つ | M（16〜20） | 先頭（`rule-context` と並行） | − | − |
+| `rule-context` | 優先・区分 A | 何回目の出現か、会話文、文節の境界、個別の上書きを条件にする | M（20〜24） | 先頭（`rule-effects` と並行） | − | − |
 | `html-output` | 優先・区分 A | 本文と注釈と CSS から HTML を出力し、スタイルを検査する | L（22〜26） | `rule-effects` の後（`match-snapshot` と並行） | `rule-effects` | − |
 | `match-snapshot` | 優先・区分 A | 一致結果をスナップショットにし、変化を PR の diff で見せる | M（12〜16） | `rule-context` と `rule-effects` の後 | `rule-context`・`rule-effects` | − |
 | `incremental-engine` | 優先・区分 A | 編集した段落と、影響を受けた段落だけを評価し直す | M（18〜22） | `rule-context` と `rule-effects` の後 | `rule-context`・`rule-effects` | − |
@@ -195,7 +189,7 @@ Wave C6（見込み）リリース（v0.1.0 の spec は 0 本）
 - [x] document-model -- 共通モデル、論理テキスト、元のソースの位置への対応、Markdown の読み込み、本文のリンター。Dependencies: none
 - [x] project-layout -- `kotomaki.toml`、本文のファイルの並べ方、フォルダの継承、CLI の土台、報告の形式。Dependencies: none
 - [x] rule-language -- 注釈ファイルの文法、定義し直し、include、重ね方、正規化した書き出し。Dependencies: document-model, project-layout
-- [ ] rule-matching -- 段落内の照合、正規化、領域、組み込みの定義。Dependencies: rule-language
+- [x] rule-matching -- 段落内の照合、正規化、領域、組み込みの定義。Dependencies: rule-language
 - [ ] rule-effects -- 情報の参照、属性の合成、衝突の報告、本文の属性、禁則の定義。Dependencies: rule-matching
 - [x] aozora-import -- 青空文庫形式を本文と注釈に分ける取り込みと、検証用のコーパス。Dependencies: rule-language
 - [ ] rule-context -- 段落をまたぐ条件、会話文、文節の境界、引用＋文脈による個別の上書き。Dependencies: rule-matching

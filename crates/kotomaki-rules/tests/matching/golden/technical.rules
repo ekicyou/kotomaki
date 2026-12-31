@@ -1,0 +1,40 @@
+# 用語。「機器」は、後ろの行の定義を部品にする
+機器 : 用語.サーバー | "ルーター" : 分類="機器"
+用語.サーバー : "サーバー" fold=long-vowel : index="さーばー"
+用語.ウェブ : "web" fold=case : class="latin"
+用語.API : "API" : abbr="Application Programming Interface" 分類="略語"
+用語.廃止 : "旧称" : 分類="廃止"
+用語.廃止 : :
+用語 : 用語.サーバー | 機器 | 用語.ウェブ | 用語.API | 用語.廃止 : class="term"
+略語 : 用語[分類="略語"] : nobreak
+ウェブAPI : 用語.ウェブ$w " " 用語.API$a : class$w="head" 説明$a="後ろの部品"
+
+# 数字と記号
+文末 : sentence_end :
+sentence_end : sentence_end | "．" :
+年 : digit{4,4}$n "年" : tcy$n
+桁 : digit{1,} length=2..3 : tcy
+数値と単位 : digit{1,}$n space{0,1} ("ms" | "%")$u : nobreak class$u="unit"
+版 : /v[0-9]+(\.[0-9]+)*/ : class="version"
+片仮名語 : katakana{2,} not-has=用語 not-in=bracket : class="loan"
+括弧の中の語 : (kanji | hiragana){1,} in=bracket[kind="（）"] :
+コードの後 : any$c "コマンド"$k : class$k="command"
+改行の前後 : any{1,1} "\n" any{1,1} :
+記号の並び : punct{2,} not-followed-by=punct :
+
+# 位置と構造
+節の題 : body.block block=heading level=2 : class="section"
+引用の全体 : body.block block=block-quote : class="quote"
+題の中の用語 : 用語 block=heading level=1 :
+構成の節の用語 : 用語 anchor="構成" :
+表の先頭の用語 : 用語 block=table-cell start=paragraph end=paragraph :
+引用の用語 : 用語 block=block-quote before="が" not-after=用語 :
+技術文書の略語 : "API" meta=[種別="技術文書" 札="設計" 版="3" 下書き="true" 著者] boundary=none :
+小説の略語 : "API" meta=[種別="小説"] :
+
+# まだ評価しない定義
+初出 : 用語 scope=chapter nth=1 : abbr
+初出の強調 : 初出 in=bracket : kenten
+異体字 : "辺" fold=variant :
+大きな正規表現 : /(a{1,1000}){1,1000}/ :
+見せ場 : <"この" "API" "は"> : kenten

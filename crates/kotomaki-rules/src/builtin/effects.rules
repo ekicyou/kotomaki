@@ -1,0 +1,9 @@
+# 値の決定の組み込みの定義
+line_start_prohibited : /[^\s\S]/ boundary=none :
+line_end_prohibited : /[^\s\S]/ boundary=none :
+inseparable : /[^\s\S]/ boundary=none :
+kinsoku.line_start : /[^\s\S]/ boundary=none :
+kinsoku.line_end : /[^\s\S]/ boundary=none :
+kinsoku.inseparable : /[^\s\S]/ boundary=none :
+body.attr : /[^\s\S]/ boundary=none :
+body.word : /[^\s\S]/ boundary=none :
