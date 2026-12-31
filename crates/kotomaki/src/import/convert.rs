@@ -4,16 +4,16 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use kotomaki_core::report::{ProjectPath, Report};
-use kotomaki_rules::model::{AttributeName, ContentItem};
+use kotomaki_rules::model::{AttributeName, ContentItem, Instruction};
 use serde::Serialize;
 
 use super::codes::{
-    Kind, NO_TARGET, Outcome, UNCLOSED_MARK, UNKNOWN_GAIJI, UNKNOWN_NOTE, UNSUPPORTED_NOTE,
+    Kind, NO_TARGET, Outcome, RUBY, UNCLOSED_MARK, UNKNOWN_GAIJI, UNKNOWN_NOTE, UNSUPPORTED_NOTE,
 };
 use super::decode::Source;
 use super::notes::{Note, Target};
 use super::parts::is_blank;
-use super::scan::{Cell, Event, EventKind, scan};
+use super::scan::{Cell, CharClass, Event, EventKind, scan};
 
 /// 注記を扱い方ごとに数えた数。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -90,6 +90,18 @@ struct Row<'a> {
     paragraph: usize,
     /// 段落の文字。注記だけの行では空。
     cells: &'a [Cell],
+    /// 行の中の順に並ぶ。
+    rubies: Vec<Ruby>,
+}
+
+/// 行の中のルビ。
+struct Ruby {
+    /// 行の中での、ルビの終わりの文字の番号。
+    end: usize,
+    /// ルビを付ける文字の範囲。付けられないときは、情報を付ける文字の範囲。
+    chars: Range<usize>,
+    /// 付けられない理由。
+    problem: Option<&'static str>,
 }
 
 impl Row<'_> {
@@ -113,6 +125,70 @@ impl Row<'_> {
     fn neighbor(&self, event: &Event) -> Range<usize> {
         let start = event.at.min(self.cells.len()).saturating_sub(1);
         start..start + 1
+    }
+
+    /// 出現の後ろで最も早く終わるルビの、`rubies` の中の番号。ルビか読みの中の出現では、そのルビを指す。
+    fn ruby_index(&self, event: &Event) -> usize {
+        self.rubies
+            .partition_point(|ruby| ruby.end < event.source.end)
+    }
+
+    /// 行の中のルビの範囲を決める。
+    fn find_rubies(&self, events: &[Event]) -> Vec<Ruby> {
+        let mut rubies = Vec::new();
+        let mut previous = 0;
+        let mut bar = None;
+        let mut group = None;
+        for event in events {
+            let at = event.at.min(self.cells.len());
+            let reading = match &event.kind {
+                EventKind::Bar => {
+                    bar = Some(at);
+                    continue;
+                }
+                EventKind::AccentGroup { from } => {
+                    group = Some(*from..at);
+                    continue;
+                }
+                EventKind::Ruby { reading } => reading,
+                _ => continue,
+            };
+            let before = &self.cells[previous..at];
+            let marked = bar.take().or_else(|| {
+                let group = group.take().filter(|group| group.end == at)?;
+                Some(group.start.max(previous))
+            });
+            let last = before.last();
+            let start = marked.unwrap_or_else(|| {
+                let same = |cell: &&Cell| {
+                    cell.class != CharClass::Other && last.is_some_and(|c| c.class == cell.class)
+                };
+                at - before.iter().rev().take_while(same).count()
+            });
+            let after_symbol = marked.is_none() && last.is_some_and(|cell| !cell.c.is_whitespace());
+            let problem = if reading.is_empty() {
+                Some("読みがありません")
+            } else if reading.contains('|') {
+                Some("読みに、注釈で書けない `|` があります")
+            } else if start < at {
+                None
+            } else if after_symbol {
+                Some("前の文字が記号か数字なので、付ける範囲が決まりません")
+            } else {
+                Some("付ける文字がありません")
+            };
+            rubies.push(Ruby {
+                end: event.source.end,
+                chars: if start < at {
+                    start..at
+                } else {
+                    self.neighbor(event)
+                },
+                problem,
+            });
+            previous = at;
+        }
+        rubies
     }
 }
 
@@ -145,6 +221,7 @@ impl<'a> Converter<'a> {
             start: range.start,
             paragraph: self.work.paragraphs.len(),
             cells: &[],
+            rubies: Vec::new(),
         };
         if !is_blank(&text) {
             row.cells = &line.cells;
@@ -158,6 +235,7 @@ impl<'a> Converter<'a> {
         } else if line.events.is_empty() {
             self.blanks += 1;
         }
+        row.rubies = row.find_rubies(&line.events);
         for event in &line.events {
             self.event(&row, event);
         }
@@ -166,7 +244,12 @@ impl<'a> Converter<'a> {
     /// ルビと注記の出現を1つ処理し、変換した、情報、報告だけ、のどれか1つにする。
     fn event(&mut self, row: &Row, event: &Event) {
         let source = row.start + event.source.start..row.start + event.source.end;
-        let mut chars = row.neighbor(event);
+        let ruby = row.ruby_index(event);
+        let mut chars = if event.in_reading || matches!(event.kind, EventKind::Ruby { .. }) {
+            row.rubies[ruby].chars.clone()
+        } else {
+            row.neighbor(event)
+        };
         let mut kind = "note";
         let mut warning = None;
         match &event.kind {
@@ -213,15 +296,33 @@ impl<'a> Converter<'a> {
                     }
                     Note::Apply { .. } | Note::Heading { .. } | Note::Close { .. } => None,
                 };
-                // 読みの中の注記が引用するのは読みなので、本文からは探さない。
-                if !event.in_reading
-                    && let Some(Target::Quoted(quotation)) = target
-                    && let Some(found) = row.quoted(event, quotation)
-                {
-                    chars = found;
-                }
+                let found = match target {
+                    // 読みの中の注記が引用するのは読みなので、本文からは探さない。
+                    _ if event.in_reading => None,
+                    Some(Target::Quoted(quotation)) => row.quoted(event, quotation),
+                    Some(Target::Ruby) => row.rubies[..ruby].last().map(|ruby| ruby.chars.clone()),
+                    None => None,
+                };
+                chars = found.unwrap_or(chars);
             }
-            EventKind::Ruby { .. } => {}
+            EventKind::Ruby { reading } => {
+                let Some(reason) = row.rubies[ruby].problem else {
+                    self.work.marks.push(Mark {
+                        source: source.start,
+                        paragraph: row.paragraph,
+                        chars,
+                        whole: false,
+                        kind: "ruby",
+                        items: vec![ContentItem::Instruction {
+                            instruction: Instruction::Ruby(Some(vec![reading.clone()])),
+                            target: None,
+                        }],
+                    });
+                    self.work.counts.converted += 1;
+                    return;
+                };
+                warning = Some((RUBY, reason));
+            }
         }
         self.infos.push(Info {
             source,
@@ -382,7 +483,7 @@ mod tests {
         for (text, expected) in [
             ("甲\n\n　\n乙", [0, 0, 0]),
             // ルビの始まりの記号とアクセント分解の括弧は、ルビでも注記でもない。
-            ("｜吾輩《わがはい》は〔cafe'〕", [0, 1, 0]),
+            ("｜吾輩《わがはい》は〔cafe'〕", [1, 0, 0]),
             ("《よみ》", [0, 0, 1]),
             ("甲［＃「甲」に傍点］［＃「甲」はママ］［＃謎］", [0, 3, 0]),
             ("［＃改丁］\n甲", [0, 1, 0]),
@@ -398,11 +499,12 @@ mod tests {
                 [1, 0, 3],
             ),
             // 読みの中の外字は、ルビと別に数える。
-            ("甲《※［＃濁点付き片仮名ヷ、1-7-82］》", [1, 1, 0]),
-            ("甲《よみ》乙［＃傍点", [0, 1, 1]),
+            ("甲《※［＃濁点付き片仮名ヷ、1-7-82］》", [2, 0, 0]),
+            ("甲《よみ》乙［＃傍点", [1, 0, 1]),
+            ("甲《》、《よみ》", [0, 2, 0]),
             (
                 "［＃改丁］\n　甲《よみ》※［＃U+5516］\n\n　\n［＃ここから２字下げ］\n乙［＃「乙」に傍点］《おつ\n［＃ここで字下げ終わり］\n",
-                [1, 5, 1],
+                [2, 4, 1],
             ),
         ] {
             check_counts(text, expected);
@@ -666,6 +768,191 @@ mod tests {
             );
         }
         assert_eq!(work.reports.len(), 1);
+    }
+
+    /// `expected` は、ルビを付ける文字の始まりの番号、その文字、読み。
+    #[track_caller]
+    fn check_rubies(text: &str, expected: &[(usize, &str, &str)]) -> Work {
+        let work = convert_text(text);
+        let rubies: Vec<(usize, String, &str)> = work
+            .marks
+            .iter()
+            .filter(|mark| mark.kind == "ruby")
+            .map(|mark| {
+                let [
+                    ContentItem::Instruction {
+                        instruction: Instruction::Ruby(Some(groups)),
+                        target: None,
+                    },
+                ] = &mark.items[..]
+                else {
+                    panic!("{text}: {mark:?}");
+                };
+                let [reading] = &groups[..] else {
+                    panic!("{text}: {groups:?}");
+                };
+                assert!(!mark.whole);
+                let base = work.paragraphs[mark.paragraph].text.chars();
+                let base = base.skip(mark.chars.start).take(mark.chars.len());
+                (mark.chars.start, base.collect(), reading.as_str())
+            })
+            .collect();
+        let rubies: Vec<_> = rubies
+            .iter()
+            .map(|(start, base, reading)| (*start, base.as_str(), *reading))
+            .collect();
+        assert_eq!(rubies, expected, "{text}");
+        work
+    }
+
+    #[test]
+    fn ruby_after_a_bar_covers_everything_from_the_bar() {
+        for (text, expected) in [
+            (
+                "この｜お茶の水《おちゃのみず》で",
+                (2, "お茶の水", "おちゃのみず"),
+            ),
+            ("｜１９、《じゅうく》", (0, "１９、", "じゅうく")),
+            ("甲｜乙｜丙《へい》", (3, "丙", "へい")),
+            (
+                "｜甲［＃「甲」はママ］乙《こうおつ》",
+                (0, "甲乙", "こうおつ"),
+            ),
+            ("｜甲〔e'〕《え》", (0, "甲é", "え")),
+            ("〔｜e'tude a`〕《え》", (0, "étude à", "え")),
+        ] {
+            let work = check_rubies(text, &[expected]);
+            check_reports(&work, &[]);
+        }
+        let work = check_rubies("甲｜乙", &[]);
+        assert_eq!(work.paragraphs[0].text, "甲｜乙");
+        assert!(work.marks.is_empty());
+    }
+
+    #[test]
+    fn ruby_without_a_bar_covers_the_same_kind_of_characters() {
+        for (text, expected) in [
+            ("これは武州《ぶしゅう》の", (3, "武州", "ぶしゅう")),
+            ("漢かな《よみ》", (1, "かな", "よみ")),
+            ("かなカナー《よみ》", (2, "カナー", "よみ")),
+            ("漢ABc《よみ》", (1, "ABc", "よみ")),
+            ("の仝々〆〇ヶ岳《よみ》", (1, "仝々〆〇ヶ岳", "よみ")),
+            (
+                "を※［＃「口＋亞」、U+5516］然《あぜん》",
+                (1, "唖然", "あぜん"),
+            ),
+            ("い※［＃「口＋世」、21-3］子《よみ》", (1, "〓子", "よみ")),
+            // 2つの符号の文字の途中では切らない。
+            (
+                "漢※［＃半濁点付き平仮名か、1-4-87］き《よみ》",
+                (1, "\u{304B}\u{309A}き", "よみ"),
+            ),
+            ("〔二〕甲［＃二］乙《よみ》", (3, "甲乙", "よみ")),
+        ] {
+            check_rubies(text, &[expected]);
+        }
+    }
+
+    #[test]
+    fn ruby_does_not_reach_the_text_of_the_ruby_before_it() {
+        check_rubies(
+            "折角《せっかく》剥《む》いた",
+            &[(0, "折角", "せっかく"), (2, "剥", "む")],
+        );
+        check_rubies("折角《》剥《む》いた", &[(2, "剥", "む")]);
+        check_rubies(
+            "〔甲《こう》e'〕《え》",
+            &[(0, "甲", "こう"), (1, "é", "え")],
+        );
+        check_rubies("甲\n乙《おつ》", &[(0, "乙", "おつ")]);
+    }
+
+    #[test]
+    fn ruby_after_an_accent_group_covers_the_whole_group() {
+        check_rubies(
+            "は〔Ve'nus de 1820〕《ヴィーナス》",
+            &[(1, "Vénus de 1820", "ヴィーナス")],
+        );
+        check_rubies("〔e'〕の茶《ちゃ》", &[(2, "茶", "ちゃ")]);
+    }
+
+    #[test]
+    fn a_reading_is_one_group_with_its_gaiji_replaced() {
+        let work = check_rubies(
+            "甲《い※［＃二の字点、1-2-22］　／＼［＃「／＼」はママ］》",
+            &[(0, "甲", "い〻　〳〵")],
+        );
+        check_reports(&work, &[]);
+    }
+
+    #[test]
+    fn ruby_that_cannot_be_attached_is_kept_as_info() {
+        let empty = "読みがありません";
+        let bar = "読みに、注釈で書けない `|` があります";
+        let no_text = "付ける文字がありません";
+        let symbol = "前の文字が記号か数字なので、付ける範囲が決まりません";
+        for (text, original, reason, columns, chars) in [
+            ("甲折角《》乙", "《》", empty, 4..6, 0..3),
+            ("甲｜折角《》乙", "《》", empty, 5..7, 1..3),
+            ("折角《せっ|かく》乙", "《せっ|かく》", bar, 3..10, 0..2),
+            ("、《》", "《》", empty, 2..4, 0..1),
+            ("《よみ》甲乙", "《よみ》", no_text, 1..5, 0..1),
+            ("甲乙｜《よみ》丙", "《よみ》", no_text, 4..8, 1..2),
+            ("甲　《よみ》乙", "《よみ》", no_text, 3..7, 1..2),
+            ("甲、《よみ》乙", "《よみ》", symbol, 3..7, 1..2),
+            ("第３《さん》", "《さん》", symbol, 3..7, 1..2),
+            ("いろ／＼《よみ》", "《よみ》", symbol, 5..9, 3..4),
+        ] {
+            let work = check_infos(text, &[(0, chars, "aozora_note", original)]);
+            check_reports(&work, &[(RUBY, original, reason, 1, columns)]);
+            assert!(work.reports[0].message.starts_with("ルビ《"), "{text}");
+        }
+        let work = convert_text("甲《こう》《おつ》乙");
+        check_reports(&work, &[(RUBY, "《おつ》", no_text, 1, 6..10)]);
+        assert_eq!(work.marks[1].chars, 0..1);
+        // 空白のほかは注記だけの行では、空白にルビを付けない。
+        let work = check_infos(
+            "　｜　《よみ》\n甲",
+            &[(0, 0..1, "aozora_note", "《よみ》")],
+        );
+        check_reports(&work, &[(RUBY, "《よみ》", no_text, 1, 4..8)]);
+    }
+
+    #[test]
+    fn notes_about_a_ruby_are_attached_to_the_nearest_text_with_ruby_before_them() {
+        let note = "［＃ルビの「よみ」はママ］";
+        for (text, chars) in [
+            (format!("甲乙《こう》の丙丁《よみ》を{note}戊《ぼ》"), 3..5),
+            (format!("甲乙《こう》丙丁《よみ{note}》"), 2..4),
+            (format!("甲乙｜《よみ》{note}丙《へい》"), 1..2),
+            (format!("甲乙《》丙{note}"), 0..2),
+            (format!("甲乙{note}丙《へい》"), 1..2),
+        ] {
+            let work = convert_text(&text);
+            let mark = work.marks.iter().find(|mark| mark.kind == "remark");
+            assert_eq!(mark.unwrap().chars, chars, "{text}");
+        }
+        let work = convert_text(&format!("甲《こう》\n乙丙{note}"));
+        assert_eq!(
+            (work.marks[1].paragraph, &work.marks[1].chars),
+            (1, &(1..2))
+        );
+    }
+
+    #[test]
+    fn notes_in_a_reading_that_cannot_be_attached_stay_with_the_ruby() {
+        let gaiji = "※［＃「口＋世」、21-3］";
+        for (text, chars) in [
+            (format!("甲折角《|{gaiji}》乙"), 0..3),
+            (format!("甲、《{gaiji}》乙"), 1..2),
+        ] {
+            let work = convert_text(&text);
+            let [mark] = &work.marks[..] else {
+                panic!("{text}: {:?}", work.marks);
+            };
+            assert_eq!(mark.chars, chars, "{text}");
+            check_counts(&text, [0, 2, 0]);
+        }
     }
 
     #[test]
